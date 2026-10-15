@@ -226,6 +226,8 @@ pub fn kv_metas() -> Records<KVMeta> {
     let meta = |expire_at, proposed_at_ms| KVMeta {
         expire_at,
         proposed_at_ms,
+        owner_cascade_id: None,
+        cascade_id: None,
     };
 
     named([

@@ -3484,8 +3484,8 @@ checksum = "9374d7f3fc7a34774575f8ebf4f55d7c19ccd09e77e7bd40d33064fe728e3926"
 
 [[package]]
 name = "state-machine-api"
-version = "0.4.0"
-source = "git+https://github.com/databendlabs/state-machine-api.git?tag=v0.4.0#7abd898d3dfd20a6aa67971dcf0e79cd3c9e1d0a"
+version = "0.4.1"
+source = "git+https://github.com/databendlabs/state-machine-api.git?tag=v0.4.1#c8fa356e111df76ff0d38a392b0a8fde64e9ddcd"
 dependencies = [
  "async-trait",
  "display-more 0.2.0",

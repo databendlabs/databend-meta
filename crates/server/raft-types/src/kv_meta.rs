@@ -26,6 +26,14 @@ pub struct KVMeta {
     /// milliseconds since the Unix epoch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proposed_at_ms: Option<u64>,
+
+    /// Set on an owner by `EnableCascade`: the id of the cascade it owns.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cascade_id: Option<u64>,
+
+    /// Set on a key bound by `PutCascadeKey`: the `cascade_id` of its owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_cascade_id: Option<u64>,
 }
 
 impl From<databend_meta_types::KVMeta> for KVMeta {
@@ -33,11 +41,15 @@ impl From<databend_meta_types::KVMeta> for KVMeta {
         let databend_meta_types::KVMeta {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         } = v;
 
         Self {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }
@@ -47,11 +59,15 @@ impl From<KVMeta> for databend_meta_types::KVMeta {
         let KVMeta {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         } = v;
 
         Self {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }

@@ -37,6 +37,8 @@ impl From<pb::KvMeta> for KVMeta {
         Self {
             expire_at: m.expire_at,
             proposed_at_ms: m.proposed_at_ms,
+            cascade_id: None,
+            owner_cascade_id: None,
         }
     }
 }
