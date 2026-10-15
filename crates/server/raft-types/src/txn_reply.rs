@@ -277,6 +277,8 @@ impl From<databend_meta_types::KVMeta> for KvMeta {
         let databend_meta_types::KVMeta {
             expire_at,
             proposed_at_ms,
+            owner_cascade_id: _,
+            cascade_id: _,
         } = v;
         Self {
             expire_at,
@@ -294,6 +296,8 @@ impl From<KvMeta> for databend_meta_types::KVMeta {
         Self {
             expire_at,
             proposed_at_ms,
+            cascade_id: None,
+            owner_cascade_id: None,
         }
     }
 }

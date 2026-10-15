@@ -28,9 +28,12 @@ impl pb::RaftSnapshotKv {
 
 impl From<KVMeta> for pb::RaftSnapshotKvMeta {
     fn from(m: KVMeta) -> Self {
+        // `RaftSnapshotKvMeta` has no field for the cascade ids yet.
         let KVMeta {
             expire_at,
             proposed_at_ms,
+            cascade_id: _,
+            owner_cascade_id: _,
         } = m;
 
         Self {
@@ -50,6 +53,8 @@ impl From<pb::RaftSnapshotKvMeta> for KVMeta {
         Self {
             expire_at,
             proposed_at_ms,
+            cascade_id: None,
+            owner_cascade_id: None,
         }
     }
 }

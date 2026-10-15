@@ -136,6 +136,8 @@ fn meta(expire_at: Option<u64>, proposed_at_ms: Option<u64>) -> KVMeta {
     KVMeta {
         expire_at,
         proposed_at_ms,
+        owner_cascade_id: None,
+        cascade_id: None,
     }
 }
 
@@ -147,6 +149,14 @@ pub fn kv_metas() -> Cases<Option<KVMeta>> {
         ("expire_at_sec", Some(meta(Some(1_723_102_900), None))),
         ("proposed_at_ms", Some(meta(None, Some(TIME_MS)))),
         ("both", Some(meta(Some(TIME_MS + 10_000), Some(TIME_MS)))),
+        (
+            "cascade_ids",
+            Some(KVMeta {
+                cascade_id: Some(9),
+                owner_cascade_id: Some(8),
+                ..meta(Some(TIME_MS + 10_000), Some(TIME_MS))
+            }),
+        ),
     ])
 }
 
