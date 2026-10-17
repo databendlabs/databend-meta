@@ -51,6 +51,7 @@ use databend_meta_proto::protobuf::WatchResponse;
 use databend_meta_proto::protobuf::meta_service_server::MetaService;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TrackingData;
+use databend_meta_types::CheckCascade;
 use databend_meta_types::Endpoint;
 use databend_meta_types::UpsertKV;
 use databend_meta_version::Version;
@@ -255,6 +256,7 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
             gt::KvApiRequest::UpsertKV(a) => {
                 let upsert = UpsertKV::from(a.clone());
                 refuse_as_is(&upsert).map_err(|e| Status::invalid_argument(e.to_string()))?;
+                upsert.check_cascade().map_err(GrpcHelper::invalid_arg)?;
 
                 let res = meta_handle.handle_upsert_kv(upsert).await;
                 debug!(

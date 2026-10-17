@@ -36,6 +36,7 @@ use databend_meta_proto::protobuf::WatchResponse;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_store_compat::db_exporter::DBExporter;
 use databend_meta_types::AppliedState;
+use databend_meta_types::CheckCascade;
 use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
 use databend_meta_types::InvalidReply;
@@ -265,6 +266,9 @@ impl<SP: SpawnApi> MetaHandle<SP> {
         if txn.has_unknown_operation() {
             return Ok(Err(Status::invalid_argument(UNKNOWN_OPERATION)));
         }
+        if let Err(e) = txn.check_cascade() {
+            return Ok(Err(GrpcHelper::invalid_arg(e)));
+        }
 
         self.request(move |meta_node| {
             let ent = LogEntry::new(Cmd::Transaction(txn));
@@ -317,6 +321,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
         let log_msg = format!("KvTransactionRequest: {:?}", txn);
         let kv_txn: kv_transaction::Transaction =
             gt::kv_transaction_from_pb(txn).map_err(Status::invalid_argument)?;
+        kv_txn.check_cascade().map_err(GrpcHelper::invalid_arg)?;
 
         let res = self
             .request(move |meta_node| {
