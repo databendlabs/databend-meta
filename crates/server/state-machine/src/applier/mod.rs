@@ -48,6 +48,7 @@ use log::warn;
 use seq_marked::SeqValue;
 use state_machine_api::StateMachineApi;
 
+use crate::state_machine_api_ext::CascadeOverride;
 use crate::state_machine_api_ext::StateMachineApiExt;
 
 pub(crate) mod applier_data;
@@ -298,16 +299,27 @@ where SM: StateMachineApi<SysData> + 'static
     /// Update or insert a kv entry.
     ///
     /// If the input entry has expired, it performs a delete operation.
-    #[fastrace::trace]
+    /// The new record keeps the cascade fields of the record it replaces.
     pub(crate) async fn upsert_kv(
         &mut self,
         upsert_kv: &UpsertKV,
+    ) -> Result<(Option<SeqV>, Option<SeqV>), io::Error> {
+        let cascade = CascadeOverride::default();
+        self.upsert_kv_with_cascade(upsert_kv, cascade).await
+    }
+
+    /// Like [`Self::upsert_kv()`], but stores the cascade fields that `cascade` sets.
+    #[fastrace::trace]
+    pub(crate) async fn upsert_kv_with_cascade(
+        &mut self,
+        upsert_kv: &UpsertKV,
+        cascade: CascadeOverride,
     ) -> Result<(Option<SeqV>, Option<SeqV>), io::Error> {
         debug!("upsert_kv {}: {}", self.cmd_ctx, upsert_kv);
 
         let (prev, result) = self
             .sm
-            .upsert_kv_primary_index(upsert_kv, &self.cmd_ctx)
+            .upsert_kv_primary_index(upsert_kv, cascade, &self.cmd_ctx)
             .await?;
 
         self.sm
