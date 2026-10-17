@@ -112,7 +112,9 @@ meta.RaftService/Vote: rpc (.meta.RaftJsonRequest) returns (.meta.RaftJsonReply)
 meta.RaftService/VoteV001: rpc (.meta.VoteRequest) returns (.meta.VoteResponse)
 meta.RaftSnapshotKV.key: 1 LABEL_OPTIONAL TYPE_STRING
 meta.RaftSnapshotKV.value: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftSnapshotSeqV proto3_optional
+meta.RaftSnapshotKVMeta.cascade_id: 3 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.RaftSnapshotKVMeta.expire_at: 1 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftSnapshotKVMeta.owner_cascade_id: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.RaftSnapshotKVMeta.proposed_at_ms: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.RaftSnapshotSeqV.data: 2 LABEL_OPTIONAL TYPE_BYTES
 meta.RaftSnapshotSeqV.meta: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftSnapshotKVMeta proto3_optional

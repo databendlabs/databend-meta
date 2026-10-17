@@ -27,6 +27,7 @@ use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_snapshot_store::MetaSnapshotId;
 use databend_meta_snapshot_store::SnapshotStore;
 use databend_meta_types::Cmd;
+use databend_meta_types::KVMeta;
 use databend_meta_types::LogEntry;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
@@ -424,6 +425,80 @@ async fn test_raft_service_install_snapshot_v004() -> anyhow::Result<()> {
         .unwrap_err();
 
     assert_eq!(err.code(), tonic::Code::InvalidArgument);
+
+    Ok(())
+}
+
+/// A node that installs a V004 snapshot keeps `cascade_id` and
+/// `owner_cascade_id` of every entry.
+#[test(harness = meta_service_test_harness::<TokioRuntime, _, _>)]
+#[fastrace::trace]
+async fn test_cascade_install_snapshot_v004_keeps_cascade_ids() -> anyhow::Result<()> {
+    let (_nlog, mut tcs) = start_meta_node_cluster(btreeset![0], btreeset![]).await?;
+    let tc0 = tcs.remove(0);
+
+    let mut client0 = tc0.raft_client().await?;
+
+    let last_log_id = log_id::<TypeConfig>(10, 2, 4);
+    let snapshot_id = MetaSnapshotId::new(Some(last_log_id), 1);
+
+    let ss_store: SnapshotStore<TokioRuntime> = SnapshotStore::new(tc0.config.raft_config.clone());
+    let writer = ss_store.new_writer()?;
+    let db = {
+        let mut sys_data = SysData::default();
+        *sys_data.last_applied_mut() = Some(last_log_id);
+        writer
+            .write_kv_stream(futures::stream::iter([]), snapshot_id.clone(), sys_data)
+            .await?
+    };
+
+    let mut sys_data = db.sys_data().clone();
+    // The entries below have seq up to 4, and no entry may have a seq above `curr_seq`.
+    sys_data.update_seq(4);
+
+    let owner = SeqV::new(3, b"owner".to_vec()).with_meta(Some(KVMeta {
+        cascade_id: Some(3),
+        ..Default::default()
+    }));
+    let target = SeqV::new(4, b"target".to_vec()).with_meta(Some(KVMeta {
+        owner_cascade_id: Some(3),
+        ..Default::default()
+    }));
+
+    let strm_data = vec![
+        rpb::InstallEntryV004 {
+            version: 1,
+            key_values: vec![
+                rpb::RaftSnapshotKv::new("kv--/owner".to_string(), Some(owner.clone().into())),
+                rpb::RaftSnapshotKv::new("kv--/target".to_string(), Some(target.clone().into())),
+            ],
+            commit: None,
+        },
+        rpb::InstallEntryV004 {
+            version: 1,
+            key_values: vec![],
+            commit: Some(rpb::Commit {
+                snapshot_id: snapshot_id.to_string(),
+                sys_data: serde_json::to_string(&rft::SysData::from(sys_data))?,
+                vote: Some(rpb::Vote::from(Vote::new_committed(10, 2))),
+            }),
+        },
+    ];
+
+    client0
+        .install_snapshot_v004(stream::iter(strm_data))
+        .await?;
+
+    let meta_node = tc0.meta_node.as_ref().unwrap();
+    meta_node
+        .raft
+        .wait(timeout())
+        .snapshot(last_log_id, "snapshot is installed")
+        .await?;
+
+    let sm = meta_node.raft_store.get_state_machine();
+    assert_eq!(sm.get_maybe_expired_kv("owner").await?, Some(owner));
+    assert_eq!(sm.get_maybe_expired_kv("target").await?, Some(target));
 
     Ok(())
 }
