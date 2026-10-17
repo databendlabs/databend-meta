@@ -17,6 +17,7 @@
 
 //! Foundational types with minimal dependencies for the databend-meta service.
 
+pub mod cascade;
 mod change;
 mod endpoint;
 pub mod flexible_timestamp;

@@ -19,6 +19,7 @@
 //! This crate defines data types used in meta data storage service.
 
 mod applied_state;
+mod cascade_check;
 mod cluster;
 mod log_entry;
 
@@ -37,6 +38,7 @@ pub mod testing;
 // reexport
 pub use anyerror;
 pub use applied_state::AppliedState;
+pub use cascade_check::CheckCascade;
 pub use cluster::NodeInfo;
 pub use cluster::NodeType;
 pub use databend_meta_base::Change;
