@@ -141,6 +141,16 @@ impl RaftSpec {
             // 📡 raft client: sends the same bytes as before, so it never needs
             // the peer to have this feature.
             add_optional(&mut cli, F::LogTxn, ver(261129, 0, 0));
+
+            // 2026-12-21: since 261129.1.0:
+            // `RaftSnapshotKVMeta` carries `cascade_id` and `owner_cascade_id`.
+            // 🖥 raft server: installs both fields from a snapshot.
+            add(&mut srv, F::SnapshotKvCascade, ver(261129, 1, 0));
+            // 📡 raft client: optional, because no record sets either field
+            // before every node has this feature and `cascade_key` is enabled,
+            // so a snapshot sent to an older peer loses nothing. Requiring it
+            // would refuse those peers and block a rolling upgrade.
+            add_optional(&mut cli, F::SnapshotKvCascade, ver(261129, 1, 0));
         }
 
         FeatureSpec::build(version, srv, cli)
@@ -250,7 +260,7 @@ mod tests {
             (v(1, 2, 818), max)
         );
 
-        // SnapshotKv and LogTxn (since 261129.0.0) keep the encoding and are
+        // SnapshotKv, LogTxn and SnapshotKvCascade (since 261129.0.0) are
         // optional for the client, so they move neither bound.
         assert_eq!(
             spec.compatible_peer_range(v(261129, 0, 0)),

@@ -28,17 +28,18 @@ impl pb::RaftSnapshotKv {
 
 impl From<KVMeta> for pb::RaftSnapshotKvMeta {
     fn from(m: KVMeta) -> Self {
-        // `RaftSnapshotKvMeta` has no field for the cascade ids yet.
         let KVMeta {
             expire_at,
             proposed_at_ms,
-            cascade_id: _,
-            owner_cascade_id: _,
+            cascade_id,
+            owner_cascade_id,
         } = m;
 
         Self {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }
@@ -48,13 +49,15 @@ impl From<pb::RaftSnapshotKvMeta> for KVMeta {
         let pb::RaftSnapshotKvMeta {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         } = m;
 
         Self {
             expire_at,
             proposed_at_ms,
-            cascade_id: None,
-            owner_cascade_id: None,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }
@@ -137,5 +140,55 @@ mod tests {
 
     fn s(x: &str) -> String {
         x.to_string()
+    }
+
+    fn cascade_seq_v() -> SeqV {
+        let meta = KVMeta {
+            cascade_id: Some(812),
+            owner_cascade_id: Some(700),
+            ..KVMeta::new(Some(1_723_102_819_000), Some(1_723_102_800_000))
+        };
+        SeqV::new(812, b"owner".to_vec()).with_meta(Some(meta))
+    }
+
+    #[test]
+    fn test_cascade_fields_round_trip() {
+        let pb_seq_v = pb::RaftSnapshotSeqV::from(cascade_seq_v());
+        let pb_meta = pb_seq_v.meta.as_ref().unwrap();
+        assert_eq!(pb_meta.cascade_id, Some(812));
+        assert_eq!(pb_meta.owner_cascade_id, Some(700));
+
+        let kv = pb::RaftSnapshotKv::new(s("k"), Some(pb_seq_v));
+        let decoded = pb::RaftSnapshotKv::decode(kv.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(SeqV::from(decoded.value.unwrap()), cascade_seq_v());
+    }
+
+    /// An entry from a node without `SnapshotKvCascade` carries no cascade
+    /// field, so it installs with both unset.
+    #[test]
+    fn test_cascade_fields_absent_in_old_encoding() {
+        let item = StreamItem::from((s("k"), Some(seq_v())));
+
+        let decoded = pb::RaftSnapshotKv::decode(item.encode_to_vec().as_slice()).unwrap();
+        let meta = SeqV::from(decoded.value.unwrap()).meta.unwrap();
+        assert_eq!(meta.cascade_id, None);
+        assert_eq!(meta.owner_cascade_id, None);
+    }
+
+    /// A node that still decodes `InstallEntryV004.key_values` as `StreamItem`
+    /// drops both cascade fields, and so does any snapshot it sends on: why
+    /// every node must have `SnapshotKvCascade` before any record sets them.
+    #[test]
+    fn test_cascade_fields_dropped_by_old_decoder() {
+        let kv = pb::RaftSnapshotKv::new(s("k"), Some(pb::RaftSnapshotSeqV::from(cascade_seq_v())));
+
+        let item = StreamItem::decode(kv.encode_to_vec().as_slice()).unwrap();
+        let resent = pb::RaftSnapshotKv::decode(item.encode_to_vec().as_slice()).unwrap();
+
+        let meta = SeqV::from(resent.value.unwrap()).meta.unwrap();
+        assert_eq!(meta.expire_at, Some(1_723_102_819_000));
+        assert_eq!(meta.proposed_at_ms, Some(1_723_102_800_000));
+        assert_eq!(meta.cascade_id, None);
+        assert_eq!(meta.owner_cascade_id, None);
     }
 }

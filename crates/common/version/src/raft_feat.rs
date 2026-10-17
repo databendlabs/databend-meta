@@ -65,6 +65,13 @@ pub enum RaftFeature {
     /// its own, and a field added to the client `KVMeta` changes no snapshot.
     SnapshotKv,
 
+    /// `RaftSnapshotKVMeta` carries `cascade_id` and `owner_cascade_id`.
+    ///
+    /// A peer without this feature drops both fields while installing a
+    /// snapshot, so every node must have it before any record sets them,
+    /// which the state machine allows only after `cascade_key` is enabled.
+    SnapshotKvCascade,
+
     /// Leadership transfer RPC.
     TransferLeader,
 
@@ -84,6 +91,7 @@ impl RaftFeature {
             RaftFeature::SnapshotV003,
             RaftFeature::SnapshotV004,
             RaftFeature::SnapshotKv,
+            RaftFeature::SnapshotKvCascade,
             RaftFeature::TransferLeader,
             RaftFeature::TransferLeaderV001,
         ]
@@ -100,6 +108,7 @@ impl RaftFeature {
             RaftFeature::SnapshotV003 => "raft/snapshot_v003",
             RaftFeature::SnapshotV004 => "raft/snapshot_v004",
             RaftFeature::SnapshotKv => "raft/snapshot_v004/snapshot_kv",
+            RaftFeature::SnapshotKvCascade => "raft/snapshot_v004/cascade",
             RaftFeature::TransferLeader => "raft/transfer_leader",
             RaftFeature::TransferLeaderV001 => "raft/transfer_leader_v001",
         }

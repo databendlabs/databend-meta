@@ -76,9 +76,10 @@ message VoterGroup {
 //
 // They are separate from the client-facing `StreamItem`, `SeqV` and `KVMeta`,
 // so that a field added to the client API does not change the snapshot
-// protocol, and vice versa. They have the same field numbers and types as
-// those client types, so the encoding is unchanged: nodes that still send and
-// receive `StreamItem` in `InstallEntryV004` interoperate with these.
+// protocol, and vice versa. The fields they share with those client types
+// have the same numbers and types, so an entry that sets no field beyond them
+// encodes the same: nodes that still send and receive `StreamItem` in
+// `InstallEntryV004` interoperate with these.
 //
 // A field added here is dropped by a node that does not know it. Upgrade every
 // node to a version that reads the field before any node writes it.
@@ -91,6 +92,18 @@ message RaftSnapshotKVMeta {
 
   // The propose timestamp in milliseconds since epoch (1970-01-01).
   optional uint64 proposed_at_ms = 2;
+
+  // Set on an owner key: the id of the cascade it owns.
+  //
+  // Added with `RaftFeature::SnapshotKvCascade`. A node without that feature
+  // drops it while installing a snapshot.
+  optional uint64 cascade_id = 3;
+
+  // Set on a key bound to an owner: the `cascade_id` of that owner.
+  //
+  // Added with `RaftFeature::SnapshotKvCascade`. A node without that feature
+  // drops it while installing a snapshot.
+  optional uint64 owner_cascade_id = 4;
 }
 
 // Value of a snapshot KV entry, with its seq and metadata.
