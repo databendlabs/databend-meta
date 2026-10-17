@@ -14,10 +14,14 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
+use databend_meta_types::CmdContext;
 use databend_meta_types::LogEntry;
+use databend_meta_types::MatchSeq;
+use databend_meta_types::MetaSpec;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::kv_transaction;
@@ -34,6 +38,7 @@ use state_machine_api::KVMeta;
 use state_machine_api::StateMachineApi;
 
 use crate::state_machine::StateMachine;
+use crate::state_machine_api_ext::CascadeOverride;
 
 type Entry = databend_meta_types::raft_types::Entry;
 
@@ -1339,6 +1344,140 @@ async fn test_apply_cmd_legacy_transaction() -> anyhow::Result<()> {
     let val = sm.get_maybe_expired_kv("k1").await?;
     assert_eq!(val.unwrap().without_proposed_at(), SeqV::new(1, b("v1")));
 
+    Ok(())
+}
+
+// === upsert_kv(): cascade fields ===
+
+/// Every ordinary write keeps both cascade fields of the record it replaces.
+#[tokio::test]
+async fn test_cascade_write_keeps_fields() -> anyhow::Result<()> {
+    let now_ms = 1_723_102_819_000;
+    let ttl = Duration::from_secs(10);
+
+    let cascade = CascadeOverride {
+        cascade_id: Some(812),
+        owner_cascade_id: Some(900),
+    };
+    let meta = KVMeta {
+        expire_at: None,
+        proposed_at_ms: Some(now_ms),
+        cascade_id: Some(812),
+        owner_cascade_id: Some(900),
+    };
+    let meta_with_ttl = KVMeta {
+        expire_at: Some(now_ms + 10_000),
+        ..meta.clone()
+    };
+
+    let txn = |op: Operation| {
+        let branch = kv_transaction::Branch::else_().then([op]);
+        Cmd::KvTransaction(kv_transaction::Transaction {
+            branches: vec![branch],
+        })
+    };
+
+    // A TTL renewal, as `ClientSessionMgr::upsert_client_session_id()` in Databend does.
+    let renew = UpsertKV::update("k", b"8").with_ttl(ttl);
+
+    #[allow(deprecated)]
+    let as_is = databend_meta_types::Operation::AsIs;
+    let ttl_spec = MetaSpec::new_ttl(ttl);
+    let update_meta = UpsertKV::new("k", MatchSeq::GE(0), as_is, Some(ttl_spec));
+
+    let cases = [
+        (
+            "upsert with ttl",
+            Cmd::UpsertKV(renew),
+            SeqV::new_with_meta(2, Some(meta_with_ttl.clone()), b("8")),
+        ),
+        (
+            "put",
+            txn(Operation::put("k", b("8"))),
+            SeqV::new_with_meta(2, Some(meta.clone()), b("8")),
+        ),
+        (
+            "fetch_increase_u64",
+            txn(Operation::fetch_increase_u64("k", 1)),
+            SeqV::new_with_meta(2, Some(meta.clone()), b("8")),
+        ),
+        (
+            "put_sequential counter",
+            txn(Operation::put_sequential("log/", "k", b("v"))),
+            SeqV::new_with_meta(2, Some(meta), b("8")),
+        ),
+        (
+            "metadata only",
+            Cmd::UpsertKV(update_meta),
+            SeqV::new_with_meta(2, Some(meta_with_ttl), b("7")),
+        ),
+    ];
+
+    for (name, cmd, want) in cases {
+        let sm = StateMachine::default();
+        let mut a = sm.new_applier().await;
+        a.cmd_ctx = CmdContext::from_millis(now_ms);
+
+        a.upsert_kv_with_cascade(&UpsertKV::update("k", b"7"), cascade)
+            .await?;
+        a.apply_cmd(&cmd).await?;
+        a.commit().await?;
+
+        let got = sm.get_maybe_expired_kv("k").await?;
+        assert_eq!(got, Some(want), "{name}");
+    }
+
+    Ok(())
+}
+
+/// A field that `CascadeOverride` sets replaces the stored one, and the other field is kept.
+#[tokio::test]
+async fn test_cascade_override_one_field() -> anyhow::Result<()> {
+    let now_ms = 1_723_102_819_000;
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(now_ms);
+
+    let both = CascadeOverride {
+        cascade_id: Some(812),
+        owner_cascade_id: Some(900),
+    };
+    a.upsert_kv_with_cascade(&UpsertKV::update("k", b"v"), both)
+        .await?;
+
+    let owner = CascadeOverride {
+        owner_cascade_id: Some(901),
+        ..Default::default()
+    };
+    let (_prev, got) = a
+        .upsert_kv_with_cascade(&UpsertKV::update("k", b"v"), owner)
+        .await?;
+    let meta = KVMeta {
+        expire_at: None,
+        proposed_at_ms: Some(now_ms),
+        cascade_id: Some(812),
+        owner_cascade_id: Some(901),
+    };
+    let want = SeqV::new_with_meta(2, Some(meta), b("v"));
+    assert_eq!(got, Some(want));
+
+    let id = CascadeOverride {
+        cascade_id: Some(813),
+        ..Default::default()
+    };
+    let (_prev, got) = a
+        .upsert_kv_with_cascade(&UpsertKV::update("k", b"v"), id)
+        .await?;
+    let meta = KVMeta {
+        expire_at: None,
+        proposed_at_ms: Some(now_ms),
+        cascade_id: Some(813),
+        owner_cascade_id: Some(901),
+    };
+    let want = SeqV::new_with_meta(3, Some(meta), b("v"));
+    assert_eq!(got, Some(want));
+
+    a.commit().await?;
     Ok(())
 }
 

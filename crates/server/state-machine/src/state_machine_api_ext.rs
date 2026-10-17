@@ -43,6 +43,7 @@ use map_api::mvcc::ViewSet;
 use seq_marked::SeqMarked;
 use seq_marked::SeqValue;
 use state_machine_api::ExpireKey;
+use state_machine_api::KVMeta;
 use state_machine_api::MetaValue;
 use state_machine_api::SeqV;
 use state_machine_api::StateMachineApi;
@@ -51,12 +52,25 @@ use state_machine_api::UserKey;
 use crate::utils::prefix_right_bound;
 use crate::utils::seq_marked_to_seqv;
 
+/// The cascade fields that a write stores in the new record.
+///
+/// A field left as `None` keeps the value of the record before the write.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CascadeOverride {
+    pub cascade_id: Option<u64>,
+    pub owner_cascade_id: Option<u64>,
+}
+
 #[async_trait::async_trait]
 pub trait StateMachineApiExt: StateMachineApi<SysData> {
     /// It returns 2 entries: the previous one and the new one after upsert.
+    ///
+    /// The new record keeps `cascade_id` and `owner_cascade_id` of the previous one,
+    /// unless `cascade` sets them.
     async fn upsert_kv_primary_index(
         &mut self,
         upsert_kv: &UpsertKV,
+        cascade: CascadeOverride,
         cmd_ctx: &CmdContext,
     ) -> Result<(SeqMarked<MetaValue>, SeqMarked<MetaValue>), io::Error> {
         let kv_meta = cmd_ctx.resolve_meta_spec(&upsert_kv.value_meta.clone().unwrap_or_default());
@@ -70,6 +84,16 @@ pub trait StateMachineApiExt: StateMachineApi<SysData> {
         if upsert_kv.seq.match_seq(&prev.seq()).is_err() {
             return Ok((prev.clone(), prev));
         }
+
+        // Without these fields, an ordinary write such as a TTL renewal would make
+        // an owner lose its cascade and a target lose its binding.
+        let prev_meta = prev.meta();
+        let prev_cascade_id = prev_meta.and_then(KVMeta::cascade_id);
+        let prev_owner_cascade_id = prev_meta.and_then(KVMeta::owner_cascade_id);
+        let cascade_id = cascade.cascade_id.or(prev_cascade_id);
+        let owner_cascade_id = cascade.owner_cascade_id.or(prev_owner_cascade_id);
+        let kv_meta = kv_meta.with_cascade_id(cascade_id);
+        let kv_meta = kv_meta.with_owner_cascade_id(owner_cascade_id);
 
         let (prev, mut result) = match &upsert_kv.value {
             Operation::Update(v) => {
