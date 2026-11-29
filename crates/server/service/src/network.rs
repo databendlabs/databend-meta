@@ -487,7 +487,7 @@ impl<SP: SpawnApi> Network<SP> {
         // Stream KV data from the snapshot DB
         let strm = db.inner_range();
 
-        // Discard tombstones and convert SeqMarked to SeqData and then to protobuf SeqV
+        // Discard tombstones and convert SeqMarked to SeqData and then to protobuf RaftSnapshotSeqV
         let strm = strm.try_filter_map(|(k, v)| async move {
             let seq_data: Option<SeqData<_>> = v.into();
             let Some(seq_data) = seq_data else {
@@ -497,8 +497,8 @@ impl<SP: SpawnApi> Network<SP> {
 
             let seq_data = SeqData::<MetaValue>::decode_from(seq_data)?;
             let seq_v = SeqV::from(seq_data);
-            let pb_seq_v = pb::SeqV::from(seq_v);
-            let item = pb::StreamItem::new(k, Some(pb_seq_v));
+            let pb_seq_v = pb::RaftSnapshotSeqV::from(seq_v);
+            let item = pb::RaftSnapshotKv::new(k, Some(pb_seq_v));
             Ok(Some(item))
         });
 

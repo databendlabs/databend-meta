@@ -71,3 +71,37 @@ message Membership {
 message VoterGroup {
   repeated uint64 node_ids = 1;
 }
+
+// Snapshot KV types, used only by `InstallSnapshotV004` between meta nodes.
+//
+// They are separate from the client-facing `StreamItem`, `SeqV` and `KVMeta`,
+// so that a field added to the client API does not change the snapshot
+// protocol, and vice versa. They have the same field numbers and types as
+// those client types, so the encoding is unchanged: nodes that still send and
+// receive `StreamItem` in `InstallEntryV004` interoperate with these.
+//
+// A field added here is dropped by a node that does not know it. Upgrade every
+// node to a version that reads the field before any node writes it.
+
+// Metadata of a snapshot KV entry.
+message RaftSnapshotKVMeta {
+  // Absolute expire time since Unix epoch.
+  // Treated as milliseconds when > 100_000_000_000, otherwise seconds.
+  optional uint64 expire_at = 1;
+
+  // The propose timestamp in milliseconds since epoch (1970-01-01).
+  optional uint64 proposed_at_ms = 2;
+}
+
+// Value of a snapshot KV entry, with its seq and metadata.
+message RaftSnapshotSeqV {
+  uint64 seq = 1;
+  bytes data = 2;
+  optional RaftSnapshotKVMeta meta = 3;
+}
+
+// A snapshot KV entry.
+message RaftSnapshotKV {
+  string key = 1;
+  optional RaftSnapshotSeqV value = 2;
+}
