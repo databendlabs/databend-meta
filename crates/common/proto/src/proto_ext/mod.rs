@@ -26,6 +26,7 @@ mod put_sequential_ext;
 mod raft_reply_ext;
 mod seq_v_ext;
 mod snapshot_chunk_request_ext;
+mod snapshot_kv_ext;
 mod snapshot_v004_ext;
 mod stream_item_ext;
 mod transfer_leader_request_ext;

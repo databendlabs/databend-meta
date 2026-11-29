@@ -356,7 +356,7 @@ async fn test_raft_service_install_snapshot_v004() -> anyhow::Result<()> {
             version: 1,
             key_values: vec![
                 //
-                pb::StreamItem::new(
+                pb::SnapshotKv::new(
                     "kv--/a".to_string(),
                     Some(SeqV::new(1, b"foo".to_vec()).into()),
                 ),
@@ -406,7 +406,7 @@ async fn test_raft_service_install_snapshot_v004() -> anyhow::Result<()> {
             version: 1,
             key_values: vec![
                 //
-                pb::StreamItem::new(
+                pb::SnapshotKv::new(
                     "kv--/a".to_string(),
                     Some(SeqV::new(1, b"foo".to_vec()).into()),
                 ),

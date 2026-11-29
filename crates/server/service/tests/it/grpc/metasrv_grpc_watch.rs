@@ -715,7 +715,7 @@ async fn test_watch_ends_when_a_snapshot_is_installed() -> anyhow::Result<()> {
     let entries = vec![
         pb::InstallEntryV004 {
             version: 1,
-            key_values: vec![pb::StreamItem::new(s("kv--/a"), Some(foo.into()))],
+            key_values: vec![pb::SnapshotKv::new(s("kv--/a"), Some(foo.into()))],
             commit: None,
         },
         pb::InstallEntryV004 {

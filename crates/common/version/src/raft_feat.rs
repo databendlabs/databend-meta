@@ -46,6 +46,15 @@ pub enum RaftFeature {
     /// KV entry streaming snapshot transfer.
     SnapshotV004,
 
+    /// `InstallEntryV004.key_values` holds raft-only `SnapshotKV` entries,
+    /// instead of the client-facing `StreamItem`.
+    ///
+    /// The encoding is the same as `StreamItem`, so peers without this feature
+    /// interoperate. It separates the snapshot KV types from the client API, so
+    /// that a field later added to `SnapshotKVMeta` is a raft protocol change of
+    /// its own, and a field added to the client `KVMeta` changes no snapshot.
+    SnapshotKv,
+
     /// Leadership transfer RPC.
     TransferLeader,
 
@@ -63,6 +72,7 @@ impl RaftFeature {
             RaftFeature::AppendV002,
             RaftFeature::SnapshotV003,
             RaftFeature::SnapshotV004,
+            RaftFeature::SnapshotKv,
             RaftFeature::TransferLeader,
             RaftFeature::TransferLeaderV001,
         ]
@@ -77,6 +87,7 @@ impl RaftFeature {
             RaftFeature::AppendV002 => "raft/append_v002",
             RaftFeature::SnapshotV003 => "raft/snapshot_v003",
             RaftFeature::SnapshotV004 => "raft/snapshot_v004",
+            RaftFeature::SnapshotKv => "raft/snapshot_v004/snapshot_kv",
             RaftFeature::TransferLeader => "raft/transfer_leader",
             RaftFeature::TransferLeaderV001 => "raft/transfer_leader_v001",
         }

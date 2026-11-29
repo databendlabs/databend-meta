@@ -458,8 +458,10 @@ message InstallEntryV004 {
   // Protocol version to ensure compatibility
   uint32 version = 1;
 
-  // Stream items
-  repeated StreamItem key_values = 2;
+  // Snapshot KV entries.
+  //
+  // Older versions declare this as `repeated StreamItem`; the encoding is the same.
+  repeated SnapshotKV key_values = 2;
 
   // Commit signal with metadata (optional)
   optional Commit commit = 3;
