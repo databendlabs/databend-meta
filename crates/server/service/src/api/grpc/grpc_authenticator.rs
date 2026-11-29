@@ -2,12 +2,10 @@ use std::collections::HashMap;
 
 use arrow_flight::BasicAuth;
 use databend_meta_raft_config::Secret;
-use sha2::Digest;
-use sha2::Sha256;
-use subtle::ConstantTimeEq;
 use tonic::Status;
 
 use crate::configs::GrpcAuthConfig;
+use crate::credential::secret_matches;
 
 pub(super) struct GrpcAuthenticator {
     credentials: HashMap<String, Secret>,
@@ -31,7 +29,7 @@ impl GrpcAuthenticator {
         let Some(expected_password) = self.credentials.get(&auth.username) else {
             return Err(unknown_user(&auth.username));
         };
-        if password_matches(&auth.password, expected_password) {
+        if secret_matches(auth.password.as_bytes(), expected_password) {
             return Ok(None);
         }
 
@@ -54,10 +52,4 @@ impl GrpcAuthenticator {
 
 pub(super) fn unknown_user(username: &str) -> Status {
     Status::unauthenticated(format!("Unknown user: {username}"))
-}
-
-fn password_matches(password: &str, expected_password: &Secret) -> bool {
-    let actual_digest = Sha256::digest(password.as_bytes());
-    let expected_digest = Sha256::digest(expected_password.expose().as_bytes());
-    bool::from(actual_digest.ct_eq(&expected_digest))
 }
