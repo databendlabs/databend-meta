@@ -40,6 +40,16 @@ pub enum RaftFeature {
     /// silently dropped unknown oneof tags rather than rejecting them).
     AppendV002,
 
+    /// `LogEntry.transaction` and `LogEntry.kv_transaction` in `AppendV002`
+    /// hold raft-only `LogTxnRequest` and `LogKvTransactionRequest`, instead
+    /// of the client-facing `TxnRequest` and `KvTransactionRequest`.
+    ///
+    /// The encoding is the same, so peers without this feature interoperate.
+    /// It separates the replicated transaction types from the client API, so
+    /// that a change to the client transaction messages changes nothing a
+    /// leader replicates until the raft log types take it on.
+    LogTxn,
+
     /// Binary chunk snapshot transfer.
     SnapshotV003,
 
@@ -61,6 +71,7 @@ impl RaftFeature {
             RaftFeature::Vote,
             RaftFeature::VoteV001,
             RaftFeature::AppendV002,
+            RaftFeature::LogTxn,
             RaftFeature::SnapshotV003,
             RaftFeature::SnapshotV004,
             RaftFeature::TransferLeader,
@@ -75,6 +86,7 @@ impl RaftFeature {
             RaftFeature::Vote => "raft/vote",
             RaftFeature::VoteV001 => "raft/vote_v001",
             RaftFeature::AppendV002 => "raft/append_v002",
+            RaftFeature::LogTxn => "raft/append_v002/log_txn",
             RaftFeature::SnapshotV003 => "raft/snapshot_v003",
             RaftFeature::SnapshotV004 => "raft/snapshot_v004",
             RaftFeature::TransferLeader => "raft/transfer_leader",

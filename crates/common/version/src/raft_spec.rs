@@ -120,6 +120,17 @@ impl RaftSpec {
             // Requiring SnapshotV004 — logical KV-entry streaming, where each node
             // rebuilds its own rotbl — keeps peers on the supported transfer path.
             add(&mut cli, F::SnapshotV004, ver(260629, 0, 0));
+
+            // 2026-11-29: since 260629.13.0:
+            // `LogEntry.transaction` and `LogEntry.kv_transaction` hold raft-only
+            // `LogTxnRequest` and `LogKvTransactionRequest` instead of the
+            // client-facing `TxnRequest` and `KvTransactionRequest`. The encoding
+            // is the same, so no compatible range changes: every peer that speaks
+            // AppendV002 decodes it.
+            add(&mut srv, F::LogTxn, ver(260629, 13, 0));
+            // 📡 raft client: sends the same bytes as before, so it never needs
+            // the peer to have this feature.
+            add_optional(&mut cli, F::LogTxn, ver(260629, 13, 0));
         }
 
         FeatureSpec::build(version, srv, cli)
@@ -226,6 +237,13 @@ mod tests {
         // rises to the server's SnapshotV004 version (1.2.818).
         assert_eq!(
             spec.compatible_peer_range(v(260629, 0, 0)),
+            (v(1, 2, 818), max)
+        );
+
+        // LogTxn (since 260629.13.0) keeps the encoding and is optional for the
+        // client, so it moves neither bound.
+        assert_eq!(
+            spec.compatible_peer_range(v(260629, 13, 0)),
             (v(1, 2, 818), max)
         );
     }

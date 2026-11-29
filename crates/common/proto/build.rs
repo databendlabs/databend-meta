@@ -193,6 +193,33 @@ fn build_proto() {
         .type_attribute("CmdSetFeature", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("MatchSeq", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("CmdUpsertKV", "#[derive(deepsize::DeepSizeOf)]")
+        // log_entry.proto transaction types of `LogEntry`
+        .type_attribute("LogTxnRequest", "#[derive(Eq, deepsize::DeepSizeOf)]")
+        .type_attribute(
+            "LogKvTransactionRequest",
+            "#[derive(Eq, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute(
+            "LogConditionalOperation",
+            "#[derive(Eq, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute(
+            "LogBooleanExpression",
+            "#[derive(Eq, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute("LogTxnCondition", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("LogTxnCondition.target", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("LogTxnOp", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("LogTxnOp.request", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("LogTxnGetRequest", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("LogTxnPutRequest", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("LogTxnDeleteRequest", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute(
+            "LogTxnDeleteByPrefixRequest",
+            "#[derive(deepsize::DeepSizeOf)]",
+        )
+        .type_attribute("LogFetchIncreaseU64", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("LogPutSequential", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("LogEntry", "#[derive(Eq, deepsize::DeepSizeOf)]")
         .type_attribute("LogEntry.cmd", "#[derive(Eq, deepsize::DeepSizeOf)]")
         .type_attribute("Membership", "#[derive(Eq, deepsize::DeepSizeOf)]")

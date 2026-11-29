@@ -21,6 +21,7 @@ mod fetch_increase_u64_response_ext;
 mod keys_count_ext;
 mod kv_transaction_reply_ext;
 mod log_id_ext;
+mod log_txn_ext;
 mod membership_ext;
 mod put_sequential_ext;
 mod raft_reply_ext;
