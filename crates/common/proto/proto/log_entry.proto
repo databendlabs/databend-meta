@@ -95,3 +95,126 @@ message CmdUpsertKV {
   // Relative time-to-live in milliseconds (applied at raft-log apply time).
   optional uint64 ttl_ms = 5;
 }
+
+// Transaction commands of a raft log entry: `LogEntry.transaction` and
+// `LogEntry.kv_transaction` in `AppendV002`.
+//
+// They are separate from the client-facing `TxnRequest`,
+// `KvTransactionRequest` and the messages these contain, so that a change to
+// the client API does not change what a leader replicates, and vice versa.
+// Each `RaftLogXxx` message has the same field numbers and types as the client
+// message `Xxx`, so the encoding is unchanged: nodes that still declare
+// `LogEntry.transaction` as `TxnRequest` and `LogEntry.kv_transaction` as
+// `KvTransactionRequest` interoperate with these.
+//
+// A field or oneof variant added here is dropped by a node that does not know
+// it. Upgrade every node to a version that reads it before any node writes it.
+
+// Raft log form of `TxnRequest`.
+message RaftLogTxnRequest {
+  repeated RaftLogConditionalOperation operations = 4;
+  repeated RaftLogTxnCondition condition = 1;
+  repeated RaftLogTxnOp if_then = 2;
+  repeated RaftLogTxnOp else_then = 3;
+}
+
+// Raft log form of `KvTransactionRequest`.
+message RaftLogKvTransactionRequest {
+  repeated RaftLogConditionalOperation branches = 1;
+}
+
+// Raft log form of `ConditionalOperation`.
+message RaftLogConditionalOperation {
+  RaftLogBooleanExpression predicate = 1;
+  repeated RaftLogTxnOp operations = 2;
+}
+
+// Raft log form of `BooleanExpression`.
+message RaftLogBooleanExpression {
+  enum CombiningOperator {
+    AND = 0;
+    OR = 1;
+  }
+
+  CombiningOperator operator = 1;
+  repeated RaftLogBooleanExpression sub_expressions = 2;
+  repeated RaftLogTxnCondition conditions = 3;
+}
+
+// Raft log form of `TxnCondition`.
+message RaftLogTxnCondition {
+  enum ConditionResult {
+    EQ = 0;
+    GT = 1;
+    GE = 2;
+    LT = 3;
+    LE = 4;
+    NE = 5;
+  }
+
+  string key = 1;
+
+  oneof target {
+    bytes value = 2;
+    uint64 seq = 3;
+    uint64 keys_with_prefix = 5;
+  }
+
+  ConditionResult expected = 4;
+}
+
+// Raft log form of `TxnOp`.
+message RaftLogTxnOp {
+  oneof request {
+    RaftLogTxnGetRequest get = 1;
+    RaftLogTxnPutRequest put = 2;
+    RaftLogTxnDeleteRequest delete = 3;
+    RaftLogTxnDeleteByPrefixRequest delete_by_prefix = 4;
+    RaftLogFetchIncreaseU64 fetch_increase_u64 = 5;
+    RaftLogPutSequential put_sequential = 6;
+  }
+}
+
+// Raft log form of `TxnGetRequest`.
+message RaftLogTxnGetRequest {
+  string key = 1;
+}
+
+// Raft log form of `TxnPutRequest`.
+message RaftLogTxnPutRequest {
+  string key = 1;
+  bytes value = 2;
+  bool prev_value = 3;
+  optional uint64 expire_at = 4;
+  optional uint64 ttl_ms = 5;
+  optional uint64 match_seq = 6;
+}
+
+// Raft log form of `TxnDeleteRequest`.
+message RaftLogTxnDeleteRequest {
+  string key = 1;
+  bool prev_value = 2;
+  optional uint64 match_seq = 3;
+}
+
+// Raft log form of `TxnDeleteByPrefixRequest`.
+message RaftLogTxnDeleteByPrefixRequest {
+  string prefix = 1;
+}
+
+// Raft log form of `FetchIncreaseU64`.
+message RaftLogFetchIncreaseU64 {
+  string key = 1;
+  optional uint64 match_seq = 3;
+  int64 delta = 2;
+  uint64 max_value = 4;
+}
+
+// Raft log form of `PutSequential`.
+message RaftLogPutSequential {
+  string prefix = 1;
+  string sequence_key = 2;
+  bytes value = 3;
+  optional uint64 expires_at_ms = 4;
+  optional uint64 ttl_ms = 5;
+}
