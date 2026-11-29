@@ -120,6 +120,16 @@ impl RaftSpec {
             // Requiring SnapshotV004 — logical KV-entry streaming, where each node
             // rebuilds its own rotbl — keeps peers on the supported transfer path.
             add(&mut cli, F::SnapshotV004, ver(260629, 0, 0));
+
+            // 2026-11-29: since 261129.0.0:
+            // `InstallEntryV004.key_values` holds raft-only `RaftSnapshotKV` entries
+            // instead of the client-facing `StreamItem`. The encoding is the
+            // same, so no compatible range changes: every peer that speaks
+            // SnapshotV004 decodes it.
+            add(&mut srv, F::SnapshotKv, ver(261129, 0, 0));
+            // 📡 raft client: sends the same bytes as before, so it never needs
+            // the peer to have this feature.
+            add_optional(&mut cli, F::SnapshotKv, ver(261129, 0, 0));
         }
 
         FeatureSpec::build(version, srv, cli)
@@ -226,6 +236,13 @@ mod tests {
         // rises to the server's SnapshotV004 version (1.2.818).
         assert_eq!(
             spec.compatible_peer_range(v(260629, 0, 0)),
+            (v(1, 2, 818), max)
+        );
+
+        // SnapshotKv (since 261129.0.0) keeps the encoding and is optional for
+        // the client, so it moves neither bound.
+        assert_eq!(
+            spec.compatible_peer_range(v(261129, 0, 0)),
             (v(1, 2, 818), max)
         );
     }
