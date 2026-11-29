@@ -14,13 +14,9 @@
 
 //! The shared secret authenticating raft RPCs between the nodes of a cluster.
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
-use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::Duration;
 use std::time::Instant;
 
 use databend_meta_raft_config::config::RaftConfig;
@@ -33,6 +29,8 @@ use tonic::metadata::AsciiMetadataValue;
 use tonic::service::Interceptor;
 
 use crate::metrics::raft_metrics;
+use crate::report_limiter::REPORT_INTERVAL;
+use crate::report_limiter::ReportLimiter;
 
 /// The request metadata key carrying the cluster shared secret.
 ///
@@ -105,45 +103,6 @@ enum Decision {
     Pass,
     /// The secret is missing or unaccepted. Carries the word naming which.
     Refused(&'static str),
-}
-
-/// How long a peer stays out of the log after being reported once.
-const REPORT_INTERVAL: Duration = Duration::from_secs(10);
-
-/// Remembers when each peer was last reported, so that a mixed cluster does not
-/// bury its log under one line per raft heartbeat per peer.
-///
-/// Entries that have aged out are dropped as they are passed over, which bounds
-/// this by the peers seen in the last [`REPORT_INTERVAL`] rather than by the
-/// peers ever seen. That distinction matters here: the check runs after the
-/// connection is accepted, so who appears in this map is not up to us.
-#[derive(Default)]
-struct ReportLimiter {
-    /// Keyed by address rather than by connection, so that a peer reconnecting
-    /// cannot report itself again, and by IP rather than by socket, so that it
-    /// cannot do so from a new port either.
-    ///
-    /// The `None` key is the one bucket for peers of unknown address.
-    reported_at: HashMap<Option<IpAddr>, Instant>,
-}
-
-impl ReportLimiter {
-    /// Whether `peer` should be reported at `now`, recording it if so.
-    ///
-    /// A peer that keeps failing is reported once per [`REPORT_INTERVAL`]: being
-    /// suppressed does not refresh its entry, so its silence has an end.
-    fn should_report(&mut self, peer: Option<IpAddr>, now: Instant) -> bool {
-        self.reported_at
-            .retain(|_, at| now.duration_since(*at) < REPORT_INTERVAL);
-
-        match self.reported_at.entry(peer) {
-            Entry::Occupied(_) => false,
-            Entry::Vacant(slot) => {
-                slot.insert(now);
-                true
-            }
-        }
-    }
 }
 
 /// Checks the cluster shared secret on every raft RPC this node receives.
@@ -270,10 +229,6 @@ impl Interceptor for RaftSecretChecker {
 
 #[cfg(test)]
 mod tests {
-    use std::net::IpAddr;
-    use std::time::Duration;
-    use std::time::Instant;
-
     use databend_meta_raft_config::Secret;
     use databend_meta_raft_config::config::RaftConfig;
     use tonic::Request;
@@ -281,10 +236,8 @@ mod tests {
 
     use crate::raft_secret::Decision;
     use crate::raft_secret::RAFT_SECRET_HEADER;
-    use crate::raft_secret::REPORT_INTERVAL;
     use crate::raft_secret::RaftSecretChecker;
     use crate::raft_secret::RaftSecretInterceptor;
-    use crate::raft_secret::ReportLimiter;
 
     fn intercept(config: &RaftConfig) -> Result<Request<()>, tonic::Status> {
         RaftSecretInterceptor::new(config).call(Request::new(()))
@@ -438,8 +391,8 @@ mod tests {
     /// it was.
     ///
     /// The rate-limited warning next to it is not asserted here: it is the same
-    /// limiter the permissive branch uses, pinned by
-    /// [`test_report_limiter_reports_each_peer_once_per_interval`].
+    /// limiter the permissive branch uses, pinned by the tests of
+    /// [`crate::report_limiter`].
     #[test]
     fn test_strict_counts_what_it_refuses() {
         const REFUSED: &str = "metasrv_raft_network_unauthenticated_refused";
@@ -487,29 +440,6 @@ mod tests {
         }
 
         Ok(())
-    }
-
-    /// A peer that keeps failing is reported once per interval, and one that
-    /// has gone quiet for an interval is forgotten instead of remembered.
-    #[test]
-    fn test_report_limiter_reports_each_peer_once_per_interval() {
-        let mut limiter = ReportLimiter::default();
-        let start = Instant::now();
-        let peer = Some(IpAddr::from([127, 0, 0, 1]));
-
-        assert!(limiter.should_report(peer, start));
-        assert!(!limiter.should_report(peer, start));
-
-        // Each peer is silenced on its own account, not on another's.
-        assert!(limiter.should_report(Some(IpAddr::from([127, 0, 0, 2])), start));
-        assert!(limiter.should_report(None, start));
-
-        // Being suppressed the whole way through does not extend the silence.
-        assert!(!limiter.should_report(peer, start + REPORT_INTERVAL - Duration::from_millis(1)));
-        assert!(limiter.should_report(peer, start + REPORT_INTERVAL));
-
-        // The peers that aged out were dropped rather than accumulated.
-        assert_eq!(limiter.reported_at.len(), 1);
     }
 
     /// A cluster that never configured a secret keeps working untouched, and

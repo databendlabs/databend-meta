@@ -46,6 +46,7 @@ pub use raft_config::Secret;
 pub(crate) mod analysis;
 pub mod api;
 pub mod configs;
+pub(crate) mod credential;
 pub mod message;
 pub mod meta_node;
 pub mod meta_service;
@@ -54,6 +55,7 @@ pub mod raft_client;
 pub mod raft_secret;
 pub mod raft_transport;
 pub mod raft_version;
+pub(crate) mod report_limiter;
 pub(crate) mod request_handling;
 pub mod store;
 
