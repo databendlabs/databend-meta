@@ -1104,6 +1104,123 @@ pub mod network_metrics {
     }
 }
 
+/// Authentication of the admin HTTP API: `metasrv_admin_*`.
+pub mod admin_metrics {
+    use std::sync::LazyLock;
+
+    use prometheus_client::encoding::EncodeLabelSet;
+    use prometheus_client::metrics::counter::Counter;
+    use prometheus_client::metrics::family::Family;
+
+    use crate::registry::load_global_registry;
+
+    macro_rules! key {
+        ($key: literal) => {
+            concat!("metasrv_admin_", $key)
+        };
+    }
+
+    #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+    struct NameLabels {
+        name: String,
+    }
+
+    #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+    struct ReasonLabels {
+        reason: String,
+    }
+
+    struct AdminMetrics {
+        /// Requests that presented an accepted token, by the token's name.
+        ///
+        /// A name whose count stops growing is no longer used, which is what
+        /// tells an operator that a rotated-out token can be dropped.
+        authenticated: Family<NameLabels, Counter>,
+
+        /// Requests served without an accepted token, because
+        /// `admin_auth.strict` is off.
+        ///
+        /// This is the signal that says when `strict` can be turned on: doing
+        /// so while this still grows locks out whoever is being counted.
+        unauthenticated_passed: Family<ReasonLabels, Counter>,
+
+        /// Requests refused for want of an accepted token, because
+        /// `admin_auth.strict` is on.
+        unauthenticated_refused: Family<ReasonLabels, Counter>,
+    }
+
+    impl AdminMetrics {
+        fn init() -> Self {
+            let metrics = Self {
+                authenticated: Family::default(),
+                unauthenticated_passed: Family::default(),
+                unauthenticated_refused: Family::default(),
+            };
+
+            let mut registry = load_global_registry();
+            registry.register(
+                key!("authenticated"),
+                "admin requests authenticated with a configured token",
+                metrics.authenticated.clone(),
+            );
+            registry.register(
+                key!("unauthenticated_passed"),
+                "admin requests passed without an accepted token",
+                metrics.unauthenticated_passed.clone(),
+            );
+            registry.register(
+                key!("unauthenticated_refused"),
+                "admin requests refused for want of an accepted token",
+                metrics.unauthenticated_refused.clone(),
+            );
+            metrics
+        }
+    }
+
+    static ADMIN_METRICS: LazyLock<AdminMetrics> = LazyLock::new(AdminMetrics::init);
+
+    /// Count a request authenticated by the token configured under `name`.
+    ///
+    /// `name` comes from the config, so this map is no larger than the list of
+    /// configured tokens.
+    pub fn incr_authenticated(name: &str) {
+        let labels = NameLabels {
+            name: name.to_string(),
+        };
+        ADMIN_METRICS.authenticated.get_or_create(&labels).inc();
+    }
+
+    /// Count a request served without an accepted token.
+    ///
+    /// `reason` comes from a fixed set. Neither the caller's address nor the
+    /// requested path is a label: both are chosen by whoever connects, and
+    /// labeling by them would let a stranger grow this map without bound. Both
+    /// go to the log instead.
+    pub fn incr_unauthenticated_passed(reason: &str) {
+        let labels = ReasonLabels {
+            reason: reason.to_string(),
+        };
+        ADMIN_METRICS
+            .unauthenticated_passed
+            .get_or_create(&labels)
+            .inc();
+    }
+
+    /// Count a request refused for want of an accepted token.
+    ///
+    /// Labeled the same way as [`incr_unauthenticated_passed`], for the same
+    /// reasons.
+    pub fn incr_unauthenticated_refused(reason: &str) {
+        let labels = ReasonLabels {
+            reason: reason.to_string(),
+        };
+        ADMIN_METRICS
+            .unauthenticated_refused
+            .get_or_create(&labels)
+            .inc();
+    }
+}
+
 /// RAII metrics counter for in-flight requests with const generic to distinguish read/write operations
 #[derive(Default)]
 pub struct InFlightMetrics<const IS_READ: bool> {

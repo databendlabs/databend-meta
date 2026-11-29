@@ -18,6 +18,7 @@ use databend_meta_raft_config::MetaStartupError;
 use databend_meta_raft_config::config::RaftConfig;
 use databend_meta_types::node::Node;
 
+use super::AdminAuthConfig;
 use super::GrpcAuthConfig;
 
 /// TLS configuration for server endpoints.
@@ -148,6 +149,25 @@ pub struct AdminConfig {
 
     /// TLS configuration for the admin server.
     pub tls: TlsConfig,
+
+    /// Optional authentication policy for the admin API.
+    ///
+    /// `None` authenticates nothing, which is how a node behaves before admin
+    /// authentication is configured.
+    pub auth: Option<AdminAuthConfig>,
+}
+
+impl AdminConfig {
+    /// Validates the authentication policy, if one is configured.
+    ///
+    /// `service` is consulted because an admin token must not double as a
+    /// credential of the other ports of this node.
+    pub fn validate(&self, service: &MetaServiceConfig) -> Result<(), MetaStartupError> {
+        let Some(auth) = &self.auth else {
+            return Ok(());
+        };
+        auth.validate(service)
+    }
 }
 
 /// Configuration for the meta service.
