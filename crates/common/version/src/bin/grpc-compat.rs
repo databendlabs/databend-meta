@@ -56,5 +56,6 @@ fn candidate_versions() -> Vec<Version> {
         Version::new(260512, 0, 0),
         Version::new(260628, 0, 0),
         Version::new(260629, 0, 0),
+        Version::new(261129, 0, 0),
     ]
 }
