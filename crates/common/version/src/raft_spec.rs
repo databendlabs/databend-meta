@@ -130,6 +130,17 @@ impl RaftSpec {
             // 📡 raft client: sends the same bytes as before, so it never needs
             // the peer to have this feature.
             add_optional(&mut cli, F::SnapshotKv, ver(261129, 0, 0));
+
+            // 2026-11-29: since 261129.0.0:
+            // `LogEntry.transaction` and `LogEntry.kv_transaction` hold raft-only
+            // `RaftLogTxnRequest` and `RaftLogKvTransactionRequest` instead of the
+            // client-facing `TxnRequest` and `KvTransactionRequest`. The encoding
+            // is the same, so no compatible range changes: every peer that speaks
+            // AppendV002 decodes it.
+            add(&mut srv, F::LogTxn, ver(261129, 0, 0));
+            // 📡 raft client: sends the same bytes as before, so it never needs
+            // the peer to have this feature.
+            add_optional(&mut cli, F::LogTxn, ver(261129, 0, 0));
         }
 
         FeatureSpec::build(version, srv, cli)
@@ -239,8 +250,8 @@ mod tests {
             (v(1, 2, 818), max)
         );
 
-        // SnapshotKv (since 261129.0.0) keeps the encoding and is optional for
-        // the client, so it moves neither bound.
+        // SnapshotKv and LogTxn (since 261129.0.0) keep the encoding and are
+        // optional for the client, so they move neither bound.
         assert_eq!(
             spec.compatible_peer_range(v(261129, 0, 0)),
             (v(1, 2, 818), max)
