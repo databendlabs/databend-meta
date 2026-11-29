@@ -38,6 +38,7 @@ pub struct MetaMetrics {
     pub raft_network: RaftNetworkMetrics,
     pub raft_storage: RaftStorageMetrics,
     pub meta_network: MetaNetworkMetrics,
+    pub admin: AdminMetrics,
 }
 
 /// `metasrv_server_*` metrics: node role, raft progress and local storage.
@@ -134,6 +135,19 @@ pub struct MetaNetworkMetrics {
     pub stream_get_item_sent: u64,
     pub stream_mget_item_sent: u64,
     pub stream_list_item_sent: u64,
+}
+
+/// `metasrv_admin_*` metrics: authentication of the admin HTTP API.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct AdminMetrics {
+    /// Requests authenticated with a configured token, keyed by token name
+    /// (`name=ops`).
+    pub authenticated: BTreeMap<String, u64>,
+    /// Requests served without an accepted token, keyed by reason
+    /// (`reason=missing`).
+    pub unauthenticated_passed: BTreeMap<String, u64>,
+    /// Requests refused for want of an accepted token, keyed by reason.
+    pub unauthenticated_refused: BTreeMap<String, u64>,
 }
 
 /// A summary of a histogram: total `count`/`sum` plus a few percentiles
@@ -304,6 +318,17 @@ impl MetaMetrics {
                 stream_get_item_sent: counter(&fams, "metasrv_meta_network_stream_get_item_sent"),
                 stream_mget_item_sent: counter(&fams, "metasrv_meta_network_stream_mget_item_sent"),
                 stream_list_item_sent: counter(&fams, "metasrv_meta_network_stream_list_item_sent"),
+            },
+            admin: AdminMetrics {
+                authenticated: labeled_counter(&fams, "metasrv_admin_authenticated"),
+                unauthenticated_passed: labeled_counter(
+                    &fams,
+                    "metasrv_admin_unauthenticated_passed",
+                ),
+                unauthenticated_refused: labeled_counter(
+                    &fams,
+                    "metasrv_admin_unauthenticated_refused",
+                ),
             },
         }
     }
@@ -573,6 +598,10 @@ mod tests {
         auth_passed.labels = vec![label("reason", "missing")];
         let mut authenticated = point(counter_point(5));
         authenticated.labels = vec![label("username", "meta-next")];
+        let mut admin_authenticated = point(counter_point(6));
+        admin_authenticated.labels = vec![label("name", "ops")];
+        let mut admin_refused = point(counter_point(8));
+        admin_refused.labels = vec![label("reason", "unaccepted")];
 
         let set = om::MetricSet {
             metric_families: vec![
@@ -586,6 +615,8 @@ mod tests {
                 family("metasrv_meta_network_unauthenticated_passed", vec![
                     auth_passed,
                 ]),
+                family("metasrv_admin_authenticated", vec![admin_authenticated]),
+                family("metasrv_admin_unauthenticated_refused", vec![admin_refused]),
                 family(
                     "metasrv_meta_network_rpc_delay_ms",
                     // 10 observations: 5 in <=1.0, 4 in <=2.0, 1 in the +Inf catch-all.
@@ -613,6 +644,12 @@ mod tests {
             m.meta_network.unauthenticated_passed.get("reason=missing"),
             Some(&4)
         );
+        assert_eq!(m.admin.authenticated.get("name=ops"), Some(&6));
+        assert_eq!(
+            m.admin.unauthenticated_refused.get("reason=unaccepted"),
+            Some(&8)
+        );
+        assert!(m.admin.unauthenticated_passed.is_empty()); // absent -> empty
 
         let h = &m.meta_network.rpc_delay_ms;
         assert_eq!(h.count, 10);
@@ -690,6 +727,7 @@ mod tests {
     fn test_every_registry_metric_is_mapped() {
         use std::collections::BTreeSet;
 
+        use crate::metrics::admin_metrics;
         use crate::metrics::meta_metrics_to_metric_set;
         use crate::metrics::network_metrics;
         use crate::metrics::raft_metrics;
@@ -706,6 +744,9 @@ mod tests {
         raft_metrics::network::incr_sendto_bytes(&peer, 0);
         raft_metrics::storage::incr_snapshot_written_entries();
         network_metrics::incr_recv_bytes(0);
+        // Every admin metric is labeled, so registering them takes a series;
+        // the name is private to this test.
+        admin_metrics::incr_authenticated("test_every_registry_metric_is_mapped");
 
         let set = meta_metrics_to_metric_set();
         let registered: BTreeSet<&str> = set
@@ -786,6 +827,10 @@ mod tests {
             "metasrv_meta_network_unauthenticated_passed",
             "metasrv_meta_network_watch_change",
             "metasrv_meta_network_watch_initialization",
+            // admin_metrics
+            "metasrv_admin_authenticated",
+            "metasrv_admin_unauthenticated_passed",
+            "metasrv_admin_unauthenticated_refused",
         ]
         .into_iter()
         .collect();

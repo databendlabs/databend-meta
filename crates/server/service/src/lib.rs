@@ -43,6 +43,7 @@ pub extern crate openraft;
 /// A redacted configuration value, including the password in the Meta RPC client config.
 pub use raft_config::Secret;
 
+pub mod admin_auth;
 pub(crate) mod analysis;
 pub mod api;
 pub mod configs;

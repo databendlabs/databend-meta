@@ -23,6 +23,7 @@ pub use meta_metrics::InFlightRead;
 pub use meta_metrics::InFlightWrite;
 pub use meta_metrics::ProposalPending;
 pub use meta_metrics::SnapshotBuilding;
+pub use meta_metrics::admin_metrics;
 pub use meta_metrics::meta_metrics_to_metric_set;
 pub use meta_metrics::meta_metrics_to_prometheus_string;
 pub use meta_metrics::network_metrics;

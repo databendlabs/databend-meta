@@ -157,6 +157,7 @@ impl<R: RuntimeApi> MetaSrvTestContext<R> {
             configs::AdminConfig {
                 api_address: format!("127.0.0.1:{}", http_port),
                 tls: configs::TlsConfig::default(),
+                auth: None,
             }
         };
 

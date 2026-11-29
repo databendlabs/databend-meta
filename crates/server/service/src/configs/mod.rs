@@ -12,9 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+mod admin_auth_config;
 mod grpc_auth_config;
 mod inner;
 
+pub use admin_auth_config::ADMIN_TOKEN_MIN_LEN;
+pub use admin_auth_config::AdminAuthConfig;
+pub use admin_auth_config::AdminToken;
 pub use grpc_auth_config::GrpcAuthConfig;
 pub use grpc_auth_config::GrpcCredential;
 pub use inner::AdminConfig;
