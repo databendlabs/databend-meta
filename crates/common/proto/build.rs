@@ -193,6 +193,33 @@ fn build_proto() {
         .type_attribute("CmdSetFeature", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("MatchSeq", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("CmdUpsertKV", "#[derive(deepsize::DeepSizeOf)]")
+        // log_entry.proto transaction types of `LogEntry`
+        .type_attribute("RaftLogTxnRequest", "#[derive(Eq, deepsize::DeepSizeOf)]")
+        .type_attribute(
+            "RaftLogKvTransactionRequest",
+            "#[derive(Eq, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute(
+            "RaftLogConditionalOperation",
+            "#[derive(Eq, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute(
+            "RaftLogBooleanExpression",
+            "#[derive(Eq, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute("RaftLogTxnCondition", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogTxnCondition.target", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogTxnOp", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogTxnOp.request", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogTxnGetRequest", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogTxnPutRequest", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogTxnDeleteRequest", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute(
+            "RaftLogTxnDeleteByPrefixRequest",
+            "#[derive(deepsize::DeepSizeOf)]",
+        )
+        .type_attribute("RaftLogFetchIncreaseU64", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogPutSequential", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("LogEntry", "#[derive(Eq, deepsize::DeepSizeOf)]")
         .type_attribute("LogEntry.cmd", "#[derive(Eq, deepsize::DeepSizeOf)]")
         .type_attribute("Membership", "#[derive(Eq, deepsize::DeepSizeOf)]")

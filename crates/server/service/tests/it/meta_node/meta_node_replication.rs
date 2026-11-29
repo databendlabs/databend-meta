@@ -826,7 +826,7 @@ async fn test_raft_service_append_v002_transaction() -> anyhow::Result<()> {
     let entry = pb::LogEntry {
         log_id: Some(new_log_id),
         proposed_at_ms: None,
-        cmd: Some(pb::log_entry::Cmd::Transaction(txn)),
+        cmd: Some(pb::log_entry::Cmd::Transaction(txn.into())),
     };
 
     let append_req = pb::AppendRequest {
