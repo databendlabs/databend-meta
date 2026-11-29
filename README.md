@@ -17,6 +17,7 @@ Standalone meta-service for [Databend](https://github.com/databendlabs/databend)
 
 - [Compatibility](docs/README.md) — client-server, server-server and on-disk data compatibility.
 - [Raft secret rollout](docs/raft-secret-rollout.md) — authenticating the raft port without downtime.
+- [Admin API authentication rollout](docs/admin-auth-rollout.md) — authenticating the admin HTTP port without downtime.
 
 ## Build
 

@@ -9,7 +9,7 @@ reach from outside the cluster's trusted network.
 | raft     | `raft_api_port`     | replication between nodes             | the shared secret, if configured |
 | raft TLS | `raft_tls_port`     | the same replication service, over TLS | the same shared secret, if configured |
 | gRPC     | `grpc_api_address`  | the key-value API, watch, export      | a configured username/password pair |
-| admin    | `admin_api_address` | health, config, metrics, control      | nothing                     |
+| admin    | `admin_api_address` | health, config, metrics, control      | a configured bearer token, if configured |
 
 ## The raft ports
 
@@ -43,9 +43,9 @@ even after authentication is strict.
 
 ## The admin port
 
-Nothing on this port is authenticated. Alongside the read-only endpoints
-(`/v1/health`, `/v1/config`, `/v1/cluster/status`, `/v1/cluster/nodes`,
-`/v1/metrics`) it serves three that change the cluster:
+Alongside the read-only endpoints (`/v1/health`, `/v1/config`,
+`/v1/cluster/status`, `/v1/cluster/nodes`, `/v1/metrics`) it serves three that
+change the cluster:
 
 - `/v1/ctrl/trigger_snapshot`
 - `/v1/ctrl/trigger_transfer_leader` -- moves leadership to a node the caller names
@@ -53,16 +53,27 @@ Nothing on this port is authenticated. Alongside the read-only endpoints
 
 and `/debug/pprof/profile`, which profiles the running process on request.
 
-A single unauthenticated GET can therefore move the leader. Keep this port on a
-management network that no workload can reach.
+Every one of them answers a plain GET. With no `[admin_auth]` table configured,
+nothing on this port is authenticated, and a single GET can move the leader.
+
+With the table configured, every path except `/v1/health` requires
+`Authorization: Bearer <token>` with one of the configured tokens. A strict
+server answers a missing or wrong token with `401`. A permissive server serves
+the request, warns and counts it, so that callers can be moved onto tokens
+without downtime. See [admin-auth-rollout.md](admin-auth-rollout.md) for the
+configuration and the order that safely turns strict checking on.
+
+The tokens are shared, and plaintext HTTP carries them in every request. Keep
+this port on a management network that no workload can reach even after
+authentication is strict.
 
 ## What TLS buys here
 
 The gRPC and admin ports each accept a server certificate and key. Both
 configure the server identity only; neither asks the client for a certificate.
 TLS stops someone reading the wire. On gRPC, the separate shared-password check
-narrows who may obtain a token; TLS itself still does not authenticate the
-client. The admin port remains unauthenticated.
+narrows who may obtain a token, and on the admin port, the bearer token check
+narrows who may call it; TLS itself authenticates no client on either port.
 
 ## Data at rest and in backups
 
