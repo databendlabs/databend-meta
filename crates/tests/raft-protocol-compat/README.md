@@ -20,6 +20,7 @@ python3 test_meta_meta.py --test SnapshotReplication          # one test, all ol
 python3 test_meta_meta.py --test RestartReplication
 python3 test_meta_meta.py --test ElectionAfterLeaderLoss
 python3 test_meta_meta.py --test LaggedFollowerLogCatchup
+python3 test_meta_meta.py --test DataDirUpgrade
 python3 test_meta_meta.py --old-version v1.2.873              # one old version, both directions
 python3 test_meta_meta.py --old-version v260205.4.0
 python3 test_meta_meta.py --old-version v260629.7.0              # last openraft alpha.29 release
@@ -47,13 +48,13 @@ crates/tests/raft-protocol-compat/
 └── test_meta_meta.py    # orchestrator (auto-discovers bin-current + bin-v*)
 ```
 
-Every binary exposes the same CLI (`serve`, `upsert`, `export`) and an
-admin HTTP server with `GET /v1/ctrl/status` returning a stable JSON view
-of `RaftMetrics` (`current_term`, `last_applied_index`, `snapshot_index`,
-`voters`, …) so the orchestrator can wait for specific raft events instead
-of sleeping. `/v1/ctrl/status` lives on **every** binary — it is what
-lets the orchestrator drive the test from either end, regardless of which
-version is leader.
+Every binary exposes the same CLI (`serve`, `upsert`, `write-methods`,
+`export`) and an admin HTTP server with `GET /v1/ctrl/status` returning a
+stable JSON view of `RaftMetrics` (`current_term`, `last_applied_index`,
+`snapshot_index`, `voters`, …) so the orchestrator can wait for specific
+raft events instead of sleeping. `/v1/ctrl/status` lives on **every**
+binary — it is what lets the orchestrator drive the test from either end,
+regardless of which version is leader.
 
 Each `main.rs` is independent, so divergent APIs across versions are
 handled by editing each file separately. Do not use `include!` to share a
@@ -72,6 +73,20 @@ more voters, but they still verify compatibility through cluster state and
 exported data rather than by asserting that a specific RPC endpoint was
 called. After the test body, live nodes are exported and checked for every
 expected KV pair plus cross-node KV agreement.
+
+Every write goes through `upsert --via <method>`, and the tests rotate
+through the methods that both versions support, as `write-methods` lists
+them. Each method is a different client RPC, and so a different raft log
+command:
+
+| `--via` | Client RPC | Raft log command | Versions |
+|---|---|---|---|
+| `transaction` | `Transaction` | `Cmd::Transaction` | all |
+| `kv-api` | legacy JSON `KvApi` | `Cmd::UpsertKV` | all |
+| `kv-transaction` | `KvTransaction` | `Cmd::KvTransaction` | since 260312.0.0 |
+
+Every other round through the methods sets a one-hour TTL, so records with
+and without expiration metadata, and the expire index, cross versions too.
 
 **`SnapshotReplication`** — leader builds a snapshot; follower installs
 it via cross-version InstallSnapshot RPC.
@@ -134,6 +149,24 @@ snapshot.
 The load-bearing assertion is `snapshot_index == 0` on both sides while the
 follower reaches the leader's applied index. That distinguishes historical
 AppendEntries log catch-up from snapshot installation.
+
+**`DataDirUpgrade`** — a data dir written by one version opens under the
+other. `<old>→current` is an upgrade; `current→<old>` is the downgrade that
+rolling an upgrade back performs.
+
+1. The first version runs node 1 alone: feed 10 keys, trigger a snapshot,
+   feed 10 more, stop. The data dir holds a snapshot, the raft log after
+   it, and the vote.
+2. The second version starts node 1 on the same data dir, and must lead
+   with at least the applied index the first version reached. Its export
+   shows every key, as it decodes the first version's snapshot and log.
+3. Feed 10 more keys and trigger a snapshot. Every key must be in the
+   `state_machine` section of the export, which proves the second version
+   applied the first version's snapshot and log entries, not only decoded
+   them.
+
+The other tests never hand one version's files to another: each node reads
+only the data dir it wrote itself.
 
 ## Adding a new old version
 
