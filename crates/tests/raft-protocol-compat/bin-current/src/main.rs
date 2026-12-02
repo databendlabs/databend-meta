@@ -14,9 +14,10 @@
 
 //! Standalone binary for backward-compatibility testing of databend-meta (new version).
 //!
-//! Provides three subcommands:
+//! Provides four subcommands:
 //! - `serve`  — Start a MetaNode + gRPC server + admin HTTP for `/v1/ctrl/{trigger_snapshot,status}`
-//! - `upsert` — Write a single KV pair via gRPC client
+//! - `upsert` — Write a single KV pair via gRPC client, through the RPC `--via` names
+//! - `write-methods` — Print the `--via` values this version supports, one per line
 //! - `export` — Export state machine data via gRPC and print JSON lines to stdout
 
 use std::net::SocketAddr;
@@ -25,10 +26,12 @@ use std::time::Duration;
 
 use clap::Parser;
 use clap::Subcommand;
+use clap::ValueEnum;
 use databend_meta::api::GrpcServer;
 use databend_meta::configs;
 use databend_meta::meta_node::meta_worker::MetaWorker;
 use databend_meta_client::MetaGrpcClient;
+use databend_meta_client::MetaGrpcReq;
 use databend_meta_client::kvapi::KvApiExt;
 use databend_meta_runtime_api::RuntimeApi;
 use databend_meta_runtime_api::TokioRuntime;
@@ -54,6 +57,7 @@ struct Cli {
 enum Commands {
     Serve(ServeArgs),
     Upsert(UpsertArgs),
+    WriteMethods,
     Export(ExportArgs),
 }
 
@@ -121,6 +125,28 @@ struct UpsertArgs {
 
     #[arg(long)]
     value: String,
+
+    /// The client RPC that carries the write, and so the raft log command it becomes.
+    #[arg(long, value_enum, default_value_t = Via::Transaction)]
+    via: Via,
+
+    /// Expire the record this many milliseconds after the write is proposed.
+    #[arg(long)]
+    ttl_ms: Option<u64>,
+}
+
+/// The client RPCs that write a key, named after the RPC.
+///
+/// Each becomes a different raft log command, so the orchestrator rotates
+/// through every method that all versions in a cluster support.
+#[derive(Clone, Copy, ValueEnum)]
+enum Via {
+    /// `Transaction`, logged as `Cmd::Transaction`.
+    Transaction,
+    /// The legacy JSON `KvApi`, logged as `Cmd::UpsertKV`.
+    KvApi,
+    /// `KvTransaction` (since 260312.0.0), logged as `Cmd::KvTransaction`.
+    KvTransaction,
 }
 
 #[derive(Parser)]
@@ -137,6 +163,7 @@ fn main() {
         match cli.command {
             Commands::Serve(args) => run_serve(args).await,
             Commands::Upsert(args) => run_upsert(args).await,
+            Commands::WriteMethods => run_write_methods(),
             Commands::Export(args) => run_export(args).await,
         }
     })
@@ -315,10 +342,48 @@ async fn run_upsert(args: UpsertArgs) -> anyhow::Result<()> {
         32 * 1024 * 1024,
     )?;
 
-    client
-        .upsert_kv(UpsertKV::update(&args.key, args.value.as_bytes()))
-        .await?;
+    let ttl = args.ttl_ms.map(Duration::from_millis);
+    let mut upsert = UpsertKV::update(&args.key, args.value.as_bytes());
+    if let Some(ttl) = ttl {
+        upsert = upsert.with_ttl(ttl);
+    }
 
+    match args.via {
+        Via::Transaction => {
+            client.upsert_kv(upsert).await?;
+        }
+        Via::KvApi => {
+            let req = MetaGrpcReq::UpsertKV(upsert).to_raft_request()?;
+            let mut established = client.make_established_client().await?;
+            let reply = established.kv_api(req).await?.into_inner();
+            anyhow::ensure!(reply.error.is_empty(), "kv_api: {}", reply.error);
+        }
+        Via::KvTransaction => {
+            let put = pb::TxnOp::put_with_ttl(&args.key, args.value.into_bytes(), ttl);
+            let req = pb::KvTransactionRequest {
+                branches: vec![pb::ConditionalOperation {
+                    predicate: None,
+                    operations: vec![put],
+                }],
+            };
+            let mut established = client.make_established_client().await?;
+            let reply = established.kv_transaction(req).await?.into_inner();
+            anyhow::ensure!(
+                reply.executed_branch == Some(0),
+                "kv_transaction: the write branch did not run: {:?}",
+                reply
+            );
+        }
+    }
+
+    Ok(())
+}
+
+fn run_write_methods() -> anyhow::Result<()> {
+    for via in Via::value_variants() {
+        let value = via.to_possible_value().expect("no variant is skipped");
+        println!("{}", value.get_name());
+    }
     Ok(())
 }
 
