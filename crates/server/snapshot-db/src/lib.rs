@@ -23,6 +23,9 @@ mod rotbl_meta_value_impl;
 mod rotbl_seq_data_impl;
 mod rotbl_seq_mark_impl;
 
+#[cfg(test)]
+mod golden_test;
+
 use std::fmt;
 use std::fs;
 use std::io;

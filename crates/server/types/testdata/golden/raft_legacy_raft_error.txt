@@ -1,0 +1,2 @@
+fatal/stopped: {"Fatal":"Stopped"}
+fatal/panicked: {"Fatal":"Panicked"}

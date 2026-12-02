@@ -26,3 +26,6 @@
 pub mod db_exporter;
 pub mod ondisk;
 pub mod sled_compat;
+
+#[cfg(test)]
+mod golden_test;

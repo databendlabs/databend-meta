@@ -1,0 +1,15 @@
+forward_to_leader/known: {"ForwardToLeader":{"leader_id":1,"leader_node":{},"reason":"NotLeader"}}
+forward_to_leader/unknown: {"ForwardToLeader":{"leader_id":null,"leader_node":null,"reason":"NotLeader"}}
+can_not_forward: {"CanNotForward":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}
+remote_error: {"RemoteError":{"WriteError":"Panicked"}}
+data_error/write: {"DataError":{"WriteError":"Stopped"}}
+data_error/write_request: {"DataError":{"WriteRequestError":{"ForwardToLeader":{"leader_id":1,"leader_node":{},"reason":"NotLeader"}}}}
+data_error/change_membership: {"DataError":{"ChangeMembershipError":{"LearnerNotFound":{"node_id":5}}}}
+data_error/read: {"DataError":{"ReadError":{"action":"read kv","msg":"not found","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}
+network_error/connection: {"NetworkError":{"ConnectionError":{"msg":"connect","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}
+network_error/get_node_addr: {"NetworkError":{"GetNodeAddrError":"no addr"}}
+network_error/dns_parse: {"NetworkError":{"DnsParseError":"bad dns"}}
+network_error/tls_config: {"NetworkError":{"TLSConfigError":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}
+network_error/bad_address_format: {"NetworkError":{"BadAddressFormat":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}
+network_error/invalid_argument: {"NetworkError":{"InvalidArgument":{"msg":"arg","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}
+network_error/invalid_reply: {"NetworkError":{"InvalidReply":{"msg":"reply","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}
