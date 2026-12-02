@@ -28,6 +28,7 @@ Usage:
     python3 test_meta_meta.py --test RestartReplication
     python3 test_meta_meta.py --test ElectionAfterLeaderLoss
     python3 test_meta_meta.py --test LaggedFollowerLogCatchup
+    python3 test_meta_meta.py --test DataDirUpgrade
     python3 test_meta_meta.py --old-version v1.2.873                   # one old version, both directions
     python3 test_meta_meta.py --direction current-to-old               # only one direction
     python3 test_meta_meta.py --direction old-to-current
@@ -35,6 +36,7 @@ Usage:
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -89,6 +91,48 @@ def discover_versions() -> dict[str, Path]:
 
 BINARIES: dict[str, Path] = discover_versions()
 OLD_VERSIONS: list[str] = sorted(v for v in BINARIES if v != CURRENT_VERSION)
+
+
+# The `--via` values of the `upsert` subcommand: the client RPC that carries a
+# write, and so the raft log command it becomes (`Cmd::Transaction`,
+# `Cmd::UpsertKV`, `Cmd::KvTransaction`). A binary lists the ones its version
+# supports with `write-methods`; this order is the rotation order.
+WRITE_METHODS: list[str] = ["transaction", "kv-api", "kv-transaction"]
+
+# TTL of every other round of writes: long enough that no record expires
+# during a test, so records with and without expiration metadata both cross
+# versions.
+WRITE_TTL_MS = 3_600_000
+
+
+@functools.cache
+def write_methods_of(version: str) -> frozenset[str]:
+    """The write methods that `version`'s binary supports."""
+    cmd = [str(BINARIES[version]), "write-methods"]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return frozenset(result.stdout.split())
+
+
+def common_write_methods(versions: Iterable[str]) -> list[str]:
+    """The write methods that every version in `versions` supports.
+
+    A follower must decode every command the leader logs, so a cluster writes
+    only with methods that all its versions know.
+    """
+    versions = list(versions)
+    return [m for m in WRITE_METHODS if all(m in write_methods_of(v) for v in versions)]
+
+
+def write_plan(i: int, methods: list[str]) -> tuple[str, Optional[int]]:
+    """The method and TTL with which `Node.feed_data()` writes `test_key_<i>`.
+
+    Key `i` uses `methods[i % len(methods)]`, and every other round through
+    `methods` carries `WRITE_TTL_MS`, so consecutive keys cover each method
+    with and without expiration metadata.
+    """
+    via = methods[i % len(methods)]
+    ttl_ms = WRITE_TTL_MS if (i // len(methods)) % 2 == 1 else None
+    return via, ttl_ms
 
 
 # --- output helpers ---------------------------------------------------------
@@ -260,34 +304,45 @@ class Node:
 
     # --- gRPC subcommands ---
 
-    def upsert(self, key: str, value: str) -> None:
-        """Write a single KV pair via the binary's `upsert` subcommand."""
+    def upsert(self, key: str, value: str, via: str, ttl_ms: Optional[int] = None) -> None:
+        """Write a single KV pair via the binary's `upsert` subcommand.
+
+        `via` is one of `WRITE_METHODS`.
+        """
         cmd = [
             str(self.binary),
             "upsert",
             "--grpc-api-address", self.grpc_addr,
             "--key", key,
             "--value", value,
+            "--via", via,
         ]
+        if ttl_ms is not None:
+            cmd += ["--ttl-ms", str(ttl_ms)]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
-            step(self.role, f"upsert FAILED for key={key}")
+            step(self.role, f"upsert FAILED for key={key} via={via}")
             print(f"          stdout: {result.stdout}")
             print(f"          stderr: {result.stderr}")
-            raise RuntimeError(f"upsert failed on {self.role} for key={key}")
+            raise RuntimeError(f"upsert failed on {self.role} for key={key} via={via}")
 
-    def feed_data(self, indices: Iterable[int]) -> dict[str, str]:
+    def feed_data(self, indices: Iterable[int], methods: list[str]) -> dict[str, str]:
         """Upsert `test_key_<i> = test_value_<i>_data` for each i in `indices`.
+
+        `write_plan()` picks the method and TTL of each key. Pass the methods
+        that every version in the cluster supports; see
+        `common_write_methods()`.
 
         Returns the {key: value} dict that was fed.
         """
         indices = list(indices)
-        step(self.role, f"feed {format_indices(indices)}")
+        step(self.role, f"feed {format_indices(indices)} via {', '.join(methods)}")
         fed: dict[str, str] = {}
         for i in indices:
             key = f"test_key_{i}"
             value = f"test_value_{i}_data"
-            self.upsert(key, value)
+            via, ttl_ms = write_plan(i, methods)
+            self.upsert(key, value, via, ttl_ms)
             fed[key] = value
         return fed
 
@@ -384,13 +439,22 @@ class TestContext:
     def nodes(self) -> list[Node]:
         return list(self._nodes)
 
-    def make_node(self, node_id: int, version: str) -> Node:
+    def write_methods(self) -> list[str]:
+        """The write methods both versions of this context support."""
+        return common_write_methods([self.leader_version, self.follower_version])
+
+    def make_node(self, node_id: int, version: str, log_name: Optional[str] = None) -> Node:
+        """Create a node of `version` whose raft dir is `meta_<node_id>`.
+
+        A second node with the same `node_id` reopens the first one's raft
+        dir; give it its own `log_name` so the first node's log survives.
+        """
         node = Node(
             node_id=node_id,
             version=version,
             binary=BINARIES[version],
             raft_dir=self.data_dir / f"meta_{node_id}",
-            log_path=self.data_dir / f"meta_log_{node_id}.txt",
+            log_path=self.data_dir / (log_name or f"meta_log_{node_id}.txt"),
         )
         self._nodes.append(node)
         return node
@@ -409,7 +473,43 @@ class TestContext:
 
 # --- export parsing & comparison helpers (file-level, context-independent) ---
 
-def parse_kv_state(export_path: Path) -> dict[str, str]:
+def puts_of_cmd(cmd: dict) -> list[tuple[str, str]]:
+    """The `(key, value)` pairs a logged command writes, for the commands
+    that `WRITE_METHODS` produce.
+
+    - `Transaction` (protobuf `TxnRequest`): `Put` ops in `if_then`.
+    - `UpsertKV`: a single key; `value` is `{"Update": <bytes>}`.
+    - `KvTransaction`: `Put` operations of every branch, as
+      `{"target": {"key": …}, "payload": {"value": <bytes>}}`.
+    """
+    puts: list[tuple[str, str]] = []
+
+    txn = cmd.get("Transaction")
+    if isinstance(txn, dict):
+        for op in txn.get("if_then", []):
+            put = (op.get("request") or {}).get("Put")
+            if put:
+                puts.append((put["key"], bytes(put["value"]).decode("utf-8")))
+
+    upsert = cmd.get("UpsertKV")
+    if isinstance(upsert, dict):
+        update = upsert.get("value")
+        if isinstance(update, dict) and "Update" in update:
+            puts.append((upsert["key"], bytes(update["Update"]).decode("utf-8")))
+
+    kv_txn = cmd.get("KvTransaction")
+    if isinstance(kv_txn, dict):
+        for branch in kv_txn.get("branches", []):
+            for op in branch.get("operations", []):
+                put = op.get("Put") if isinstance(op, dict) else None
+                if put:
+                    value = bytes(put["payload"]["value"]).decode("utf-8")
+                    puts.append((put["target"]["key"], value))
+
+    return puts
+
+
+def parse_kv_state(export_path: Path, raft_log: bool = True) -> dict[str, str]:
     """Reconstruct the KV state machine view from an export.
 
     An export has two sections that together cover every write a node has
@@ -418,13 +518,15 @@ def parse_kv_state(export_path: Path) -> dict[str, str]:
       - `state_machine/0` lines: `GenericKV` entries, materialized from the
         persisted snapshot. Covers writes that fell into the latest snapshot.
       - `raft_log` lines: `LogEntry` commands still present in the raft log
-        store. Each `Normal` payload is a `Transaction` whose `if_then` list
-        carries the original `Put` commands. Covers writes after the latest
-        snapshot (and any unpurged earlier ones).
+        store; `puts_of_cmd()` reads the writes of each `Normal` payload.
+        Covers writes after the latest snapshot (and any unpurged earlier
+        ones).
 
     Reading only `state_machine` would miss post-snapshot writes; reading only
     `raft_log` would miss writes from before any logs were purged. The union
-    is what the running state machine would return.
+    is what the running state machine would return. `raft_log=False` reads
+    only the snapshot, for a test that needs to know what the state machine
+    itself holds.
 
     For our tests every key is written at most once, so order between
     sections doesn't matter — each key has exactly one source.
@@ -446,35 +548,34 @@ def parse_kv_state(export_path: Path) -> dict[str, str]:
                 result[kv["key"]] = bytes(kv["value"]["data"]).decode("utf-8")
                 continue
 
-            # Raft log section: extract Put commands from Transaction.if_then.
-            # Payloads can also be `"Blank"` (string) or `{"Membership": ...}`,
-            # which we skip without further parsing.
-            if domain == "raft_log" and "LogEntry" in payload:
+            # Raft log section. Payloads can also be `"Blank"` (string) or
+            # `{"Membership": ...}`, which we skip without further parsing.
+            if raft_log and domain == "raft_log" and "LogEntry" in payload:
                 inner = payload["LogEntry"].get("payload")
                 if not isinstance(inner, dict):
                     continue
                 normal = inner.get("Normal")
                 if not isinstance(normal, dict):
                     continue
-                txn = normal.get("cmd", {}).get("Transaction")
-                if not isinstance(txn, dict):
-                    continue
-                for op in txn.get("if_then", []):
-                    put = op.get("request", {}).get("Put")
-                    if put:
-                        result[put["key"]] = bytes(put["value"]).decode("utf-8")
+                for key, value in puts_of_cmd(normal.get("cmd", {})):
+                    result[key] = value
     return result
 
 
-def assert_kv_present(export_path: Path, expected: dict[str, str]) -> None:
+def assert_kv_present(
+    export_path: Path,
+    expected: dict[str, str],
+    raft_log: bool = True,
+) -> None:
     """Assert every (key, value) in `expected` is present in the export.
 
     The check is one-way: the export may contain additional keys (raft
     bookkeeping, etc.); but every expected key must be present with the exact
     expected value. On mismatch the error lists missing keys and value
-    mismatches separately.
+    mismatches separately. `raft_log=False` looks only at the snapshot; see
+    `parse_kv_state()`.
     """
-    actual = parse_kv_state(export_path)
+    actual = parse_kv_state(export_path, raft_log=raft_log)
     missing = [k for k in expected if k not in actual]
     wrong = [
         (k, expected[k], actual[k])
@@ -488,7 +589,88 @@ def assert_kv_present(export_path: Path, expected: dict[str, str]) -> None:
             f"  value mismatches: {wrong}\n"
             f"  actual keys present: {sorted(actual.keys())}"
         )
-    step("verify", f"{export_path.name}: {len(expected)}/{len(expected)} expected keys present ✓")
+    where = "" if raft_log else " in the snapshot"
+    step(
+        "verify",
+        f"{export_path.name}: {len(expected)}/{len(expected)} expected keys present{where} ✓",
+    )
+
+
+def assert_expiration(export_path: Path, keys: Iterable[str], ttl_keys: set[str]) -> None:
+    """Assert the snapshot section of an export keeps the expiration of `keys`.
+
+    A key in `ttl_keys` was written with `WRITE_TTL_MS`. Its record must carry
+    `expire_at`, `WRITE_TTL_MS` after its `proposed_at_ms`, and the expire
+    index must hold exactly one entry for it, at that time and with the
+    record's seq. Any other key must have neither. A key that is only in the
+    raft log section yet is skipped. At least one key with a TTL must be
+    checked, so the check cannot pass on an export that holds none.
+    """
+    records: dict[str, dict] = {}
+    index: dict[str, list[tuple[int, int]]] = {}
+
+    with open(export_path) as f:
+        for line in f:
+            entry = json.loads(line)
+            if not isinstance(entry, list) or len(entry) != 2:
+                continue
+            domain, payload = entry
+            if not domain.startswith("state_machine") or not isinstance(payload, dict):
+                continue
+            if "GenericKV" in payload:
+                kv = payload["GenericKV"]
+                records[kv["key"]] = kv["value"]
+            elif "Expire" in payload:
+                exp = payload["Expire"]
+                pointer = (exp["key"]["time_ms"], exp["key"]["seq"])
+                index.setdefault(exp["value"]["key"], []).append(pointer)
+
+    errors: list[str] = []
+    checked = 0
+    checked_ttl = 0
+    for key in keys:
+        record = records.get(key)
+        if record is None:
+            continue
+        checked += 1
+        meta = record.get("meta") or {}
+        expire_at = meta.get("expire_at")
+        pointers = index.get(key, [])
+
+        if key not in ttl_keys:
+            if expire_at is not None or pointers:
+                errors.append(f"{key}: no TTL written, but expire_at={expire_at} index={pointers}")
+            continue
+
+        checked_ttl += 1
+        if expire_at is None:
+            errors.append(f"{key}: written with a TTL, but the record has no expire_at")
+            continue
+        # `expire_at` is in seconds when it is at most 100_000_000_000.
+        expire_ms = expire_at if expire_at > 100_000_000_000 else expire_at * 1000
+        proposed_at_ms = meta.get("proposed_at_ms")
+        if proposed_at_ms is not None and expire_ms - proposed_at_ms != WRITE_TTL_MS:
+            errors.append(
+                f"{key}: expire_at={expire_at} is not {WRITE_TTL_MS} ms after "
+                f"proposed_at_ms={proposed_at_ms}"
+            )
+        if pointers != [(expire_ms, record["seq"])]:
+            errors.append(
+                f"{key}: expire index {pointers} does not point at "
+                f"(time_ms={expire_ms}, seq={record['seq']})"
+            )
+
+    if checked_ttl == 0:
+        errors.append("no key written with a TTL is in the snapshot")
+    if errors:
+        raise AssertionError(
+            f"Export {export_path} expiration mismatch:\n  " + "\n  ".join(errors)
+        )
+    step(
+        "verify",
+        f"{export_path.name}: expiration of {checked} keys in the snapshot "
+        f"({checked_ttl} with TTL) ✓",
+    )
 
 
 def filter_and_sort(
@@ -723,7 +905,7 @@ class SnapshotReplication(TestCase):
             "leader is up as a single-voter cluster",
         )
 
-        fed = ctx.leader.feed_data(range(0, 10))
+        fed = ctx.leader.feed_data(range(0, 10), ctx.write_methods())
 
         ctx.leader.trigger_snapshot()
         # Block until the leader's state matches the precondition the snapshot
@@ -732,7 +914,7 @@ class SnapshotReplication(TestCase):
         # 0` plus the snapshot make `purged_index >= snapshot_index`). If any
         # of these fail, the follower can catch up via log replay alone and
         # the cross-version InstallSnapshot path is never exercised.
-        fed.update(ctx.leader.feed_data(range(10, 20)))
+        fed.update(ctx.leader.feed_data(range(10, 20), ctx.write_methods()))
         ctx.leader.wait_status(
             lambda s: (s["snapshot_index"] or 0) > 0
             and (s["last_applied_index"] or 0) > (s["snapshot_index"] or 0)
@@ -781,7 +963,7 @@ class RestartReplication(TestCase):
             "initial 2-voter cluster formed with a leader",
         )
 
-        fed = ctx.leader.feed_data(range(0, 5))
+        fed = ctx.leader.feed_data(range(0, 5), ctx.write_methods())
         pre_restart_applied = ctx.follower.wait_status(
             lambda s: (s["last_applied_index"] or 0) >= 5,
             "follower applied first 5 writes before restart",
@@ -804,7 +986,7 @@ class RestartReplication(TestCase):
             f"cluster recovered after restart with applied >= {pre_restart_applied}",
         )
 
-        fed.update(ctx.leader.feed_data(range(5, 10)))
+        fed.update(ctx.leader.feed_data(range(5, 10), ctx.write_methods()))
         ctx.follower.wait_status(
             lambda s: (s["last_applied_index"] or 0) >= pre_restart_applied + 5,
             "follower received cross-version AppendEntries for post-restart writes",
@@ -847,7 +1029,7 @@ class ElectionAfterLeaderLoss(TestCase):
         )
         initial_term = formed[1]["current_term"]
 
-        fed = ctx.leader.feed_data(range(0, 5))
+        fed = ctx.leader.feed_data(range(0, 5), ctx.write_methods())
         initial_applied = ctx.leader.wait_status(
             lambda s: (s["last_applied_index"] or 0) >= 5,
             "initial leader applied pre-failover writes",
@@ -882,7 +1064,7 @@ class ElectionAfterLeaderLoss(TestCase):
         )
         new_leader = next(n for n in survivors if n.node_id == new_leader_id)
 
-        fed.update(new_leader.feed_data(range(5, 10)))
+        fed.update(new_leader.feed_data(range(5, 10), ctx.write_methods()))
         post_failover_applied = new_leader.wait_status(
             lambda s: (s["last_applied_index"] or 0) >= initial_applied + 5,
             "new leader applied post-failover writes",
@@ -915,7 +1097,7 @@ class LaggedFollowerLogCatchup(TestCase):
             "leader is up as a single-voter cluster",
         )
 
-        fed = ctx.leader.feed_data(range(0, 30))
+        fed = ctx.leader.feed_data(range(0, 30), ctx.write_methods())
         leader_applied_before_join = ctx.leader.wait_status(
             lambda s: (s["last_applied_index"] or 0) >= 30
             and (s["snapshot_index"] or 0) == 0,
@@ -930,7 +1112,7 @@ class LaggedFollowerLogCatchup(TestCase):
             "lagged follower replayed pre-join raft logs without snapshot",
         )
 
-        fed.update(ctx.leader.feed_data(range(30, 40)))
+        fed.update(ctx.leader.feed_data(range(30, 40), ctx.write_methods()))
         leader_applied_after_join = ctx.leader.wait_status(
             lambda s: (s["last_applied_index"] or 0) >= leader_applied_before_join + 10
             and (s["snapshot_index"] or 0) == 0,
@@ -944,11 +1126,102 @@ class LaggedFollowerLogCatchup(TestCase):
         return fed
 
 
+class DataDirUpgrade(TestCase):
+    """A data dir written by one version opens under the other.
+
+    In `<old>→current` the old binary writes the data dir and the current
+    binary opens it, as an upgrade does. In `current→<old>` the roles swap,
+    as when an upgrade is rolled back.
+
+    1. The first version runs node 1 as a single-voter cluster, writes 10
+       keys, builds a snapshot, writes 10 more, and stops. With
+       `--max-applied-log-to-keep 0` the data dir then holds a snapshot, the
+       raft log after it, and the vote.
+    2. The second version starts node 1 on the same raft dir. Before it
+       writes anything, its export shows every key: the snapshot records
+       and the log entries, as it decodes them from the first version's
+       files. The snapshot records keep their expiration: see
+       `assert_expiration()`.
+    3. It writes 10 more keys and builds a snapshot of its own state machine.
+       Finding every key in that snapshot proves it also applied what it
+       read: the first version's snapshot as the base, and its log entries
+       on top. Every key also keeps its expiration there, including those
+       written by the first version's log entries with a TTL.
+
+    The other replication tests never hand one version's files to another:
+    each node writes and reads only its own data dir.
+    """
+
+    def execute(self, ctx: TestContext) -> None:
+        hr(f"TEST: {self.label(ctx)}")
+        ctx.cleanup()
+        ctx.data_dir.mkdir(parents=True)
+        self.run(ctx)
+        ctx.stop_all()
+        banner(f"PASSED: {self.label(ctx)}")
+
+    def run(self, ctx: TestContext) -> dict[str, str]:
+        methods = ctx.write_methods()
+        ttl_keys = {f"test_key_{i}" for i in range(30) if write_plan(i, methods)[1]}
+
+        writer = ctx.leader
+        writer.start(["--single"])
+        writer.wait_status(
+            lambda s: s["state"] == "Leader"
+            and s["current_leader"] == 1
+            and s["voters"] == [1],
+            "writer is up as a single-voter cluster",
+        )
+
+        fed = writer.feed_data(range(0, 10), methods)
+        writer.trigger_snapshot()
+        fed.update(writer.feed_data(range(10, 20), methods))
+        written = writer.wait_status(
+            lambda s: (s["snapshot_index"] or 0) > 0
+            and (s["last_applied_index"] or 0) > (s["snapshot_index"] or 0)
+            and (s["purged_index"] or 0) >= (s["snapshot_index"] or 0),
+            "writer has a snapshot, and log entries after it",
+        )["last_applied_index"]
+        writer.stop()
+
+        reader = ctx.make_node(1, ctx.follower_version, log_name="meta_log_1_reopened.txt")
+        reader.start(["--single"])
+        reader.wait_status(
+            lambda s: s["state"] == "Leader"
+            and s["current_leader"] == 1
+            and (s["last_applied_index"] or 0) >= written,
+            f"reopened node leads and applied >= {written}",
+        )
+
+        reader.export(ctx.data_dir / "node1-reopened")
+        assert_kv_present(ctx.data_dir / "node1-reopened", fed)
+        # The snapshot section here is the first version's snapshot, as the
+        # second version decodes it.
+        assert_expiration(ctx.data_dir / "node1-reopened", fed, ttl_keys)
+
+        fed.update(reader.feed_data(range(20, 30), methods))
+        applied = reader.wait_status(
+            lambda s: (s["last_applied_index"] or 0) >= written + 10,
+            "reopened node applied its own writes",
+        )["last_applied_index"]
+        reader.trigger_snapshot()
+        reader.wait_status(
+            lambda s: (s["snapshot_index"] or 0) >= applied,
+            f"reopened node built a snapshot covering {applied}",
+        )
+
+        reader.export(ctx.data_dir / "node1-rebuilt")
+        assert_kv_present(ctx.data_dir / "node1-rebuilt", fed, raft_log=False)
+        assert_expiration(ctx.data_dir / "node1-rebuilt", fed, ttl_keys)
+        return fed
+
+
 TESTS: list[TestCase] = [
     SnapshotReplication(),
     RestartReplication(),
     ElectionAfterLeaderLoss(),
     LaggedFollowerLogCatchup(),
+    DataDirUpgrade(),
 ]
 
 
