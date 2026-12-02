@@ -1,0 +1,5 @@
+success: "Success"
+partial_success/none: {"PartialSuccess":null}
+partial_success/some: {"PartialSuccess":{"leader_id":{"term":1,"node_id":2},"index":3}}
+conflict: "Conflict"
+higher_vote: {"HigherVote":{"leader_id":{"term":3,"node_id":2},"committed":true}}

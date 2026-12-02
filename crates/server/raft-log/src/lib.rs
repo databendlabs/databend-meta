@@ -34,6 +34,9 @@ pub mod util;
 
 mod impl_raft_log_storage;
 
+#[cfg(test)]
+mod golden_test;
+
 pub const TREE_RAFT_LOG: &str = "raft_log";
 
 pub type RaftLog = raft_log::RaftLog<RaftLogTypes>;

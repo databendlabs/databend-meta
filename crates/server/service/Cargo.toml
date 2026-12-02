@@ -64,6 +64,7 @@ watcher = { workspace = true }
 [dev-dependencies]
 databend-meta-client = { workspace = true }
 databend-meta-test-harness = { workspace = true }
+databend-meta-types = { workspace = true, features = ["testing"] }
 databend-meta-version = { workspace = true }
 maplit = { workspace = true }
 pretty_assertions = { workspace = true }
