@@ -1,0 +1,3 @@
+added: {"ident":null,"prev":null,"result":{"seq":7,"meta":{"proposed_at_ms":1723102800000},"data":[118]}}
+updated_with_id: {"ident":9,"prev":{"seq":5,"meta":null,"data":[97]},"result":{"seq":6,"meta":null,"data":[98]}}
+absent: {"ident":null,"prev":null,"result":null}

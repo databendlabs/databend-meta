@@ -61,3 +61,6 @@ pub(crate) mod request_handling;
 pub mod store;
 
 pub mod util;
+
+#[cfg(test)]
+mod golden_test;

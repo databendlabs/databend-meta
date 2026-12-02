@@ -29,5 +29,9 @@ anyhow = { workspace = true }
 pretty_assertions = { workspace = true }
 prost = { workspace = true }
 
+[features]
+# Golden-test support for this crate and the crates that encode its types.
+testing = []
+
 [lints]
 workspace = true

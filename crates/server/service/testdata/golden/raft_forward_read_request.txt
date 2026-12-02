@@ -1,0 +1,3 @@
+get_kv: {"forward_to_leader":1,"body":{"GetKV":{"key":"k"}}}
+mget_kv: {"forward_to_leader":1,"body":{"MGetKV":{"keys":["k1","k2"]}}}
+list_kv: {"forward_to_leader":1,"body":{"ListKV":{"prefix":"p/"}}}

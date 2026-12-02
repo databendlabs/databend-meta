@@ -1,0 +1,3 @@
+get_kv: {"GetKV":{"key":"k"}}
+mget_kv: {"MGetKV":{"keys":["k1","k2"]}}
+list_kv: {"ListKV":{"prefix":"p/"}}

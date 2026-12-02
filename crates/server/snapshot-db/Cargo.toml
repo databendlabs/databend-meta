@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 state-machine-api = { workspace = true }
 
 [dev-dependencies]
+databend-meta-types = { workspace = true, features = ["testing"] }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 

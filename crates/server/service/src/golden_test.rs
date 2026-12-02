@@ -1,0 +1,352 @@
+// Copyright 2021 Datafuse Labs
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Golden tests for the JSON payloads this crate sends and reads: `Forward`
+//! and `Commit.sys_data` between meta nodes, and the legacy `KvApi` and
+//! `KvReadV1` RPCs from clients. See `databend_meta_types::testing::golden`.
+
+use std::path::PathBuf;
+
+use anyerror::AnyError;
+use databend_meta_client::MetaGrpcReadReq;
+use databend_meta_client::MetaGrpcReq;
+use databend_meta_kvapi::GetKVReq;
+use databend_meta_kvapi::ListKVReq;
+use databend_meta_kvapi::MGetKVReq;
+use databend_meta_kvapi::UpsertKVReply;
+use databend_meta_types::ConnectionError;
+use databend_meta_types::GrpcHelper;
+use databend_meta_types::InvalidArgument;
+use databend_meta_types::InvalidReply;
+use databend_meta_types::MetaAPIError;
+use databend_meta_types::MetaDataError;
+use databend_meta_types::MetaDataReadError;
+use databend_meta_types::MetaNetworkError;
+use databend_meta_types::protobuf::RaftReply;
+use databend_meta_types::protobuf::RaftRequest;
+use databend_meta_types::raft_types::ChangeMembershipError;
+use databend_meta_types::raft_types::ClientWriteError;
+use databend_meta_types::raft_types::Fatal;
+use databend_meta_types::raft_types::ForwardToLeader;
+use databend_meta_types::sys_data::SysData;
+use databend_meta_types::testing::corpus;
+use databend_meta_types::testing::corpus::Cases;
+use databend_meta_types::testing::corpus::node;
+use databend_meta_types::testing::golden;
+
+use crate::message::ForwardRequest;
+use crate::message::ForwardRequestBody;
+use crate::message::ForwardResponse;
+use crate::message::JoinRequest;
+use crate::message::LeaveRequest;
+use crate::util::reply_to_api_result;
+
+fn path(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    dir.join("testdata/golden").join(name)
+}
+
+fn s(x: &str) -> String {
+    x.to_string()
+}
+
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+
+/// The client's read request types, which `MetaGrpcReadReq` holds; the
+/// leader-side `ForwardRequestBody` holds kvapi's copies of them.
+fn read_requests() -> Cases<MetaGrpcReadReq> {
+    use databend_meta_client::GetKVReq;
+    use databend_meta_client::ListKVReq;
+    use databend_meta_client::MGetKVReq;
+
+    vec![
+        (
+            s("get_kv"),
+            MetaGrpcReadReq::GetKV(GetKVReq { key: s("k") }),
+        ),
+        (
+            s("mget_kv"),
+            MetaGrpcReadReq::MGetKV(MGetKVReq::new(["k1", "k2"])),
+        ),
+        (s("list_kv"), MetaGrpcReadReq::ListKV(ListKVReq::new("p/"))),
+    ]
+}
+
+fn forward<T>(body: T) -> ForwardRequest<T> {
+    ForwardRequest::new(1, body)
+}
+
+/// A follower forwards a request to the leader as `RaftRequest.data`.
+#[test]
+fn test_golden_forward_request() {
+    let mut cases: Cases<ForwardRequest<ForwardRequestBody>> = vec![
+        (s("ping"), forward(ForwardRequestBody::Ping)),
+        (
+            s("join/voter"),
+            forward(ForwardRequestBody::Join(
+                JoinRequest::new(1, node("full")).with_role_voter(),
+            )),
+        ),
+        (
+            s("join/no_role"),
+            forward(ForwardRequestBody::Join(JoinRequest::new(
+                2,
+                node("minimal"),
+            ))),
+        ),
+        (
+            s("leave"),
+            forward(ForwardRequestBody::Leave(LeaveRequest { node_id: 3 })),
+        ),
+        (
+            s("get_kv"),
+            forward(ForwardRequestBody::GetKV(GetKVReq::new("k"))),
+        ),
+        (
+            s("mget_kv"),
+            forward(ForwardRequestBody::MGetKV(MGetKVReq::new(["k1", "k2"]))),
+        ),
+        (
+            s("list_kv"),
+            forward(ForwardRequestBody::ListKV(ListKVReq::new("p/"))),
+        ),
+    ];
+    for (n, e) in corpus::log_entries() {
+        cases.push((format!("write/{n}"), forward(ForwardRequestBody::Write(e))));
+    }
+
+    golden::check(
+        path("raft_forward_request.txt"),
+        &cases,
+        |r| GrpcHelper::encode_raft_request(r).unwrap().data,
+        |s| GrpcHelper::parse::<ForwardRequest<ForwardRequestBody>>(s).map_err(err),
+    );
+}
+
+/// `RaftService.KvReadV1`, by which a follower forwards a client read.
+#[test]
+fn test_golden_forward_read_request() {
+    let cases: Cases<ForwardRequest<MetaGrpcReadReq>> = read_requests()
+        .into_iter()
+        .map(|(n, r)| (n, forward(r)))
+        .collect();
+
+    golden::check(
+        path("raft_forward_read_request.txt"),
+        &cases,
+        |r| GrpcHelper::encode_raft_request(r).unwrap().data,
+        |s| GrpcHelper::parse::<ForwardRequest<MetaGrpcReadReq>>(s).map_err(err),
+    );
+}
+
+/// The leader's `Forward` reply as `RaftReply.data`, read by `reply_to_api_result()`.
+#[test]
+fn test_golden_forward_response() {
+    let seq_v = corpus::seq_vs().pop().unwrap().1;
+
+    let mut cases: Cases<ForwardResponse> = vec![
+        (s("pong"), ForwardResponse::Pong),
+        (s("join"), ForwardResponse::Join(())),
+        (s("leave"), ForwardResponse::Leave(())),
+        (s("get_kv/none"), ForwardResponse::GetKV(None)),
+        (
+            s("get_kv/some"),
+            ForwardResponse::GetKV(Some(seq_v.clone())),
+        ),
+        (
+            s("mget_kv"),
+            ForwardResponse::MGetKV(vec![None, Some(seq_v.clone())]),
+        ),
+        (s("list_kv"), ForwardResponse::ListKV(vec![(s("k"), seq_v)])),
+    ];
+    for (n, a) in corpus::applied_states() {
+        cases.push((
+            format!("applied_state/{n}"),
+            ForwardResponse::AppliedState(a),
+        ));
+    }
+
+    golden::check(
+        path("raft_forward_response.txt"),
+        &cases,
+        |r| RaftReply::new(r).data,
+        |s| {
+            let reply = RaftReply {
+                data: s.to_string(),
+                error: String::new(),
+            };
+            reply_to_api_result::<ForwardResponse>(reply).map_err(err)
+        },
+    );
+}
+
+fn meta_api_errors() -> Cases<MetaAPIError> {
+    // A source that is an `AnyError` keeps `typ` empty, so no case depends on
+    // the compiler's spelling of a type name.
+    let source = || AnyError::error("source");
+    let leader = ForwardToLeader::new(1, openraft::EmptyNode {});
+    let learner = openraft::error::LearnerNotFound { node_id: 5 };
+
+    let data_errors = [
+        ("write", MetaDataError::WriteError(Fatal::Stopped)),
+        (
+            "write_request",
+            MetaDataError::WriteRequestError(ClientWriteError::ForwardToLeader(leader.clone())),
+        ),
+        (
+            "change_membership",
+            MetaDataError::ChangeMembershipError(ChangeMembershipError::LearnerNotFound(learner)),
+        ),
+        (
+            "read",
+            MetaDataError::ReadError(MetaDataReadError::new("read kv", "not found", &source())),
+        ),
+    ];
+    let network_errors = [
+        (
+            "connection",
+            ConnectionError::new(source(), "connect").into(),
+        ),
+        (
+            "get_node_addr",
+            MetaNetworkError::GetNodeAddrError(s("no addr")),
+        ),
+        ("dns_parse", MetaNetworkError::DnsParseError(s("bad dns"))),
+        ("tls_config", MetaNetworkError::TLSConfigError(source())),
+        (
+            "bad_address_format",
+            MetaNetworkError::BadAddressFormat(source()),
+        ),
+        (
+            "invalid_argument",
+            InvalidArgument::new(source(), "arg").into(),
+        ),
+        (
+            "invalid_reply",
+            InvalidReply::new("reply", &source()).into(),
+        ),
+    ];
+
+    let mut cases = vec![
+        (
+            s("forward_to_leader/known"),
+            MetaAPIError::ForwardToLeader(leader),
+        ),
+        (
+            s("forward_to_leader/unknown"),
+            MetaAPIError::ForwardToLeader(ForwardToLeader::empty()),
+        ),
+        (s("can_not_forward"), MetaAPIError::CanNotForward(source())),
+        (
+            s("remote_error"),
+            MetaAPIError::RemoteError(MetaDataError::WriteError(Fatal::Panicked)),
+        ),
+    ];
+    for (n, e) in data_errors {
+        cases.push((format!("data_error/{n}"), MetaAPIError::DataError(e)));
+    }
+    for (n, e) in network_errors {
+        cases.push((format!("network_error/{n}"), MetaAPIError::NetworkError(e)));
+    }
+    cases
+}
+
+/// The leader's `Forward` error as `RaftReply.error`.
+#[test]
+fn test_golden_forward_error() {
+    golden::check(
+        path("raft_forward_error.txt"),
+        &meta_api_errors(),
+        |e| RaftReply::err(e).error,
+        |s| {
+            let reply = RaftReply {
+                data: String::new(),
+                error: s.to_string(),
+            };
+            match reply_to_api_result::<ForwardResponse>(reply) {
+                Ok(r) => Err(format!("expected an error, got: {r:?}")),
+                Err(e) => Ok(e),
+            }
+        },
+    );
+}
+
+/// `Commit.sys_data` of `InstallSnapshotV004`: written by
+/// `send_snapshot_in_stream_v004()`, read by `do_install_snapshot_v004()`.
+#[test]
+fn test_golden_install_snapshot_v004_commit_sys_data() {
+    golden::check(
+        path("raft_install_snapshot_v004_commit_sys_data.txt"),
+        &corpus::sys_data(),
+        |d| serde_json::to_string(d).unwrap(),
+        |s| serde_json::from_str::<SysData>(s).map_err(err),
+    );
+}
+
+/// The legacy `KvApi` request: `RaftRequest.data` of a client's upsert.
+#[test]
+fn test_golden_kv_api_request() {
+    let cases: Cases<MetaGrpcReq> = corpus::upsert_kvs()
+        .into_iter()
+        .map(|(n, u)| (format!("upsert_kv/{n}"), MetaGrpcReq::UpsertKV(u)))
+        .collect();
+
+    golden::check(
+        path("grpc_kv_api_request.txt"),
+        &cases,
+        |r| r.to_raft_request().unwrap().data,
+        |s| {
+            let req = tonic::Request::new(RaftRequest {
+                data: s.to_string(),
+            });
+            let req: Result<MetaGrpcReq, tonic::Status> = req.try_into();
+            req.map_err(err)
+        },
+    );
+}
+
+/// The legacy `KvApi` reply: `RaftReply.data` of an upsert.
+#[test]
+fn test_golden_kv_api_reply() {
+    golden::check(
+        path("grpc_kv_api_reply.txt"),
+        &corpus::changes(),
+        |r: &UpsertKVReply| RaftReply::new(r).data,
+        |s| {
+            let reply = RaftReply {
+                data: s.to_string(),
+                error: String::new(),
+            };
+            reply_to_api_result::<UpsertKVReply>(reply).map_err(err)
+        },
+    );
+}
+
+/// The legacy `KvReadV1` request, as `RaftRequest.data`.
+#[test]
+fn test_golden_kv_read_v1_request() {
+    golden::check(
+        path("grpc_kv_read_v1_request.txt"),
+        &read_requests(),
+        |r| r.to_raft_request().unwrap().data,
+        |s| {
+            let req = tonic::Request::new(RaftRequest {
+                data: s.to_string(),
+            });
+            GrpcHelper::parse_req::<MetaGrpcReadReq>(req).map_err(err)
+        },
+    );
+}

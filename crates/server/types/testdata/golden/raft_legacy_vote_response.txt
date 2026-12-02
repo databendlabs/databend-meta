@@ -1,0 +1,2 @@
+granted: {"vote":{"leader_id":{"term":3,"node_id":2},"committed":true},"vote_granted":true,"last_log_id":{"leader_id":{"term":1,"node_id":2},"index":3}}
+rejected: {"vote":{"leader_id":{"term":3,"node_id":2},"committed":false},"vote_granted":false,"last_log_id":null}

@@ -1,0 +1,15 @@
+pong: "Pong"
+join: {"Join":null}
+leave: {"Leave":null}
+get_kv/none: {"GetKV":null}
+get_kv/some: {"GetKV":{"seq":7,"meta":{"expire_at":1723102810000,"proposed_at_ms":1723102800000},"data":[118]}}
+mget_kv: {"MGetKV":[null,{"seq":7,"meta":{"expire_at":1723102810000,"proposed_at_ms":1723102800000},"data":[118]}]}
+list_kv: {"ListKV":[["k",{"seq":7,"meta":{"expire_at":1723102810000,"proposed_at_ms":1723102800000},"data":[118]}]]}
+applied_state/node/added: {"AppliedState":{"Node":{"prev":null,"result":{"name":"n2","endpoint":{"addr":"10.0.0.2","port":28104},"grpc_api_advertise_address":"10.0.0.2:9191","raft_tls_advertise_address":"tls.example.com:29004"}}}}
+applied_state/node/replaced: {"AppliedState":{"Node":{"prev":{"name":"n1","endpoint":{"addr":"127.0.0.1","port":28103},"grpc_api_advertise_address":null},"result":{"name":"n2","endpoint":{"addr":"10.0.0.2","port":28104},"grpc_api_advertise_address":"10.0.0.2:9191","raft_tls_advertise_address":"tls.example.com:29004"}}}}
+applied_state/kv/added: {"AppliedState":{"KV":{"ident":null,"prev":null,"result":{"seq":7,"meta":{"proposed_at_ms":1723102800000},"data":[118]}}}}
+applied_state/kv/updated_with_id: {"AppliedState":{"KV":{"ident":9,"prev":{"seq":5,"meta":null,"data":[97]},"result":{"seq":6,"meta":null,"data":[98]}}}}
+applied_state/kv/absent: {"AppliedState":{"KV":{"ident":null,"prev":null,"result":null}}}
+applied_state/kv_transaction_reply/no_branch: {"AppliedState":{"KvTransactionReply":{"executed_branch":null,"responses":[]}}}
+applied_state/kv_transaction_reply/executed: {"AppliedState":{"KvTransactionReply":{"executed_branch":1,"responses":[{"response":{"Get":{"key":"k1","value":{"seq":1,"data":[118,49],"meta":{"expire_at":1723102810000,"proposed_at_ms":1723102800000}}}}},{"response":{"Get":{"key":"k0","value":null}}},{"response":{"Put":{"key":"k2","prev_value":{"seq":2,"data":[97],"meta":null},"current":{"seq":3,"data":[98],"meta":{"expire_at":1723102810000,"proposed_at_ms":1723102800000}}}}},{"response":{"Delete":{"key":"k3","success":true,"prev_value":{"seq":4,"data":[],"meta":null}}}},{"response":{"DeleteByPrefix":{"prefix":"p/","count":2}}},{"response":{"FetchIncreaseU64":{"key":"k5","before_seq":5,"before":7,"after_seq":6,"after":10}}},{"response":null}]}}}
+applied_state/none: {"AppliedState":"None"}

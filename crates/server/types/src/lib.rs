@@ -32,6 +32,12 @@ pub mod raft_types;
 
 pub mod sys_data;
 
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
+#[cfg(test)]
+mod golden_test;
+
 // Re-export foundational types from base crate
 // reexport
 pub use anyerror;
