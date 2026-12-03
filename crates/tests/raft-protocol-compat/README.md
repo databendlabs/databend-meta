@@ -115,10 +115,11 @@ and without expiration metadata, and the expire index, cross versions too.
 
 After its writes, every feed removes 2 of each 5 keys, through the method
 that wrote the key. It rewrites one with a 1 ms TTL, so that it expires,
-and then deletes the other with `upsert --delete`. Every node removes
-expired records before it applies a log entry, so the delete, proposed
-later, removes the expired record on every node: both versions must clean
-up expired records and their expire-index entries the same way.
+waits 2 ms, and then deletes the other with `upsert --delete`. Every node
+removes expired records before it applies a log entry, so the delete,
+proposed after the TTL has passed, removes the expired record on every
+node: both versions must clean up expired records and their expire-index
+entries the same way.
 
 **`SnapshotReplication`** — leader builds a snapshot; follower installs
 it via cross-version InstallSnapshot RPC.

@@ -106,8 +106,9 @@ WRITE_METHODS: list[str] = ["transaction", "kv-api", "kv-transaction"]
 WRITE_TTL_MS = 3_600_000
 
 # TTL with which `Node.feed_data()` rewrites a key to make it expire. Every
-# node removes expired records before it applies a log entry, so the next
-# entry, proposed later than this, removes the record on every node.
+# node removes expired records before it applies a log entry, so an entry
+# that the leader proposes more than this many milliseconds after the rewrite
+# removes the record on every node.
 EXPIRE_TTL_MS = 1
 
 
@@ -394,9 +395,10 @@ class Node:
         then remove some of them.
 
         `write_plan()` picks the method and TTL of each key, and
-        `removal_plan()` the keys to expire or delete. Every expiring key is
-        rewritten before any key is deleted, because a record expires only
-        when a log entry proposed later is applied. Pass the methods that
+        `removal_plan()` the keys to expire or delete. A record expires only
+        when a log entry proposed more than `EXPIRE_TTL_MS` later is applied,
+        so every expiring key is rewritten before any key is deleted, and the
+        deletes start only after that TTL has passed. Pass the methods that
         every version in the cluster supports; see `common_write_methods()`.
 
         Returns what was fed.
@@ -419,14 +421,24 @@ class Node:
             via, ttl_ms = write_plan(i, methods)
             self.upsert(key, value, via, ttl_ms)
             fed.put(key, value, with_ttl=ttl_ms is not None)
-        for i in expiring + deleting:
-            key = f"test_key_{i}"
+
+        for i in expiring:
             via, _ = write_plan(i, methods)
-            if i in expiring:
-                self.upsert(key, f"test_value_{i}_data", via, EXPIRE_TTL_MS)
-            else:
-                self.upsert(key, None, via)
-            fed.remove(key)
+            self.upsert(f"test_key_{i}", f"test_value_{i}_data", via, EXPIRE_TTL_MS)
+            fed.remove(f"test_key_{i}")
+        if expiring:
+            # A rewritten key expires at its proposal time plus
+            # `EXPIRE_TTL_MS`, and only an entry stamped later than that
+            # removes it. The leader stamps an entry with its wall clock in
+            # whole milliseconds when it proposes it, before the upsert
+            # returns, so after sleeping `EXPIRE_TTL_MS + 1` ms the first
+            # delete is stamped later than every rewritten key's expiry.
+            time.sleep((EXPIRE_TTL_MS + 1) / 1000)
+
+        for i in deleting:
+            via, _ = write_plan(i, methods)
+            self.upsert(f"test_key_{i}", None, via)
+            fed.remove(f"test_key_{i}")
         return fed
 
     def export(self, output: Path) -> None:

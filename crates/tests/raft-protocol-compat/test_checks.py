@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -234,6 +235,40 @@ class FedTest(unittest.TestCase):
         again.put("a", "v3", with_ttl=False)
         fed.update(again)
         self.assertEqual((fed.values, fed.removed), ({"a": "v3"}, {"b"}))
+
+
+class FeedDataTest(unittest.TestCase):
+    """`Node.feed_data()` against a fake `upsert` that records each call."""
+
+    def feed(self, indices):
+        calls = []
+
+        def upsert(key, value, via, ttl_ms=None):
+            calls.append({"at": time.monotonic(), "key": key, "value": value, "ttl_ms": ttl_ms})
+
+        node = tmm.Node(1, "current", Path("bin"), Path("raft"), Path("log"))
+        node.upsert = upsert
+        with contextlib.redirect_stdout(io.StringIO()):
+            fed = node.feed_data(indices, ["transaction", "kv-api"])
+        return fed, calls
+
+    def test_deletes_start_after_the_rewrites_expire(self):
+        fed, calls = self.feed(range(10))
+        rewrites = [c for c in calls if c["ttl_ms"] == tmm.EXPIRE_TTL_MS]
+        deletes = [c for c in calls if c["value"] is None]
+        self.assertEqual([c["key"] for c in rewrites], ["test_key_3", "test_key_8"])
+        self.assertEqual([c["key"] for c in deletes], ["test_key_4", "test_key_9"])
+        self.assertEqual(calls[-4:], rewrites + deletes)
+        # The leader stamps entries in whole milliseconds, so the first
+        # delete must start more than `EXPIRE_TTL_MS` after the last rewrite.
+        gap_ms = (deletes[0]["at"] - rewrites[-1]["at"]) * 1000
+        self.assertGreaterEqual(gap_ms, tmm.EXPIRE_TTL_MS + 1)
+        self.assertEqual(fed.removed, {"test_key_3", "test_key_4", "test_key_8", "test_key_9"})
+        self.assertEqual(sorted(fed.values), [f"test_key_{i}" for i in (0, 1, 2, 5, 6, 7)])
+
+    def test_rejects_expiring_keys_without_a_later_delete(self):
+        with self.assertRaises(ValueError):
+            self.feed(range(4))
 
 
 if __name__ == "__main__":
