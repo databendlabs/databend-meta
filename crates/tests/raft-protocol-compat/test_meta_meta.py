@@ -947,12 +947,12 @@ class RestartReplication(TestCase):
     follower — exercising AppendEntries against state loaded from disk.
     Run in both directions so log decoding is exercised on each version.
 
-    Note: a restarted leader of openraft 0.10, the current version, runs a
-    new election, so with the current version as leader the restart triggers
-    a cross-version RequestVote. Older versions resume leadership at the same
-    term without one, by openraft's leader-continuity optimization. Forcing a
-    vote in both directions needs leader transfer or a 3-node quorum-loss
-    scenario.
+    Note: a restarted leader of openraft 0.10, as current and v260629.12.0
+    run, holds a new election, so with either as leader the restart triggers
+    a cross-version RequestVote. A leader on an earlier openraft resumes
+    leadership at the same term without one, by openraft's leader-continuity
+    optimization. Forcing a vote in both directions with those versions needs
+    leader transfer or a 3-node quorum-loss scenario.
     """
 
     def run(self, ctx: TestContext) -> dict[str, str]:

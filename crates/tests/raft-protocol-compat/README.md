@@ -24,6 +24,7 @@ python3 test_meta_meta.py --test DataDirUpgrade
 python3 test_meta_meta.py --old-version v1.2.873              # one old version, both directions
 python3 test_meta_meta.py --old-version v260205.4.0
 python3 test_meta_meta.py --old-version v260629.7.0              # last openraft alpha.29 release
+python3 test_meta_meta.py --old-version v260629.12.0             # openraft 0.10.1, as current
 python3 test_meta_meta.py --direction current-to-old          # current is leader
 python3 test_meta_meta.py --direction old-to-current          # old version is leader
 python3 test_meta_meta.py --keep-data                         # preserve .test-data
@@ -44,6 +45,7 @@ crates/tests/raft-protocol-compat/
 ├── bin-v1.2.873/        # standalone workspace, git deps pinned to v1.2.873
 ├── bin-v260205.4.0/     # standalone workspace, git deps pinned to v260205.4.0
 ├── bin-v260629.7.0/     # standalone workspace, git deps pinned to v260629.7.0
+├── bin-v260629.12.0/    # standalone workspace, git deps pinned to v260629.12.0
 ├── bin-v<TAG>/          # add more old versions by creating directories here
 └── test_meta_meta.py    # orchestrator (auto-discovers bin-current + bin-v*)
 ```
@@ -114,11 +116,12 @@ to replicate cross-version.
    to match pre-restart value.
 4. Feed 5 more; wait for follower to apply them.
 
-A restarted leader of openraft 0.10, the current version, runs a new
-election, so with the current version as leader this restart triggers a
-cross-version `RequestVote`. Older versions resume at the same term without
-one, by openraft's leader-continuity optimization. A vote test in both
-directions would need leader transfer or a 3-node quorum-loss scenario.
+A restarted leader of openraft 0.10, as current and v260629.12.0 run, holds
+a new election, so with either as leader this restart triggers a
+cross-version `RequestVote`. A leader on an earlier openraft resumes at the
+same term without one, by openraft's leader-continuity optimization. A vote
+test in both directions with those versions would need leader transfer or a
+3-node quorum-loss scenario.
 
 **`ElectionAfterLeaderLoss`** — a 3-voter mixed-version cluster elects a
 new leader after the original leader is stopped.

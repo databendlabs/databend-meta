@@ -24,6 +24,7 @@ jobs:
             crates/tests/raft-protocol-compat/bin-v1.2.873
             crates/tests/raft-protocol-compat/bin-v260205.4.0
             crates/tests/raft-protocol-compat/bin-v260629.7.0
+            crates/tests/raft-protocol-compat/bin-v260629.12.0
       - uses: ./.github/actions/install-build-deps
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -63,6 +64,7 @@ jobs:
             crates/tests/raft-protocol-compat/bin-v1.2.873
             crates/tests/raft-protocol-compat/bin-v260205.4.0
             crates/tests/raft-protocol-compat/bin-v260629.7.0
+            crates/tests/raft-protocol-compat/bin-v260629.12.0
       - uses: ./.github/actions/install-build-deps
       - run: make test-raft-protocol-compat
 
