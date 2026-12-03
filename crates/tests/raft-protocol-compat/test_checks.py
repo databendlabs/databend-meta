@@ -183,6 +183,30 @@ class CompareStateMachinesTest(ExportTestCase):
             self.compare([LOG_UPSERT_KV], [LOG_UPSERT_KV])
 
 
+class AssertRemovedTest(ExportTestCase):
+    # `a` stays; `c` was deleted or expired.
+    FED = tmm.Fed(values={"a": "va"}, removed={"c"})
+
+    def check(self, *entries):
+        tmm.assert_removed(self.export("export", entries), self.FED)
+
+    def test_passes_when_removed_key_is_gone(self):
+        # A removed key may still be in the raft log section.
+        self.check(record("a", "va", 7), LOG_UPSERT_KV.replace('"k1"', '"c"'))
+
+    def test_fails_when_record_remains(self):
+        with self.assertRaises(AssertionError):
+            self.check(record("a", "va", 7), record("c", "vc", 9))
+
+    def test_fails_when_expire_index_entry_remains(self):
+        with self.assertRaises(AssertionError):
+            self.check(record("a", "va", 7), expire("c", 9))
+
+    def test_fails_when_nothing_was_removed(self):
+        with self.assertRaises(AssertionError):
+            tmm.assert_removed(self.export("export", [record("a", "va", 7)]), tmm.Fed(values={"a": "va"}))
+
+
 class FedTest(unittest.TestCase):
     def test_a_later_write_replaces_the_ttl(self):
         fed = tmm.Fed()
@@ -194,6 +218,22 @@ class FedTest(unittest.TestCase):
         fed.update(later)
         self.assertEqual(fed.values, {"a": "v2", "b": "v2"})
         self.assertEqual(fed.ttl_keys, {"b"})
+
+    def test_removal_and_a_later_write(self):
+        fed = tmm.Fed()
+        fed.put("a", "v1", with_ttl=True)
+        fed.put("b", "v1", with_ttl=False)
+        later = tmm.Fed()
+        later.put("b", "v2", with_ttl=False)
+        later.remove("a")
+        later.remove("b")
+        fed.update(later)
+        self.assertEqual((fed.values, fed.ttl_keys, fed.removed), ({}, set(), {"a", "b"}))
+
+        again = tmm.Fed()
+        again.put("a", "v3", with_ttl=False)
+        fed.update(again)
+        self.assertEqual((fed.values, fed.removed), ({"a": "v3"}, {"b"}))
 
 
 if __name__ == "__main__":

@@ -89,10 +89,11 @@ checks:
 3. Export each node again. Every key must be in the `state_machine` section
    with its value and its expiration: a key written with the TTL has
    `expire_at` one hour after its `proposed_at_ms` and one expire-index
-   entry at that time and its seq, and any other key has neither. The
-   section must be identical on every node, and not empty. Each node built
-   it from what it received, so this compares the state that each version
-   applied, including seqs and system data.
+   entry at that time and its seq, and any other key has neither. No key
+   that was deleted or expired may have a record or an expire-index entry
+   there. The section must be identical on every node, and not empty. Each
+   node built it from what it received, so this compares the state that
+   each version applied, including seqs and system data.
 
 `test_checks.py` holds unit tests of these checks, run on small
 hand-written exports: each check must fail on an export that breaks it.
@@ -111,6 +112,13 @@ command:
 
 Every other round through the methods sets a one-hour TTL, so records with
 and without expiration metadata, and the expire index, cross versions too.
+
+After its writes, every feed removes 2 of each 5 keys, through the method
+that wrote the key. It rewrites one with a 1 ms TTL, so that it expires,
+and then deletes the other with `upsert --delete`. Every node removes
+expired records before it applies a log entry, so the delete, proposed
+later, removes the expired record on every node: both versions must clean
+up expired records and their expire-index entries the same way.
 
 **`SnapshotReplication`** — leader builds a snapshot; follower installs
 it via cross-version InstallSnapshot RPC.
@@ -186,7 +194,8 @@ rolling an upgrade back performs.
 2. The second version starts node 1 on the same data dir, and must lead
    with at least the applied index the first version reached. Its export
    shows every key, as it decodes the first version's snapshot and log,
-   and the records in the first version's snapshot keep their expiration.
+   the records in the first version's snapshot keep their expiration, and
+   no removed key is in that snapshot.
 3. Feed 10 more keys. The final checks have the second version build a
    snapshot; every key must be in it, which proves the second version
    applied the first version's snapshot and log entries, not only decoded

@@ -16,7 +16,8 @@
 //!
 //! Provides four subcommands:
 //! - `serve`  — Start a MetaNode + gRPC server + admin HTTP (for trigger_snapshot)
-//! - `upsert` — Write a single KV pair via gRPC client, through the RPC `--via` names
+//! - `upsert` — Write a single KV pair, or delete a key with `--delete`, via gRPC client,
+//!   through the RPC `--via` names
 //! - `write-methods` — Print the `--via` values this version supports, one per line
 //! - `export` — Export state machine data via gRPC and print JSON lines to stdout
 
@@ -122,8 +123,13 @@ struct UpsertArgs {
     #[arg(long)]
     key: String,
 
-    #[arg(long)]
-    value: String,
+    /// The value to write; omitted with `--delete`.
+    #[arg(long, required_unless_present = "delete")]
+    value: Option<String>,
+
+    /// Delete the key instead of writing a value.
+    #[arg(long, conflicts_with_all = ["value", "ttl_ms"])]
+    delete: bool,
 
     /// The client RPC that carries the write, and so the raft log command it becomes.
     #[arg(long, value_enum, default_value_t = Via::Transaction)]
@@ -339,10 +345,19 @@ async fn run_upsert(args: UpsertArgs) -> anyhow::Result<()> {
         None,
     )?;
 
-    let mut upsert = UpsertKV::update(&args.key, args.value.as_bytes());
-    if let Some(ttl_ms) = args.ttl_ms {
-        upsert = upsert.with_ttl(Duration::from_millis(ttl_ms));
-    }
+    let upsert = match &args.value {
+        Some(value) => {
+            let mut upsert = UpsertKV::update(&args.key, value.as_bytes());
+            if let Some(ttl_ms) = args.ttl_ms {
+                upsert = upsert.with_ttl(Duration::from_millis(ttl_ms));
+            }
+            upsert
+        }
+        None => {
+            assert!(args.delete, "clap requires --value without --delete");
+            UpsertKV::delete(&args.key)
+        }
+    };
 
     match args.via {
         Via::Transaction => {
