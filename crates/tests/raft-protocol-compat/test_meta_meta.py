@@ -105,6 +105,11 @@ WRITE_METHODS: list[str] = ["transaction", "kv-api", "kv-transaction"]
 # versions.
 WRITE_TTL_MS = 3_600_000
 
+# TTL with which `Node.feed_data()` rewrites a key to make it expire. Every
+# node removes expired records before it applies a log entry, so the next
+# entry, proposed later than this, removes the record on every node.
+EXPIRE_TTL_MS = 1
+
 
 @functools.cache
 def write_methods_of(version: str) -> frozenset[str]:
@@ -136,29 +141,53 @@ def write_plan(i: int, methods: list[str]) -> tuple[str, Optional[int]]:
     return via, ttl_ms
 
 
+def removal_plan(i: int) -> Optional[str]:
+    """How `Node.feed_data()` removes `test_key_<i>` after writing it.
+
+    In each block of 5 keys, key 3 is rewritten with `EXPIRE_TTL_MS` so that
+    it expires (`"expire"`), and key 4 is deleted (`"delete"`); the other
+    keys stay (`None`). A removal goes through the method that wrote the
+    key, so removals vary in method and in TTL as the writes do.
+    """
+    return {3: "expire", 4: "delete"}.get(i % 5)
+
+
 @dataclass
 class Fed:
     """What a test wrote, and so what every node must hold when it ends.
 
-    `values` maps each key written to its value. `ttl_keys` holds the keys
-    whose last write carried `WRITE_TTL_MS`; the other keys have no
-    expiration.
+    `values` maps each key that must exist to its value. `ttl_keys` holds the
+    keys whose last write carried `WRITE_TTL_MS`; the other keys have no
+    expiration. `removed` holds the keys that were deleted or expired, which
+    must not exist.
     """
 
     values: dict[str, str] = field(default_factory=dict)
     ttl_keys: set[str] = field(default_factory=set)
+    removed: set[str] = field(default_factory=set)
 
     def put(self, key: str, value: str, with_ttl: bool) -> None:
         self.values[key] = value
+        self.removed.discard(key)
         if with_ttl:
             self.ttl_keys.add(key)
         else:
             self.ttl_keys.discard(key)
 
+    def remove(self, key: str) -> None:
+        self.values.pop(key, None)
+        self.ttl_keys.discard(key)
+        self.removed.add(key)
+
     def update(self, other: "Fed") -> None:
-        """Apply the writes of `other`, which came after those of `self`."""
+        """Apply the writes of `other`, which came after those of `self`.
+
+        Within `other`, every removal came after every put.
+        """
         for key, value in other.values.items():
             self.put(key, value, key in other.ttl_keys)
+        for key in other.removed:
+            self.remove(key)
 
 
 # --- output helpers ---------------------------------------------------------
@@ -330,39 +359,59 @@ class Node:
 
     # --- gRPC subcommands ---
 
-    def upsert(self, key: str, value: str, via: str, ttl_ms: Optional[int] = None) -> None:
-        """Write a single KV pair via the binary's `upsert` subcommand.
+    def upsert(
+        self,
+        key: str,
+        value: Optional[str],
+        via: str,
+        ttl_ms: Optional[int] = None,
+    ) -> None:
+        """Write `value` to `key`, or delete `key` if `value` is None, via the
+        binary's `upsert` subcommand.
 
         `via` is one of `WRITE_METHODS`.
         """
+        op = "delete" if value is None else "upsert"
         cmd = [
             str(self.binary),
             "upsert",
             "--grpc-api-address", self.grpc_addr,
             "--key", key,
-            "--value", value,
             "--via", via,
         ]
+        cmd += ["--delete"] if value is None else ["--value", value]
         if ttl_ms is not None:
             cmd += ["--ttl-ms", str(ttl_ms)]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
-            step(self.role, f"upsert FAILED for key={key} via={via}")
+            step(self.role, f"{op} FAILED for key={key} via={via}")
             print(f"          stdout: {result.stdout}")
             print(f"          stderr: {result.stderr}")
-            raise RuntimeError(f"upsert failed on {self.role} for key={key} via={via}")
+            raise RuntimeError(f"{op} failed on {self.role} for key={key} via={via}")
 
     def feed_data(self, indices: Iterable[int], methods: list[str]) -> Fed:
-        """Upsert `test_key_<i> = test_value_<i>_data` for each i in `indices`.
+        """Upsert `test_key_<i> = test_value_<i>_data` for each i in `indices`,
+        then remove some of them.
 
-        `write_plan()` picks the method and TTL of each key. Pass the methods
-        that every version in the cluster supports; see
-        `common_write_methods()`.
+        `write_plan()` picks the method and TTL of each key, and
+        `removal_plan()` the keys to expire or delete. Every expiring key is
+        rewritten before any key is deleted, because a record expires only
+        when a log entry proposed later is applied. Pass the methods that
+        every version in the cluster supports; see `common_write_methods()`.
 
         Returns what was fed.
         """
         indices = list(indices)
-        step(self.role, f"feed {format_indices(indices)} via {', '.join(methods)}")
+        expiring = [i for i in indices if removal_plan(i) == "expire"]
+        deleting = [i for i in indices if removal_plan(i) == "delete"]
+        if expiring and not deleting:
+            raise ValueError(f"no key is deleted after the expiring keys {expiring}")
+
+        step(
+            self.role,
+            f"feed {format_indices(indices)} via {', '.join(methods)}; "
+            f"expire {expiring}, delete {deleting}",
+        )
         fed = Fed()
         for i in indices:
             key = f"test_key_{i}"
@@ -370,6 +419,14 @@ class Node:
             via, ttl_ms = write_plan(i, methods)
             self.upsert(key, value, via, ttl_ms)
             fed.put(key, value, with_ttl=ttl_ms is not None)
+        for i in expiring + deleting:
+            key = f"test_key_{i}"
+            via, _ = write_plan(i, methods)
+            if i in expiring:
+                self.upsert(key, f"test_value_{i}_data", via, EXPIRE_TTL_MS)
+            else:
+                self.upsert(key, None, via)
+            fed.remove(key)
         return fed
 
     def export(self, output: Path) -> None:
@@ -554,12 +611,14 @@ def parse_kv_state(export_path: Path, raft_log: bool = True) -> dict[str, str]:
 
     Reading only `state_machine` would miss post-snapshot writes; reading only
     `raft_log` would miss writes from before any logs were purged. The union
-    is what the running state machine would return. `raft_log=False` reads
-    only the snapshot, for a test that needs to know what the state machine
-    itself holds.
+    holds every key the running state machine holds, with its value.
+    `raft_log=False` reads only the snapshot, for a test that needs to know
+    what the state machine itself holds.
 
-    For our tests every key is written at most once, so order between
-    sections doesn't matter — each key has exactly one source.
+    Removals are not applied: a key that was deleted or expired after the
+    snapshot keeps its value here, so compare this view one way only, as
+    `assert_kv_present()` does. Every write of a key carries the same value,
+    so the order between sections doesn't matter.
     """
     result: dict[str, str] = {}
 
@@ -626,19 +685,12 @@ def assert_kv_present(
     )
 
 
-def assert_expiration(export_path: Path, fed: Fed) -> None:
-    """Assert the snapshot section of an export keeps the expiration of the
-    keys in `fed`.
+def read_snapshot_section(export_path: Path) -> tuple[dict[str, dict], dict[str, list[tuple[int, int]]]]:
+    """Read the records and the expire index of an export's snapshot section.
 
-    A key in `fed.ttl_keys` was written with `WRITE_TTL_MS`. Its record must
-    carry `expire_at`, `WRITE_TTL_MS` after its `proposed_at_ms`, and the
-    expire index must hold exactly one entry for it, at that time and with
-    the record's seq. Any other key must have neither. A key that is only in
-    the raft log section yet is skipped. At least one key with a TTL must be
-    checked, so the check cannot pass on an export that holds none.
+    Returns `{key: record}`, where a record is `{"seq", "meta", "data"}`,
+    and `{key: [(time_ms, seq), …]}`, the expire-index entries of each key.
     """
-    keys = fed.values.keys()
-    ttl_keys = fed.ttl_keys
     records: dict[str, dict] = {}
     index: dict[str, list[tuple[int, int]]] = {}
 
@@ -657,6 +709,42 @@ def assert_expiration(export_path: Path, fed: Fed) -> None:
                 exp = payload["Expire"]
                 pointer = (exp["key"]["time_ms"], exp["key"]["seq"])
                 index.setdefault(exp["value"]["key"], []).append(pointer)
+    return records, index
+
+
+def assert_removed(export_path: Path, fed: Fed) -> None:
+    """Assert the snapshot section of an export holds neither a record nor an
+    expire-index entry of any key in `fed.removed`.
+
+    At least one key must have been removed, so the check cannot pass when
+    a test removed nothing.
+    """
+    if not fed.removed:
+        raise AssertionError(f"Export {export_path}: no key was removed, nothing to check")
+    records, index = read_snapshot_section(export_path)
+    left = sorted(k for k in fed.removed if k in records or k in index)
+    if left:
+        raise AssertionError(
+            f"Export {export_path} still holds removed keys:\n  "
+            + "\n  ".join(f"{k}: record={records.get(k)} index={index.get(k)}" for k in left)
+        )
+    step("verify", f"{export_path.name}: {len(fed.removed)} removed keys gone from the snapshot ✓")
+
+
+def assert_expiration(export_path: Path, fed: Fed) -> None:
+    """Assert the snapshot section of an export keeps the expiration of the
+    keys in `fed`.
+
+    A key in `fed.ttl_keys` was written with `WRITE_TTL_MS`. Its record must
+    carry `expire_at`, `WRITE_TTL_MS` after its `proposed_at_ms`, and the
+    expire index must hold exactly one entry for it, at that time and with
+    the record's seq. Any other key must have neither. A key that is only in
+    the raft log section yet is skipped. At least one key with a TTL must be
+    checked, so the check cannot pass on an export that holds none.
+    """
+    keys = fed.values.keys()
+    ttl_keys = fed.ttl_keys
+    records, index = read_snapshot_section(export_path)
 
     errors: list[str] = []
     checked = 0
@@ -847,10 +935,10 @@ def check_final_state(nodes: list[Node], data_dir: Path, fed: Fed) -> None:
        never had a snapshot.
     3. Export each node again. Every key must be in the `state_machine`
        section with its value and its expiration (`assert_expiration()`),
-       and that section must be identical on every node
-       (`compare_state_machines()`). Each node built its state machine from
-       what it received, as log entries or a snapshot, so this compares
-       what each version applied.
+       no removed key may be there (`assert_removed()`), and that section
+       must be identical on every node (`compare_state_machines()`). Each
+       node built its state machine from what it received, as log entries
+       or a snapshot, so this compares what each version applied.
     """
     for node in nodes:
         raw = data_dir / f"node{node.node_id}-raw"
@@ -865,6 +953,7 @@ def check_final_state(nodes: list[Node], data_dir: Path, fed: Fed) -> None:
         node.export(applied)
         assert_kv_present(applied, fed.values, raft_log=False)
         assert_expiration(applied, fed)
+        assert_removed(applied, fed)
         exports.append(applied)
     compare_state_machines(exports)
 
@@ -1222,6 +1311,7 @@ class DataDirUpgrade(TestCase):
         # The snapshot section here is the first version's snapshot, as the
         # second version decodes it.
         assert_expiration(ctx.data_dir / "node1-reopened", fed)
+        assert_removed(ctx.data_dir / "node1-reopened", fed)
 
         fed.update(reader.feed_data(range(20, 30), methods))
         return fed

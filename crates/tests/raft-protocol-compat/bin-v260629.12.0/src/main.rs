@@ -16,7 +16,8 @@
 //!
 //! Provides four subcommands:
 //! - `serve`  — Start a MetaNode + gRPC server + admin HTTP for `/v1/ctrl/{trigger_snapshot,status}`
-//! - `upsert` — Write a single KV pair via gRPC client, through the RPC `--via` names
+//! - `upsert` — Write a single KV pair, or delete a key with `--delete`, via gRPC client,
+//!   through the RPC `--via` names
 //! - `write-methods` — Print the `--via` values this version supports, one per line
 //! - `export` — Export state machine data via gRPC and print JSON lines to stdout
 
@@ -123,8 +124,13 @@ struct UpsertArgs {
     #[arg(long)]
     key: String,
 
-    #[arg(long)]
-    value: String,
+    /// The value to write; omitted with `--delete`.
+    #[arg(long, required_unless_present = "delete")]
+    value: Option<String>,
+
+    /// Delete the key instead of writing a value.
+    #[arg(long, conflicts_with_all = ["value", "ttl_ms"])]
+    delete: bool,
 
     /// The client RPC that carries the write, and so the raft log command it becomes.
     #[arg(long, value_enum, default_value_t = Via::Transaction)]
@@ -343,10 +349,19 @@ async fn run_upsert(args: UpsertArgs) -> anyhow::Result<()> {
     )?;
 
     let ttl = args.ttl_ms.map(Duration::from_millis);
-    let mut upsert = UpsertKV::update(&args.key, args.value.as_bytes());
-    if let Some(ttl) = ttl {
-        upsert = upsert.with_ttl(ttl);
-    }
+    let upsert = match &args.value {
+        Some(value) => {
+            let mut upsert = UpsertKV::update(&args.key, value.as_bytes());
+            if let Some(ttl) = ttl {
+                upsert = upsert.with_ttl(ttl);
+            }
+            upsert
+        }
+        None => {
+            assert!(args.delete, "clap requires --value without --delete");
+            UpsertKV::delete(&args.key)
+        }
+    };
 
     match args.via {
         Via::Transaction => {
@@ -359,11 +374,14 @@ async fn run_upsert(args: UpsertArgs) -> anyhow::Result<()> {
             anyhow::ensure!(reply.error.is_empty(), "kv_api: {}", reply.error);
         }
         Via::KvTransaction => {
-            let put = pb::TxnOp::put_with_ttl(&args.key, args.value.into_bytes(), ttl);
+            let op = match args.value {
+                Some(value) => pb::TxnOp::put_with_ttl(&args.key, value.into_bytes(), ttl),
+                None => pb::TxnOp::delete(&args.key),
+            };
             let req = pb::KvTransactionRequest {
                 branches: vec![pb::ConditionalOperation {
                     predicate: None,
-                    operations: vec![put],
+                    operations: vec![op],
                 }],
             };
             let mut established = client.make_established_client().await?;
