@@ -66,6 +66,7 @@ compat-history:
 # (each pinned to a released tag). New old versions added under
 # crates/tests/raft-protocol-compat/bin-v<TAG>/ are picked up automatically.
 raft-protocol-compat-lint:
+	cd crates/tests/raft-protocol-compat && python3 -m unittest test_checks
 	@set -e; for d in crates/tests/raft-protocol-compat/bin-current crates/tests/raft-protocol-compat/bin-v*; do \
 		[ -d "$$d" ] || continue; \
 		echo "==> Linting $$d"; \

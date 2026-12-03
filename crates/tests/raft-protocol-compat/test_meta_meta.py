@@ -48,6 +48,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
@@ -133,6 +134,31 @@ def write_plan(i: int, methods: list[str]) -> tuple[str, Optional[int]]:
     via = methods[i % len(methods)]
     ttl_ms = WRITE_TTL_MS if (i // len(methods)) % 2 == 1 else None
     return via, ttl_ms
+
+
+@dataclass
+class Fed:
+    """What a test wrote, and so what every node must hold when it ends.
+
+    `values` maps each key written to its value. `ttl_keys` holds the keys
+    whose last write carried `WRITE_TTL_MS`; the other keys have no
+    expiration.
+    """
+
+    values: dict[str, str] = field(default_factory=dict)
+    ttl_keys: set[str] = field(default_factory=set)
+
+    def put(self, key: str, value: str, with_ttl: bool) -> None:
+        self.values[key] = value
+        if with_ttl:
+            self.ttl_keys.add(key)
+        else:
+            self.ttl_keys.discard(key)
+
+    def update(self, other: "Fed") -> None:
+        """Apply the writes of `other`, which came after those of `self`."""
+        for key, value in other.values.items():
+            self.put(key, value, key in other.ttl_keys)
 
 
 # --- output helpers ---------------------------------------------------------
@@ -326,24 +352,24 @@ class Node:
             print(f"          stderr: {result.stderr}")
             raise RuntimeError(f"upsert failed on {self.role} for key={key} via={via}")
 
-    def feed_data(self, indices: Iterable[int], methods: list[str]) -> dict[str, str]:
+    def feed_data(self, indices: Iterable[int], methods: list[str]) -> Fed:
         """Upsert `test_key_<i> = test_value_<i>_data` for each i in `indices`.
 
         `write_plan()` picks the method and TTL of each key. Pass the methods
         that every version in the cluster supports; see
         `common_write_methods()`.
 
-        Returns the {key: value} dict that was fed.
+        Returns what was fed.
         """
         indices = list(indices)
         step(self.role, f"feed {format_indices(indices)} via {', '.join(methods)}")
-        fed: dict[str, str] = {}
+        fed = Fed()
         for i in indices:
             key = f"test_key_{i}"
             value = f"test_value_{i}_data"
             via, ttl_ms = write_plan(i, methods)
             self.upsert(key, value, via, ttl_ms)
-            fed[key] = value
+            fed.put(key, value, with_ttl=ttl_ms is not None)
         return fed
 
     def export(self, output: Path) -> None:
@@ -438,6 +464,10 @@ class TestContext:
 
     def nodes(self) -> list[Node]:
         return list(self._nodes)
+
+    def running_nodes(self) -> list[Node]:
+        """The nodes whose process runs, in the order they were created."""
+        return [n for n in self._nodes if n.process is not None]
 
     def write_methods(self) -> list[str]:
         """The write methods both versions of this context support."""
@@ -596,16 +626,19 @@ def assert_kv_present(
     )
 
 
-def assert_expiration(export_path: Path, keys: Iterable[str], ttl_keys: set[str]) -> None:
-    """Assert the snapshot section of an export keeps the expiration of `keys`.
+def assert_expiration(export_path: Path, fed: Fed) -> None:
+    """Assert the snapshot section of an export keeps the expiration of the
+    keys in `fed`.
 
-    A key in `ttl_keys` was written with `WRITE_TTL_MS`. Its record must carry
-    `expire_at`, `WRITE_TTL_MS` after its `proposed_at_ms`, and the expire
-    index must hold exactly one entry for it, at that time and with the
-    record's seq. Any other key must have neither. A key that is only in the
-    raft log section yet is skipped. At least one key with a TTL must be
+    A key in `fed.ttl_keys` was written with `WRITE_TTL_MS`. Its record must
+    carry `expire_at`, `WRITE_TTL_MS` after its `proposed_at_ms`, and the
+    expire index must hold exactly one entry for it, at that time and with
+    the record's seq. Any other key must have neither. A key that is only in
+    the raft log section yet is skipped. At least one key with a TTL must be
     checked, so the check cannot pass on an export that holds none.
     """
+    keys = fed.values.keys()
+    ttl_keys = fed.ttl_keys
     records: dict[str, dict] = {}
     index: dict[str, list[tuple[int, int]]] = {}
 
@@ -701,7 +734,7 @@ def diff_files(file1: Path, file2: Path) -> None:
     result = subprocess.run(["diff", str(file1), str(file2)], capture_output=True, text=True)
     if result.returncode != 0:
         print(result.stdout[:2000])
-        raise RuntimeError(f"Files differ: {file1} vs {file2}")
+        raise AssertionError(f"Files differ: {file1} vs {file2}")
     step("verify", f"{file1.name} vs {file2.name}: identical ✓")
 
 
@@ -747,16 +780,13 @@ def wait_cluster_status(
     )
 
 
-def filter_and_compare_exports(
-    raw1: Path,
-    raw2: Path,
-    include: Optional[str] = None,
-    exclude: Optional[list[str]] = None,
-) -> None:
-    """Filter exported data and compare for consistency."""
-    filtered1 = raw1.parent / f"{raw1.stem}-filtered"
-    filtered2 = raw2.parent / f"{raw2.stem}-filtered"
+def compare_state_machines(exports: list[Path]) -> None:
+    """Assert that the `state_machine` sections of `exports` are identical,
+    and that none is empty.
 
+    An empty section means the node has no snapshot, and two empty sections
+    would compare equal although they show nothing.
+    """
     def transform(line):
         line = re.sub(r',?"proposed_at_ms":\d+', "", line)
         line = re.sub(r',?"expire_at":null', "", line)
@@ -764,67 +794,79 @@ def filter_and_compare_exports(
         line = re.sub(r',?"meta":null', "", line)
         return line
 
-    filter_and_sort(raw1, filtered1, include=include, exclude=exclude, transform=transform)
-    filter_and_sort(raw2, filtered2, include=include, exclude=exclude, transform=transform)
-    diff_files(filtered1, filtered2)
+    filtered: list[Path] = []
+    for raw in exports:
+        out = raw.parent / f"{raw.stem}-filtered"
+        filter_and_sort(raw, out, include="state_machine", exclude=["DataHeader"], transform=transform)
+        if out.stat().st_size == 0:
+            raise AssertionError(f"Export {raw} has an empty state_machine section")
+        filtered.append(out)
+
+    for other in filtered[1:]:
+        diff_files(filtered[0], other)
 
 
-def export_both_and_compare(ctx: TestContext, expected: dict[str, str]) -> tuple[Path, Path]:
-    """Export from both nodes; assert content; cross-compare exports.
+def snapshot_every_node(nodes: list[Node]) -> int:
+    """Have every node build a snapshot of its state machine, all at the same
+    log index. Returns that index.
 
-    `export` covers two sources together — the persisted state-machine
-    snapshot AND the un-purged raft log entries — so post-snapshot writes
-    are visible in the `raft_log` section even when the snapshot doesn't
-    yet include them. `parse_kv_state` reads both, so no end-of-test
-    snapshot flush is required.
-
-    The cross-node `state_machine` diff specifically exercises cross-version
-    snapshot serialization compatibility: both nodes hold the *transferred*
-    snapshot (built by leader, received by follower) in their persisted
-    form, so an identical diff proves the receiving version reads & re-emits
-    the sending version's on-disk format byte-for-byte equivalently — in
-    whichever direction the test is currently exercising.
+    It first waits until every node applied the same index, so that the
+    snapshots cover the same log entries.
     """
-    raw1 = ctx.data_dir / "node1-raw"
-    raw2 = ctx.data_dir / "node2-raw"
+    applied = wait_cluster_status(
+        nodes,
+        lambda ss: len(ss) == len(nodes)
+        and len({s["last_applied_index"] for s in ss.values()}) == 1,
+        "every node applied the same log index",
+    )
+    index = next(iter(applied.values()))["last_applied_index"] or 0
 
-    ctx.leader.export(raw1)
-    ctx.follower.export(raw2)
+    for node in nodes:
+        node.trigger_snapshot()
+    wait_cluster_status(
+        nodes,
+        lambda ss: len(ss) == len(nodes)
+        and len({s["snapshot_index"] for s in ss.values()}) == 1
+        and all((s["snapshot_index"] or 0) >= index for s in ss.values()),
+        f"every node built a snapshot at index {index}",
+    )
+    return index
 
-    assert_kv_present(raw1, expected)
-    assert_kv_present(raw2, expected)
-    filter_and_compare_exports(raw1, raw2, include="state_machine", exclude=["DataHeader"])
-    return raw1, raw2
 
+def check_final_state(nodes: list[Node], data_dir: Path, fed: Fed) -> None:
+    """Assert that every node in `nodes` holds what the test wrote, and the
+    same state machine as the others.
 
-def export_nodes_and_compare(
-    nodes: list[Node],
-    data_dir: Path,
-    expected: dict[str, str],
-) -> list[Path]:
-    """Export several live nodes and compare their reconstructed KV views."""
-    exports: list[Path] = []
-    views: dict[int, dict[str, str]] = {}
-
+    1. Export each node. The export reads two sources: the node's snapshot,
+       as the `state_machine` section, and the raft log entries not yet
+       purged, as the `raft_log` section. Every key of `fed` must be in one
+       of them, as the node decodes them.
+    2. Have every node build a snapshot at the same log index; see
+       `snapshot_every_node()`. Without it, the `state_machine` section
+       misses what a node applied from its log, and is empty on a node that
+       never had a snapshot.
+    3. Export each node again. Every key must be in the `state_machine`
+       section with its value and its expiration (`assert_expiration()`),
+       and that section must be identical on every node
+       (`compare_state_machines()`). Each node built its state machine from
+       what it received, as log entries or a snapshot, so this compares
+       what each version applied.
+    """
     for node in nodes:
         raw = data_dir / f"node{node.node_id}-raw"
         node.export(raw)
-        assert_kv_present(raw, expected)
-        exports.append(raw)
-        views[node.node_id] = parse_kv_state(raw)
+        assert_kv_present(raw, fed.values)
 
-    first_id = nodes[0].node_id
-    first_view = views[first_id]
-    for node in nodes[1:]:
-        if views[node.node_id] != first_view:
-            raise AssertionError(
-                f"KV views differ: node{first_id} vs node{node.node_id}\n"
-                f"  node{first_id}: {first_view}\n"
-                f"  node{node.node_id}: {views[node.node_id]}"
-            )
-        step("verify", f"node{first_id}-raw vs node{node.node_id}-raw: KV view identical ✓")
+    snapshot_every_node(nodes)
 
-    return exports
+    exports: list[Path] = []
+    for node in nodes:
+        applied = data_dir / f"node{node.node_id}-applied"
+        node.export(applied)
+        assert_kv_present(applied, fed.values, raft_log=False)
+        assert_expiration(applied, fed)
+        exports.append(applied)
+    compare_state_machines(exports)
 
 
 class TestCase:
@@ -837,10 +879,9 @@ class TestCase:
     visually distinct in the log while still being addressable as a single
     test class on the CLI.
 
-    Subclasses implement `run(ctx)` to return the `{key: value}` dict fed
-    during the test; the framework's `execute()` wraps each run with
-    cleanup, export verification, and a PASSED banner. Override `execute()`
-    for tests that need different verification.
+    Subclasses implement `run(ctx)` to return what was fed during the test;
+    the framework's `execute()` wraps each run with cleanup, the checks of
+    `check_final_state()` on every node still running, and a PASSED banner.
     """
 
     @classmethod
@@ -851,7 +892,7 @@ class TestCase:
         """Display label including direction, e.g. `SnapshotReplication[old→new]`."""
         return f"{self.name()}[{ctx.direction}]"
 
-    def run(self, ctx: TestContext) -> dict[str, str]:
+    def run(self, ctx: TestContext) -> Fed:
         raise NotImplementedError
 
     def execute(self, ctx: TestContext) -> None:
@@ -859,7 +900,7 @@ class TestCase:
         ctx.cleanup()
         ctx.data_dir.mkdir(parents=True)
         fed = self.run(ctx)
-        export_both_and_compare(ctx, fed)
+        check_final_state(ctx.running_nodes(), ctx.data_dir, fed)
         ctx.stop_all()
         banner(f"PASSED: {self.label(ctx)}")
 
@@ -895,7 +936,7 @@ class SnapshotReplication(TestCase):
     payload; new→old tests old-version reading new-version's payload.
     """
 
-    def run(self, ctx: TestContext) -> dict[str, str]:
+    def run(self, ctx: TestContext) -> Fed:
         ctx.leader.start(["--single"])
         # Confirm the leader is up as the sole voter and is itself the leader.
         ctx.leader.wait_status(
@@ -955,7 +996,7 @@ class RestartReplication(TestCase):
     leader transfer or a 3-node quorum-loss scenario.
     """
 
-    def run(self, ctx: TestContext) -> dict[str, str]:
+    def run(self, ctx: TestContext) -> Fed:
         ctx.leader.start(["--single"])
         ctx.follower.start(["--join", ctx.leader.raft_addr])
         ctx.follower.wait_status(
@@ -1000,19 +1041,11 @@ class ElectionAfterLeaderLoss(TestCase):
     The test only observes cluster state and KV convergence. It does not call
     or assert a vote RPC directly; successful post-failover writes require the
     two surviving nodes, one current and one old, to complete a cross-version
-    election and then replicate new log entries.
+    election and then replicate new log entries. The final checks run on the
+    two survivors.
     """
 
-    def execute(self, ctx: TestContext) -> None:
-        hr(f"TEST: {self.label(ctx)}")
-        ctx.cleanup()
-        ctx.data_dir.mkdir(parents=True)
-        fed, live_nodes = self.run(ctx)
-        export_nodes_and_compare(live_nodes, ctx.data_dir, fed)
-        ctx.stop_all()
-        banner(f"PASSED: {self.label(ctx)}")
-
-    def run(self, ctx: TestContext) -> tuple[dict[str, str], list[Node]]:
+    def run(self, ctx: TestContext) -> Fed:
         third = ctx.make_node(3, ctx.leader_version)
         voters = [1, 2, 3]
 
@@ -1076,7 +1109,7 @@ class ElectionAfterLeaderLoss(TestCase):
             f"remaining survivor replicated post-failover writes up to {post_failover_applied}",
         )
 
-        return fed, survivors
+        return fed
 
 
 class LaggedFollowerLogCatchup(TestCase):
@@ -1088,7 +1121,7 @@ class LaggedFollowerLogCatchup(TestCase):
     replication after it joins.
     """
 
-    def run(self, ctx: TestContext) -> dict[str, str]:
+    def run(self, ctx: TestContext) -> Fed:
         ctx.leader.start(["--single"])
         ctx.leader.wait_status(
             lambda s: s["state"] == "Leader"
@@ -1142,27 +1175,18 @@ class DataDirUpgrade(TestCase):
        and the log entries, as it decodes them from the first version's
        files. The snapshot records keep their expiration: see
        `assert_expiration()`.
-    3. It writes 10 more keys and builds a snapshot of its own state machine.
-       Finding every key in that snapshot proves it also applied what it
+    3. It writes 10 more keys. The final checks of `check_final_state()`
+       have it build a snapshot of its own state machine. Finding every key
+       in that snapshot, with its expiration, proves it also applied what it
        read: the first version's snapshot as the base, and its log entries
-       on top. Every key also keeps its expiration there, including those
-       written by the first version's log entries with a TTL.
+       on top.
 
     The other replication tests never hand one version's files to another:
     each node writes and reads only its own data dir.
     """
 
-    def execute(self, ctx: TestContext) -> None:
-        hr(f"TEST: {self.label(ctx)}")
-        ctx.cleanup()
-        ctx.data_dir.mkdir(parents=True)
-        self.run(ctx)
-        ctx.stop_all()
-        banner(f"PASSED: {self.label(ctx)}")
-
-    def run(self, ctx: TestContext) -> dict[str, str]:
+    def run(self, ctx: TestContext) -> Fed:
         methods = ctx.write_methods()
-        ttl_keys = {f"test_key_{i}" for i in range(30) if write_plan(i, methods)[1]}
 
         writer = ctx.leader
         writer.start(["--single"])
@@ -1194,25 +1218,12 @@ class DataDirUpgrade(TestCase):
         )
 
         reader.export(ctx.data_dir / "node1-reopened")
-        assert_kv_present(ctx.data_dir / "node1-reopened", fed)
+        assert_kv_present(ctx.data_dir / "node1-reopened", fed.values)
         # The snapshot section here is the first version's snapshot, as the
         # second version decodes it.
-        assert_expiration(ctx.data_dir / "node1-reopened", fed, ttl_keys)
+        assert_expiration(ctx.data_dir / "node1-reopened", fed)
 
         fed.update(reader.feed_data(range(20, 30), methods))
-        applied = reader.wait_status(
-            lambda s: (s["last_applied_index"] or 0) >= written + 10,
-            "reopened node applied its own writes",
-        )["last_applied_index"]
-        reader.trigger_snapshot()
-        reader.wait_status(
-            lambda s: (s["snapshot_index"] or 0) >= applied,
-            f"reopened node built a snapshot covering {applied}",
-        )
-
-        reader.export(ctx.data_dir / "node1-rebuilt")
-        assert_kv_present(ctx.data_dir / "node1-rebuilt", fed, raft_log=False)
-        assert_expiration(ctx.data_dir / "node1-rebuilt", fed, ttl_keys)
         return fed
 
 

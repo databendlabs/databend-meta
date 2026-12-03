@@ -47,6 +47,7 @@ crates/tests/raft-protocol-compat/
 ├── bin-v260629.7.0/     # standalone workspace, git deps pinned to v260629.7.0
 ├── bin-v260629.12.0/    # standalone workspace, git deps pinned to v260629.12.0
 ├── bin-v<TAG>/          # add more old versions by creating directories here
+├── test_checks.py       # unit tests of the orchestrator's checks
 └── test_meta_meta.py    # orchestrator (auto-discovers bin-current + bin-v*)
 ```
 
@@ -73,8 +74,29 @@ with the old binary; `<old>→current` swaps the assignment. Most tests use
 that 2-node leader/follower shape. Tests that need quorum behavior may add
 more voters, but they still verify compatibility through cluster state and
 exported data rather than by asserting that a specific RPC endpoint was
-called. After the test body, live nodes are exported and checked for every
-expected KV pair plus cross-node KV agreement.
+called.
+
+After the test body, every node still running goes through the same final
+checks:
+
+1. Export each node. An export reads the node's snapshot, as the
+   `state_machine` section, and the raft log entries not yet purged, as the
+   `raft_log` section. Every key written must be in one of them.
+2. Wait until every node has applied the same log index, then have each
+   build a snapshot at that index. The `state_machine` section comes only
+   from the snapshot, so without this step it misses what a node applied
+   from its raft log, and it is empty on a node that never had a snapshot.
+3. Export each node again. Every key must be in the `state_machine` section
+   with its value and its expiration: a key written with the TTL has
+   `expire_at` one hour after its `proposed_at_ms` and one expire-index
+   entry at that time and its seq, and any other key has neither. The
+   section must be identical on every node, and not empty. Each node built
+   it from what it received, so this compares the state that each version
+   applied, including seqs and system data.
+
+`test_checks.py` holds unit tests of these checks, run on small
+hand-written exports: each check must fail on an export that breaks it.
+`make raft-protocol-compat-lint` runs them.
 
 Every write goes through `upsert --via <method>`, and the tests rotate
 through the methods that both versions support, as `write-methods` lists
@@ -151,7 +173,8 @@ snapshot.
 
 The load-bearing assertion is `snapshot_index == 0` on both sides while the
 follower reaches the leader's applied index. That distinguishes historical
-AppendEntries log catch-up from snapshot installation.
+AppendEntries log catch-up from snapshot installation. The final checks
+build snapshots only after it.
 
 **`DataDirUpgrade`** — a data dir written by one version opens under the
 other. `<old>→current` is an upgrade; `current→<old>` is the downgrade that
@@ -162,16 +185,12 @@ rolling an upgrade back performs.
    it, and the vote.
 2. The second version starts node 1 on the same data dir, and must lead
    with at least the applied index the first version reached. Its export
-   shows every key, as it decodes the first version's snapshot and log.
-3. Feed 10 more keys and trigger a snapshot. Every key must be in the
-   `state_machine` section of the export, which proves the second version
+   shows every key, as it decodes the first version's snapshot and log,
+   and the records in the first version's snapshot keep their expiration.
+3. Feed 10 more keys. The final checks have the second version build a
+   snapshot; every key must be in it, which proves the second version
    applied the first version's snapshot and log entries, not only decoded
    them.
-
-In both exports, every key in the `state_machine` section must keep its
-expiration: a key written with the TTL has `expire_at` one hour after its
-`proposed_at_ms` and one expire-index entry at that time and its seq, and
-any other key has neither.
 
 The other tests never hand one version's files to another: each node reads
 only the data dir it wrote itself.
