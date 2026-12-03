@@ -37,6 +37,29 @@ appends a `[leader→follower]` direction tag, e.g.
 `SnapshotReplication[current→v260205.4.0]` and
 `SnapshotReplication[v260205.4.0→current]`.
 
+### Before pushing a change to this suite
+
+CI's `raft-protocol-compat` job builds every binary and runs the full
+matrix, so a local run only needs to catch mistakes early. In this
+directory, build only `bin-current` and `bin-v1.2.873`, then run every
+test against the oldest version, in both directions, and the unit tests
+of the checks:
+
+```bash
+cargo build --manifest-path bin-current/Cargo.toml
+cargo build --manifest-path bin-v1.2.873/Cargo.toml
+python3 test_meta_meta.py --skip-build --old-version v1.2.873
+python3 -m unittest test_checks
+```
+
+In a fresh checkout this takes about 2 minutes, against about 11 for
+`make test-raft-protocol-compat`. v1.2.873 does not support
+`kv-transaction`, so for a change to that write method, also build
+`bin-v260629.12.0` and run `--old-version v260629.12.0`. For a change to
+a `bin-*/src/main.rs`, also run `cargo fmt -- --check` and
+`cargo clippy -- -D warnings` with that shim's `--manifest-path`, as
+`make raft-protocol-compat-lint` does.
+
 ## Structure
 
 ```
