@@ -12,17 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_types::SeqNum;
-use databend_meta_types::SeqV;
-use databend_meta_types::node::Node;
-use databend_meta_types::raft_types::Entry;
-use databend_meta_types::raft_types::EntryPayload;
-use databend_meta_types::raft_types::LogId;
-use databend_meta_types::raft_types::Membership;
-use databend_meta_types::raft_types::SnapshotMeta;
-use databend_meta_types::raft_types::StoredMembership;
-use databend_meta_types::raft_types::Vote;
-use state_machine_api::ExpireValue;
+//! [`SledSerde`] for the storage types that the legacy sled layout stores.
+//! Each is the JSON of the type.
+
+use databend_meta_storage_types as st;
 
 use crate::SledBytesError;
 use crate::SledSerde;
@@ -35,9 +28,7 @@ impl SledSerde for String {
     }
 }
 
-impl<U> SledSerde for SeqV<U>
-where U: serde::Serialize + serde::de::DeserializeOwned
-{
+impl SledSerde for st::SeqV {
     fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
     where Self: Sized {
         let s = serde_json::from_slice(v.as_ref())?;
@@ -45,7 +36,7 @@ where U: serde::Serialize + serde::de::DeserializeOwned
     }
 }
 
-impl SledSerde for SeqNum {
+impl SledSerde for st::SeqNum {
     fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
     where Self: Sized {
         let s = serde_json::from_slice(v.as_ref())?;
@@ -53,63 +44,7 @@ impl SledSerde for SeqNum {
     }
 }
 
-impl SledSerde for LogId {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: LogId = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
-impl SledSerde for Vote {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: Vote = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
-impl SledSerde for Membership {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: Membership = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
-impl SledSerde for StoredMembership {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: StoredMembership = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
-impl SledSerde for EntryPayload {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: EntryPayload = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
-impl SledSerde for Entry {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: Entry = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
-impl SledSerde for SnapshotMeta {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: SnapshotMeta = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
-impl SledSerde for Node {
+impl SledSerde for st::Entry {
     fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
     where Self: Sized {
         let s = serde_json::from_slice(v.as_ref())?;
@@ -117,7 +52,15 @@ impl SledSerde for Node {
     }
 }
 
-impl SledSerde for ExpireValue {
+impl SledSerde for st::Node {
+    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
+    where Self: Sized {
+        let s = serde_json::from_slice(v.as_ref())?;
+        Ok(s)
+    }
+}
+
+impl SledSerde for st::ExpireValue {
     fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
     where Self: Sized {
         let s = serde_json::from_slice(v.as_ref())?;

@@ -18,9 +18,8 @@ use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledOrderedSerde;
 use databend_meta_sled_store::SledSerde;
+use databend_meta_storage_types as st;
 use databend_meta_types::anyerror::AnyError;
-use databend_meta_types::raft_types::LogId;
-use databend_meta_types::raft_types::StoredMembership;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -39,9 +38,9 @@ pub enum StateMachineMetaKey {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, derive_more::TryInto)]
 pub enum StateMachineMetaValue {
-    LogId(LogId),
+    LogId(st::LogId),
     Bool(bool),
-    Membership(StoredMembership),
+    Membership(st::StoredMembership),
 }
 
 impl fmt::Display for StateMachineMetaKey {

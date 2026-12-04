@@ -19,7 +19,7 @@ use std::io;
 
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::ReadAtSeqDB;
-use databend_meta_types::SeqNum;
+use databend_meta_storage_types as st;
 use databend_meta_types::SeqV;
 use futures_util::StreamExt;
 use futures_util::TryStreamExt;
@@ -54,25 +54,25 @@ impl<'a> DBExporter<'a> {
 
         res.push(SMEntry::Sequences {
             key: "generic-kv".to_string(),
-            value: SeqNum(sys_data.curr_seq()),
+            value: st::SeqNum(sys_data.curr_seq()),
         });
 
         if let Some(last_applied) = last_applied {
             res.push(SMEntry::StateMachineMeta {
                 key: StateMachineMetaKey::LastApplied,
-                value: StateMachineMetaValue::LogId(last_applied),
+                value: StateMachineMetaValue::LogId(last_applied.into()),
             });
         }
 
         res.push(SMEntry::StateMachineMeta {
             key: StateMachineMetaKey::LastMembership,
-            value: StateMachineMetaValue::Membership(last_membership),
+            value: StateMachineMetaValue::Membership(last_membership.into()),
         });
 
         for (nid, n) in sys_data.nodes_ref().iter() {
             res.push(SMEntry::Nodes {
                 key: *nid,
-                value: n.clone(),
+                value: n.clone().into(),
             });
         }
 
@@ -98,7 +98,10 @@ impl<'a> DBExporter<'a> {
         let expire_strm = strm.try_filter_map(|(exp_k, marked)| {
             // Tombstone will be converted to None and be ignored.
             let exp_val = ExpireValue::from_marked(marked);
-            let ent = exp_val.map(|value| SMEntry::Expire { key: exp_k, value });
+            let ent = exp_val.map(|value| SMEntry::Expire {
+                key: exp_k.into(),
+                value: value.into(),
+            });
             future::ready(Ok(ent))
         });
 
@@ -112,7 +115,7 @@ impl<'a> DBExporter<'a> {
             let seqv: Option<SeqV<_>> = seq_marked.into();
             let ent = seqv.map(|value| SMEntry::GenericKV {
                 key: user_key.to_string(),
-                value,
+                value: value.into(),
             });
             future::ready(Ok(ent))
         });
@@ -191,7 +194,9 @@ mod tests {
                 assert_eq!(*membership_key, StateMachineMetaKey::LastMembership);
                 assert_eq!(
                     *membership,
-                    StateMachineMetaValue::Membership(db.sys_data.last_membership_ref().clone())
+                    StateMachineMetaValue::Membership(
+                        db.sys_data.last_membership_ref().clone().into()
+                    )
                 );
             }
             entries => panic!("unexpected system entries: {entries:?}"),
@@ -207,10 +212,10 @@ mod tests {
                     value: user_value,
                 },
             ) => {
-                assert_eq!(*key, ExpireKey::new(100, 1));
-                assert_eq!(*value, ExpireValue::new("user", 1));
+                assert_eq!(*key, ExpireKey::new(100, 1).into());
+                assert_eq!(*value, ExpireValue::new("user", 1).into());
                 assert_eq!(user_key, "user");
-                assert_eq!(*user_value, SeqV::new(1, b"value".to_vec()));
+                assert_eq!(*user_value, SeqV::new(1, b"value".to_vec()).into());
             }
             entries => panic!("unexpected data entries: {entries:?}"),
         }

@@ -35,6 +35,7 @@ pub extern crate databend_meta_sled_store as sled_store;
 pub extern crate databend_meta_snapshot_db as snapshot_db;
 pub extern crate databend_meta_snapshot_store as snapshot_store;
 pub extern crate databend_meta_state_machine as state_machine;
+pub extern crate databend_meta_storage_types as storage_types;
 pub extern crate databend_meta_store_compat as store_compat;
 pub extern crate databend_meta_types as types;
 pub extern crate databend_meta_version as version;

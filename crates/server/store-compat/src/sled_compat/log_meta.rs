@@ -18,8 +18,8 @@ use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledOrderedSerde;
 use databend_meta_sled_store::SledSerde;
+use databend_meta_storage_types as st;
 use databend_meta_types::anyerror::AnyError;
-use databend_meta_types::raft_types::LogId;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -34,11 +34,11 @@ pub enum LogMetaKey {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, derive_more::TryInto)]
 pub enum LogMetaValue {
-    LogId(LogId),
+    LogId(st::LogId),
 }
 
 impl LogMetaValue {
-    pub fn log_id(&self) -> LogId {
+    pub fn log_id(&self) -> st::LogId {
         match self {
             LogMetaValue::LogId(log_id) => *log_id,
         }

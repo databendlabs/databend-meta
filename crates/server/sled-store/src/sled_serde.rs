@@ -16,10 +16,10 @@ use std::mem::size_of_val;
 
 use byteorder::BigEndian;
 use byteorder::ByteOrder;
+use databend_meta_storage_types::ExpireKey;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sled::IVec;
-use state_machine_api::ExpireKey;
 
 use crate::SledBytesError;
 
@@ -110,7 +110,10 @@ mod tests {
 
     #[test]
     fn test_expire_key_sled_ordered_serde() -> anyhow::Result<()> {
-        let k = ExpireKey::new(0x01020304, 0x04030201);
+        let k = ExpireKey {
+            time_ms: 0x01020304,
+            seq: 0x04030201,
+        };
         let enc = <ExpireKey as SledOrderedSerde>::ser(&k)?;
         assert_eq!(
             vec![

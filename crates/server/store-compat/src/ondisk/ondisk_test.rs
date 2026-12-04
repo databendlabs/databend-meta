@@ -297,7 +297,7 @@ fn write_v003_data(config: &RaftConfig) -> anyhow::Result<()> {
     let raft_log = SledTree::open(&db, "raft_log")?;
     insert(&raft_log, RaftStoreEntry::LogMeta {
         key: LogMetaKey::LastPurged,
-        value: LogMetaValue::LogId(purged()),
+        value: LogMetaValue::LogId(purged().into()),
     })?;
     for index in 0..=4 {
         insert(&raft_log, RaftStoreEntry::Logs {
@@ -305,7 +305,8 @@ fn write_v003_data(config: &RaftConfig) -> anyhow::Result<()> {
             value: Entry {
                 log_id: new_log_id(1, 1, index),
                 payload: EntryPayload::Blank,
-            },
+            }
+            .into(),
         })?;
     }
 
@@ -316,11 +317,11 @@ fn write_v003_data(config: &RaftConfig) -> anyhow::Result<()> {
     })?;
     insert(&raft_state, RaftStoreEntry::RaftStateKV {
         key: RaftStateKey::HardState,
-        value: RaftStateValue::HardState(vote()),
+        value: RaftStateValue::HardState(vote().into()),
     })?;
     insert(&raft_state, RaftStoreEntry::RaftStateKV {
         key: RaftStateKey::Committed,
-        value: RaftStateValue::Committed(Some(committed())),
+        value: RaftStateValue::Committed(Some(committed().into())),
     })?;
 
     Ok(())

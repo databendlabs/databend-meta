@@ -23,7 +23,6 @@ use anyerror::AnyError;
 use databend_meta_raft_config::MetaStartupError;
 use databend_meta_raft_config::config::RaftConfig;
 use databend_meta_raft_config::header::Header;
-use databend_meta_raft_log::Cw;
 use databend_meta_raft_log::RaftLog;
 use databend_meta_raft_log::RaftLogStore;
 use databend_meta_raft_log::log_store_meta::LogStoreMeta;
@@ -273,11 +272,11 @@ impl<SP: SpawnApi> RaftStore<SP> {
             let entry = RaftStoreEntry::NodeId(node_id);
             yield encode_entry(tree_name, &entry)?;
 
-            let vote = state.vote().map(Cw::to_inner);
+            let vote = state.vote().map(|v| v.to_inner().into());
             let entry = RaftStoreEntry::Vote(vote);
             yield encode_entry(tree_name, &entry)?;
 
-            let committed = state.committed().map(Cw::to_inner);
+            let committed = state.committed().map(|c| c.to_inner().into());
             let entry = RaftStoreEntry::Committed(committed);
             yield encode_entry(tree_name, &entry)?;
         };
@@ -285,7 +284,7 @@ impl<SP: SpawnApi> RaftStore<SP> {
         {
             let tree_name = "raft_log";
 
-            let purged = state.purged().map(Cw::to_inner);
+            let purged = state.purged().map(|p| p.to_inner().into());
             let entry = RaftStoreEntry::Purged(purged);
             yield encode_entry(tree_name, &entry)?;
 
@@ -296,7 +295,7 @@ impl<SP: SpawnApi> RaftStore<SP> {
 
                 let log_entry = Entry { log_id, payload };
 
-                let entry = RaftStoreEntry::LogEntry(log_entry);
+                let entry = RaftStoreEntry::LogEntry(log_entry.into());
                 yield encode_entry(tree_name, &entry)?;
             }
         }

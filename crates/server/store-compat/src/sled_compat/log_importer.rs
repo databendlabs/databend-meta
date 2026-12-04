@@ -18,6 +18,7 @@ use databend_meta_raft_log::RaftLog;
 use databend_meta_raft_log::codec_wrapper::Cw;
 use databend_meta_raft_log::log_store_meta::LogStoreMeta;
 use databend_meta_raft_log::util;
+use databend_meta_types::raft_types;
 use databend_meta_types::raft_types::LogId;
 use raft_log::api::raft_log_writer::RaftLogWriter;
 
@@ -64,8 +65,7 @@ impl Importer {
 
             //////////////////////////// V004 log ////////////////////////////
             RaftStoreEntry::LogEntry(log_entry) => {
-                let log_id = log_entry.log_id;
-                let payload = log_entry.payload;
+                let raft_types::Entry { log_id, payload } = log_entry.into();
 
                 self.raft_log.append([(Cw(log_id), Cw(payload))])?;
                 self.max_log_id = std::cmp::max(self.max_log_id, Some(log_id));
@@ -78,19 +78,19 @@ impl Importer {
 
             RaftStoreEntry::Vote(vote) => {
                 if let Some(vote) = vote {
-                    self.raft_log.save_vote(Cw(vote))?;
+                    self.raft_log.save_vote(Cw(vote.into()))?;
                 }
             }
 
             RaftStoreEntry::Committed(committed) => {
                 if let Some(committed) = committed {
-                    self.committed = Some(committed);
+                    self.committed = Some(committed.into());
                 }
             }
 
             RaftStoreEntry::Purged(purged) => {
                 if let Some(purged) = purged {
-                    self.raft_log.purge(Cw(purged))?;
+                    self.raft_log.purge(Cw(purged.into()))?;
                 }
             }
 
@@ -166,10 +166,13 @@ mod tests {
     }
 
     fn log_entry(index: u64) -> RaftStoreEntry {
-        RaftStoreEntry::LogEntry(Entry {
-            log_id: new_log_id(1, 1, index),
-            payload: EntryPayload::Blank,
-        })
+        RaftStoreEntry::LogEntry(
+            Entry {
+                log_id: new_log_id(1, 1, index),
+                payload: EntryPayload::Blank,
+            }
+            .into(),
+        )
     }
 
     #[tokio::test]
@@ -183,9 +186,11 @@ mod tests {
             importer.import_raft_store_entry(log_entry(index))?;
         }
         importer.import_raft_store_entry(RaftStoreEntry::NodeId(Some(7)))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(3, 1))))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Committed(Some(new_log_id(1, 1, 2))))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Purged(Some(new_log_id(1, 1, 0))))?;
+        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(3, 1).into())))?;
+        importer
+            .import_raft_store_entry(RaftStoreEntry::Committed(Some(new_log_id(1, 1, 2).into())))?;
+        importer
+            .import_raft_store_entry(RaftStoreEntry::Purged(Some(new_log_id(1, 1, 0).into())))?;
 
         assert_eq!(importer.max_log_id, Some(new_log_id(1, 1, 2)));
 
@@ -216,9 +221,11 @@ mod tests {
         // last. The committed log id therefore arrives while the raft log is
         // still empty.
         importer.import_raft_store_entry(RaftStoreEntry::NodeId(Some(7)))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(3, 1))))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Committed(Some(new_log_id(1, 1, 2))))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Purged(Some(new_log_id(1, 1, 0))))?;
+        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(3, 1).into())))?;
+        importer
+            .import_raft_store_entry(RaftStoreEntry::Committed(Some(new_log_id(1, 1, 2).into())))?;
+        importer
+            .import_raft_store_entry(RaftStoreEntry::Purged(Some(new_log_id(1, 1, 0).into())))?;
         for index in 1..3 {
             importer.import_raft_store_entry(log_entry(index))?;
         }
@@ -261,8 +268,8 @@ mod tests {
         assert_eq!(importer.max_log_id, None);
 
         // A later write of the same kind wins.
-        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(1, 1))))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(4, 2))))?;
+        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(1, 1).into())))?;
+        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(4, 2).into())))?;
         importer.import_raft_store_entry(RaftStoreEntry::NodeId(Some(1)))?;
         importer.import_raft_store_entry(RaftStoreEntry::NodeId(Some(9)))?;
 
@@ -284,7 +291,7 @@ mod tests {
         let mut importer = Importer::new(new_raft_log(&temp_dir)?);
 
         importer.import_raft_store_entry(log_entry(0))?;
-        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(3, 1))))?;
+        importer.import_raft_store_entry(RaftStoreEntry::Vote(Some(Vote::new(3, 1).into())))?;
         drop(importer.flush().await?);
 
         let reopened = new_raft_log(&temp_dir)?;
