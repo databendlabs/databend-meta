@@ -237,7 +237,13 @@ pub(crate) async fn server_tls_config(
 ///
 /// Idempotent, and called from both the dialing and the listening path: a node
 /// that only dials TLS never reaches the listener path, and one that only
-/// serves it never reaches the dialing path.
+/// serves it never reaches the dialing path. The gRPC listener calls it too.
+///
+/// rustls 0.23.48 deprecates the ring provider because it has no
+/// post-quantum key exchange. Moving to another provider changes which
+/// cipher suites and key exchange groups the node offers, so it is a change
+/// of its own; until then this is the one place that names ring.
+#[allow(deprecated)]
 pub(crate) fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
