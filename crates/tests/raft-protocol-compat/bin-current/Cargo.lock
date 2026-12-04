@@ -1037,7 +1037,6 @@ dependencies = [
  "openraft",
  "rotbl",
  "seq-marked",
- "serde_json",
  "state-machine-api",
  "stream-more",
  "tokio",
@@ -1103,6 +1102,7 @@ name = "databend-meta-raft-log"
 version = "261129.0.0"
 dependencies = [
  "anyerror",
+ "databend-meta-storage-types",
  "databend-meta-types",
  "deepsize",
  "display-more 0.2.7",
@@ -1150,6 +1150,7 @@ name = "databend-meta-snapshot-db"
 version = "261129.0.0"
 dependencies = [
  "bincode",
+ "databend-meta-storage-types",
  "databend-meta-types",
  "futures-util",
  "log",
@@ -1207,6 +1208,14 @@ dependencies = [
  "serde_json",
  "state-machine-api",
  "tokio",
+]
+
+[[package]]
+name = "databend-meta-storage-types"
+version = "261129.0.0"
+dependencies = [
+ "databend-meta-types",
+ "serde",
 ]
 
 [[package]]
