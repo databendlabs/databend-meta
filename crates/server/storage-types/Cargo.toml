@@ -10,6 +10,7 @@ edition = { workspace = true }
 [dependencies]
 databend-meta-types = { workspace = true }
 serde = { workspace = true }
+state-machine-api = { workspace = true }
 
 [dev-dependencies]
 databend-meta-types = { workspace = true, features = ["testing"] }

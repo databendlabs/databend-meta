@@ -15,6 +15,7 @@
 use databend_meta_types::raft_types;
 
 use crate::Cmd;
+use crate::LogId;
 use crate::Membership;
 
 /// The application data of a raft log entry. Copies the serde shape of
@@ -36,6 +37,34 @@ pub enum EntryPayload {
     Blank,
     Normal(LogEntry),
     Membership(Membership),
+}
+
+/// A raft log entry, as export lines and the sled layout store it. Copies the
+/// serde shape of openraft's `Entry`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Entry {
+    pub log_id: LogId,
+    pub payload: EntryPayload,
+}
+
+impl From<raft_types::Entry> for Entry {
+    fn from(v: raft_types::Entry) -> Self {
+        let raft_types::Entry { log_id, payload } = v;
+        Self {
+            log_id: log_id.into(),
+            payload: payload.into(),
+        }
+    }
+}
+
+impl From<Entry> for raft_types::Entry {
+    fn from(v: Entry) -> Self {
+        let Entry { log_id, payload } = v;
+        Self {
+            log_id: log_id.into(),
+            payload: payload.into(),
+        }
+    }
 }
 
 impl From<databend_meta_types::LogEntry> for LogEntry {

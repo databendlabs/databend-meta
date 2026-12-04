@@ -1216,6 +1216,7 @@ version = "261129.0.0"
 dependencies = [
  "databend-meta-types",
  "serde",
+ "state-machine-api",
 ]
 
 [[package]]
