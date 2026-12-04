@@ -869,6 +869,7 @@ dependencies = [
  "databend-meta-snapshot-db",
  "databend-meta-snapshot-store",
  "databend-meta-state-machine",
+ "databend-meta-storage-types",
  "databend-meta-store-compat",
  "databend-meta-types",
  "databend-meta-version",
@@ -1134,13 +1135,12 @@ version = "261129.0.0"
 dependencies = [
  "anyerror",
  "byteorder",
- "databend-meta-types",
+ "databend-meta-storage-types",
  "fastrace",
  "log",
  "serde",
  "serde_json",
  "sled",
- "state-machine-api",
  "tempfile",
  "thiserror 1.0.69",
 ]
@@ -1216,6 +1216,7 @@ version = "261129.0.0"
 dependencies = [
  "databend-meta-types",
  "serde",
+ "state-machine-api",
 ]
 
 [[package]]
@@ -1231,6 +1232,7 @@ dependencies = [
  "databend-meta-sled-store",
  "databend-meta-snapshot-db",
  "databend-meta-snapshot-store",
+ "databend-meta-storage-types",
  "databend-meta-types",
  "derive_more 2.1.1",
  "fastrace",

@@ -23,12 +23,15 @@
 
 use std::fmt::Debug;
 
+use databend_meta_types::SeqNum;
 use databend_meta_types::raft_types::EntryPayload;
 use databend_meta_types::raft_types::StoredMembership;
 use databend_meta_types::testing::corpus;
 use databend_meta_types::testing::corpus::Cases;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use state_machine_api::ExpireKey;
+use state_machine_api::ExpireValue;
 
 use crate as st;
 
@@ -87,4 +90,31 @@ fn test_same_encoding_as_the_in_memory_types() {
         .map(|(n, e)| (n, e.payload))
         .collect();
     check::<_, st::EntryPayload>("entry_payload", payloads);
+
+    check::<_, st::Entry>("entry", corpus::entries());
+    check::<_, st::SeqV>("seq_v", corpus::seq_vs());
+
+    check::<_, st::ExpireKey>("expire_key", vec![
+        ("zero".to_string(), ExpireKey::new(0, 0)),
+        ("non_zero".to_string(), ExpireKey::new(1_723_102_900_000, 2)),
+    ]);
+    // A 0 seq is skipped when encoding, as old versions wrote no seq.
+    check::<_, st::ExpireValue>("expire_value", vec![
+        ("zero_seq".to_string(), ExpireValue::new("k", 0)),
+        ("seq".to_string(), ExpireValue::new("k", 2)),
+    ]);
+}
+
+/// `SeqNum` has no `PartialEq`, so `check()` does not apply.
+#[test]
+fn test_seq_num_same_encoding() {
+    for n in [0, 9, u64::MAX] {
+        let want = serde_json::to_string(&SeqNum(n)).unwrap();
+        assert_eq!(want, serde_json::to_string(&st::SeqNum(n)).unwrap());
+        assert_eq!(serde_json::from_str::<st::SeqNum>(&want).unwrap().0, n);
+
+        let want = rmp_serde::to_vec_named(&SeqNum(n)).unwrap();
+        assert_eq!(want, rmp_serde::to_vec_named(&st::SeqNum(n)).unwrap());
+        assert_eq!(rmp_serde::from_slice::<st::SeqNum>(&want).unwrap().0, n);
+    }
 }

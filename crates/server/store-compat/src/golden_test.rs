@@ -20,7 +20,7 @@ use std::path::PathBuf;
 
 use databend_meta_raft_config::data_version::DataVersion;
 use databend_meta_raft_config::header::Header;
-use databend_meta_types::SeqNum;
+use databend_meta_storage_types as st;
 use databend_meta_types::raft_types::new_log_id;
 use databend_meta_types::testing::corpus;
 use databend_meta_types::testing::corpus::Cases;
@@ -90,13 +90,13 @@ fn sm_entries() -> Cases<SMEntry> {
     for (n, node) in corpus::nodes() {
         cases.push((format!("nodes/{n}"), SMEntry::Nodes {
             key: 1,
-            value: node,
+            value: node.into(),
         }));
     }
     cases.extend([
         (s("sm_meta/last_applied"), SMEntry::StateMachineMeta {
             key: StateMachineMetaKey::LastApplied,
-            value: StateMachineMetaValue::LogId(log_id),
+            value: StateMachineMetaValue::LogId(log_id.into()),
         }),
         (s("sm_meta/initialized"), SMEntry::StateMachineMeta {
             key: StateMachineMetaKey::Initialized,
@@ -104,21 +104,21 @@ fn sm_entries() -> Cases<SMEntry> {
         }),
         (s("sm_meta/last_membership"), SMEntry::StateMachineMeta {
             key: StateMachineMetaKey::LastMembership,
-            value: StateMachineMetaValue::Membership(membership),
+            value: StateMachineMetaValue::Membership(membership.into()),
         }),
         (s("expire"), SMEntry::Expire {
-            key: ExpireKey::new(1_723_102_900_000, 2),
-            value: ExpireValue::new("k", 2),
+            key: ExpireKey::new(1_723_102_900_000, 2).into(),
+            value: ExpireValue::new("k", 2).into(),
         }),
         (s("sequences"), SMEntry::Sequences {
             key: s("generic-kv"),
-            value: SeqNum(9),
+            value: st::SeqNum(9),
         }),
     ]);
     for (n, seq_v) in corpus::seq_vs() {
         cases.push((format!("generic_kv/{n}"), SMEntry::GenericKV {
             key: s("k"),
-            value: seq_v,
+            value: seq_v.into(),
         }));
     }
     cases
@@ -143,7 +143,7 @@ fn v003_log_entries() -> Cases<RaftStoreEntry> {
     for (n, entry) in corpus::entries().into_iter().take(2) {
         cases.push((format!("logs/{n}"), RaftStoreEntry::Logs {
             key: entry.log_id.index,
-            value: entry,
+            value: entry.into(),
         }));
     }
     for (n, vote) in corpus::votes() {
@@ -151,7 +151,7 @@ fn v003_log_entries() -> Cases<RaftStoreEntry> {
             format!("raft_state/hard_state/{n}"),
             RaftStoreEntry::RaftStateKV {
                 key: RaftStateKey::HardState,
-                value: RaftStateValue::HardState(vote),
+                value: RaftStateValue::HardState(vote.into()),
             },
         ));
     }
@@ -171,7 +171,7 @@ fn v003_log_entries() -> Cases<RaftStoreEntry> {
             s("raft_state/committed/some"),
             RaftStoreEntry::RaftStateKV {
                 key: RaftStateKey::Committed,
-                value: RaftStateValue::Committed(Some(log_id)),
+                value: RaftStateValue::Committed(Some(log_id.into())),
             },
         ),
         (
@@ -183,7 +183,7 @@ fn v003_log_entries() -> Cases<RaftStoreEntry> {
         ),
         (s("log_meta/last_purged"), RaftStoreEntry::LogMeta {
             key: LogMetaKey::LastPurged,
-            value: LogMetaValue::LogId(log_id),
+            value: LogMetaValue::LogId(log_id.into()),
         }),
     ]);
     cases
@@ -197,16 +197,25 @@ fn v004_log_entries() -> Cases<RaftStoreEntry> {
         (s("node_id/some"), RaftStoreEntry::NodeId(Some(3))),
         (s("node_id/none"), RaftStoreEntry::NodeId(None)),
         (s("vote/none"), RaftStoreEntry::Vote(None)),
-        (s("committed/some"), RaftStoreEntry::Committed(Some(log_id))),
+        (
+            s("committed/some"),
+            RaftStoreEntry::Committed(Some(log_id.into())),
+        ),
         (s("committed/none"), RaftStoreEntry::Committed(None)),
-        (s("purged/some"), RaftStoreEntry::Purged(Some(log_id))),
+        (
+            s("purged/some"),
+            RaftStoreEntry::Purged(Some(log_id.into())),
+        ),
         (s("purged/none"), RaftStoreEntry::Purged(None)),
     ];
     for (n, vote) in corpus::votes() {
-        cases.push((format!("vote/{n}"), RaftStoreEntry::Vote(Some(vote))));
+        cases.push((format!("vote/{n}"), RaftStoreEntry::Vote(Some(vote.into()))));
     }
     for (n, entry) in corpus::entries() {
-        cases.push((format!("log_entry/{n}"), RaftStoreEntry::LogEntry(entry)));
+        cases.push((
+            format!("log_entry/{n}"),
+            RaftStoreEntry::LogEntry(entry.into()),
+        ));
     }
     cases
 }

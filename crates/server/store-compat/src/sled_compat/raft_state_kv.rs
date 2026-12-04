@@ -18,10 +18,9 @@ use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledOrderedSerde;
 use databend_meta_sled_store::SledSerde;
+use databend_meta_storage_types as st;
 use databend_meta_types::anyerror::AnyError;
-use databend_meta_types::raft_types::LogId;
 use databend_meta_types::raft_types::NodeId;
-use databend_meta_types::raft_types::Vote;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -49,12 +48,12 @@ pub enum RaftStateKey {
 pub enum RaftStateValue {
     NodeId(NodeId),
 
-    HardState(Vote),
+    HardState(st::Vote),
 
     /// active state machine, previous state machine
     StateMachineId((u64, u64)),
 
-    Committed(Option<LogId>),
+    Committed(Option<st::LogId>),
 }
 
 impl RaftStateValue {
@@ -65,14 +64,14 @@ impl RaftStateValue {
         }
     }
 
-    pub fn vote(&self) -> Vote {
+    pub fn vote(&self) -> st::Vote {
         match self {
             RaftStateValue::HardState(x) => *x,
             _ => panic!("expect HardState"),
         }
     }
 
-    pub fn committed(&self) -> Option<LogId> {
+    pub fn committed(&self) -> Option<st::LogId> {
         match self {
             RaftStateValue::Committed(x) => *x,
             _ => panic!("expect Committed"),
@@ -124,7 +123,7 @@ impl From<RaftStateValue> for NodeId {
     }
 }
 
-impl From<RaftStateValue> for Vote {
+impl From<RaftStateValue> for st::Vote {
     fn from(v: RaftStateValue) -> Self {
         match v {
             RaftStateValue::HardState(x) => x,
@@ -142,7 +141,7 @@ impl From<RaftStateValue> for (u64, u64) {
     }
 }
 
-impl From<RaftStateValue> for Option<LogId> {
+impl From<RaftStateValue> for Option<st::LogId> {
     fn from(v: RaftStateValue) -> Self {
         match v {
             RaftStateValue::Committed(x) => x,
@@ -161,6 +160,7 @@ impl SledSerde for RaftStateValue {
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::raft_types;
     use databend_meta_types::raft_types::new_log_id;
     use pretty_assertions::assert_eq;
 
@@ -173,8 +173,12 @@ mod tests {
         RaftStateKey::Committed,
     ];
 
-    fn log_id() -> LogId {
-        new_log_id(1, 2, 3)
+    fn log_id() -> st::LogId {
+        new_log_id(1, 2, 3).into()
+    }
+
+    fn vote() -> st::Vote {
+        raft_types::Vote::new(3, 1).into()
     }
 
     #[test]
@@ -212,7 +216,7 @@ mod tests {
     fn test_value_round_trip() -> Result<(), SledBytesError> {
         let values = [
             RaftStateValue::NodeId(7),
-            RaftStateValue::HardState(Vote::new(3, 1)),
+            RaftStateValue::HardState(vote()),
             RaftStateValue::StateMachineId((1, 2)),
             RaftStateValue::Committed(Some(log_id())),
         ];
@@ -235,9 +239,8 @@ mod tests {
         assert_eq!(RaftStateValue::NodeId(7).node_id(), 7);
         assert_eq!(NodeId::from(RaftStateValue::NodeId(7)), 7);
 
-        let vote = Vote::new(3, 1);
-        assert_eq!(RaftStateValue::HardState(vote).vote(), vote);
-        assert_eq!(Vote::from(RaftStateValue::HardState(vote)), vote);
+        assert_eq!(RaftStateValue::HardState(vote()).vote(), vote());
+        assert_eq!(st::Vote::from(RaftStateValue::HardState(vote())), vote());
 
         assert_eq!(
             <(u64, u64)>::from(RaftStateValue::StateMachineId((1, 2))),
@@ -246,7 +249,7 @@ mod tests {
 
         let committed = RaftStateValue::Committed(Some(log_id()));
         assert_eq!(committed.committed(), Some(log_id()));
-        assert_eq!(Option::<LogId>::from(committed), Some(log_id()));
+        assert_eq!(Option::<st::LogId>::from(committed), Some(log_id()));
     }
 
     #[test]

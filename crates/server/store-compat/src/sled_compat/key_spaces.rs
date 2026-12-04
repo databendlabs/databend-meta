@@ -33,18 +33,11 @@ use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledKeySpace;
 use databend_meta_sled_store::SledOrderedSerde;
 use databend_meta_sled_store::SledSerde;
-use databend_meta_types::SeqNum;
-use databend_meta_types::SeqV;
-use databend_meta_types::node::Node;
-use databend_meta_types::raft_types::Entry;
-use databend_meta_types::raft_types::LogId;
+use databend_meta_storage_types as st;
 use databend_meta_types::raft_types::LogIndex;
 use databend_meta_types::raft_types::NodeId;
-use databend_meta_types::raft_types::Vote;
 use serde::Deserialize;
 use serde::Serialize;
-use state_machine_api::ExpireKey;
-use state_machine_api::ExpireValue;
 
 use crate::sled_compat::LogMetaKey;
 use crate::sled_compat::LogMetaValue;
@@ -59,13 +52,13 @@ use crate::sled_compat::sled_header::SledHeader;
 /// Maps log index to raft entries. In V004, logs are stored separately
 /// in WAL format for better performance.
 /// - Key: [`LogIndex`] (u64) - Sequential log entry index
-/// - Value: [`Entry`] - Complete raft log entry with payload
+/// - Value: [`st::Entry`] - Complete raft log entry with payload
 pub struct Logs {}
 impl SledKeySpace for Logs {
     const PREFIX: u8 = 1;
     const NAME: &'static str = "log";
     type K = LogIndex;
-    type V = Entry;
+    type V = st::Entry;
 }
 
 /// Log metadata storage key space (V003 only).
@@ -87,13 +80,13 @@ impl SledKeySpace for LogMeta {
 /// Maps node IDs to node configuration and endpoint information.
 /// Used for cluster membership management and node discovery.
 /// - Key: [`NodeId`] (u64) - Unique node identifier
-/// - Value: [`Node`] - Node configuration with endpoint and metadata
+/// - Value: [`st::Node`] - Node configuration with endpoint and metadata
 pub struct Nodes {}
 impl SledKeySpace for Nodes {
     const PREFIX: u8 = 2;
     const NAME: &'static str = "node";
     type K = NodeId;
-    type V = Node;
+    type V = st::Node;
 }
 
 /// State machine metadata storage key space.
@@ -128,14 +121,14 @@ impl SledKeySpace for RaftStateKV {
 ///
 /// Secondary index for records with expiration times, ordered by expire time.
 /// Enables efficient cleanup of expired entries during log application.
-/// - Key: [`ExpireKey`] - Expiration time and sequence
-/// - Value: [`ExpireValue`] - Original key that expires
+/// - Key: [`st::ExpireKey`] - Expiration time and sequence
+/// - Value: [`st::ExpireValue`] - Original key that expires
 pub struct Expire {}
 impl SledKeySpace for Expire {
     const PREFIX: u8 = 5;
     const NAME: &'static str = "expire";
-    type K = ExpireKey;
-    type V = ExpireValue;
+    type K = st::ExpireKey;
+    type V = st::ExpireValue;
 }
 
 /// User data storage key space.
@@ -143,13 +136,13 @@ impl SledKeySpace for Expire {
 /// Primary storage for application key-value data with sequence numbers
 /// for versioning and consistency. Supports TTL and conditional operations.
 /// - Key: [`String`] - User-defined key
-/// - Value: [`SeqV<Vec<u8>>`] - Sequenced value with metadata
+/// - Value: [`st::SeqV`] - Sequenced value with metadata
 pub struct GenericKV {}
 impl SledKeySpace for GenericKV {
     const PREFIX: u8 = 6;
     const NAME: &'static str = "generic-kv";
     type K = String;
-    type V = SeqV<Vec<u8>>;
+    type V = st::SeqV;
 }
 
 /// Monotonic sequence generator storage key space.
@@ -157,13 +150,13 @@ impl SledKeySpace for GenericKV {
 /// Provides atomic sequence number generation for various purposes
 /// like auto-incrementing IDs and sequential key generation.
 /// - Key: [`String`] - Sequence name identifier
-/// - Value: [`SeqNum`] - Current sequence number
+/// - Value: [`st::SeqNum`] - Current sequence number
 pub struct Sequences {}
 impl SledKeySpace for Sequences {
     const PREFIX: u8 = 7;
     const NAME: &'static str = "sequences";
     type K = String;
-    type V = SeqNum;
+    type V = st::SeqNum;
 }
 
 // Reserved: removed: `pub struct ClientLastResps {}`, PREFIX = 10;
@@ -290,11 +283,11 @@ impl SMEntry {
         Err(unknown_prefix(prefix))
     }
 
-    pub fn last_applied(&self) -> Option<LogId> {
+    pub fn last_applied(&self) -> Option<st::LogId> {
         match self {
             Self::StateMachineMeta { key, value } => {
                 if *key == StateMachineMetaKey::LastApplied {
-                    let last: LogId = value.clone().try_into().unwrap();
+                    let last: st::LogId = value.clone().try_into().unwrap();
                     Some(last)
                 } else {
                     None
@@ -323,11 +316,11 @@ pub enum RaftStoreEntry {
     LogMeta          { key: <LogMeta          as SledKeySpace>::K, value: <LogMeta          as SledKeySpace>::V, },
 
     // V004 log:
-    LogEntry(Entry),
+    LogEntry(st::Entry),
     NodeId(Option<NodeId>),
-    Vote(Option<Vote>),
-    Committed(Option<LogId>),
-    Purged(Option<LogId>),
+    Vote(Option<st::Vote>),
+    Committed(Option<st::LogId>),
+    Purged(Option<st::LogId>),
 }
 
 impl RaftStoreEntry {
@@ -448,15 +441,31 @@ impl TryInto<SMEntry> for RaftStoreEntry {
 mod tests {
     use databend_meta_raft_config::data_version::DataVersion;
     use databend_meta_types::Endpoint;
+    use databend_meta_types::SeqV;
+    use databend_meta_types::node::Node;
     use databend_meta_types::raft_types::EntryPayload;
+    use databend_meta_types::raft_types::Vote;
     use databend_meta_types::raft_types::new_log_id;
     use pretty_assertions::assert_eq;
+    use state_machine_api::ExpireKey;
+    use state_machine_api::ExpireValue;
 
     use super::*;
     use crate::sled_compat::StateMachineMetaValue;
 
-    fn log_id() -> LogId {
-        new_log_id(1, 2, 3)
+    fn log_id() -> st::LogId {
+        new_log_id(1, 2, 3).into()
+    }
+
+    fn blank_entry() -> st::Entry {
+        st::Entry {
+            log_id: log_id(),
+            payload: EntryPayload::Blank.into(),
+        }
+    }
+
+    fn vote() -> st::Vote {
+        Vote::new(3, 1).into()
     }
 
     fn header() -> Header {
@@ -472,14 +481,11 @@ mod tests {
         vec![
             (Logs::PREFIX, RaftStoreEntry::Logs {
                 key: 3,
-                value: Entry {
-                    log_id: log_id(),
-                    payload: EntryPayload::Blank,
-                },
+                value: blank_entry(),
             }),
             (Nodes::PREFIX, RaftStoreEntry::Nodes {
                 key: 7,
-                value: Node::new("7", Endpoint::new("7", 7)),
+                value: Node::new("7", Endpoint::new("7", 7)).into(),
             }),
             (StateMachineMeta::PREFIX, RaftStoreEntry::StateMachineMeta {
                 key: StateMachineMetaKey::LastApplied,
@@ -487,19 +493,19 @@ mod tests {
             }),
             (RaftStateKV::PREFIX, RaftStoreEntry::RaftStateKV {
                 key: RaftStateKey::HardState,
-                value: RaftStateValue::HardState(Vote::new(3, 1)),
+                value: RaftStateValue::HardState(vote()),
             }),
             (Expire::PREFIX, RaftStoreEntry::Expire {
-                key: ExpireKey::new(1000, 2),
-                value: ExpireValue::new("a", 2),
+                key: ExpireKey::new(1000, 2).into(),
+                value: ExpireValue::new("a", 2).into(),
             }),
             (GenericKV::PREFIX, RaftStoreEntry::GenericKV {
                 key: "k".to_string(),
-                value: SeqV::new(5, b"v".to_vec()),
+                value: SeqV::new(5, b"v".to_vec()).into(),
             }),
             (Sequences::PREFIX, RaftStoreEntry::Sequences {
                 key: "s".to_string(),
-                value: SeqNum(9),
+                value: st::SeqNum(9),
             }),
             (DataHeader::PREFIX, RaftStoreEntry::new_header(header())),
             (LogMeta::PREFIX, RaftStoreEntry::LogMeta {
@@ -542,15 +548,9 @@ mod tests {
         let rejected = all_raft_store_entries()
             .into_iter()
             .chain([
-                (
-                    0,
-                    RaftStoreEntry::LogEntry(Entry {
-                        log_id: log_id(),
-                        payload: EntryPayload::Blank,
-                    }),
-                ),
+                (0, RaftStoreEntry::LogEntry(blank_entry())),
                 (0, RaftStoreEntry::NodeId(Some(7))),
-                (0, RaftStoreEntry::Vote(Some(Vote::new(3, 1)))),
+                (0, RaftStoreEntry::Vote(Some(vote()))),
                 (0, RaftStoreEntry::Committed(Some(log_id()))),
                 (0, RaftStoreEntry::Purged(Some(log_id()))),
             ])
@@ -578,35 +578,29 @@ mod tests {
 
         assert_eq!(upgraded, vec![
             // Logs become plain log entries.
-            format!(
-                "{:?}",
-                RaftStoreEntry::LogEntry(Entry {
-                    log_id: log_id(),
-                    payload: EntryPayload::Blank
-                })
-            ),
+            format!("{:?}", RaftStoreEntry::LogEntry(blank_entry())),
             // Key spaces owned by the state machine are unchanged.
             format!("{:?}", RaftStoreEntry::Nodes {
                 key: 7,
-                value: Node::new("7", Endpoint::new("7", 7))
+                value: Node::new("7", Endpoint::new("7", 7)).into()
             }),
             format!("{:?}", RaftStoreEntry::StateMachineMeta {
                 key: StateMachineMetaKey::LastApplied,
                 value: StateMachineMetaValue::LogId(log_id())
             }),
             // Raft state is split into its V004 counterparts.
-            format!("{:?}", RaftStoreEntry::Vote(Some(Vote::new(3, 1)))),
+            format!("{:?}", RaftStoreEntry::Vote(Some(vote()))),
             format!("{:?}", RaftStoreEntry::Expire {
-                key: ExpireKey::new(1000, 2),
-                value: ExpireValue::new("a", 2)
+                key: ExpireKey::new(1000, 2).into(),
+                value: ExpireValue::new("a", 2).into()
             }),
             format!("{:?}", RaftStoreEntry::GenericKV {
                 key: "k".to_string(),
-                value: SeqV::new(5, b"v".to_vec())
+                value: SeqV::new(5, b"v".to_vec()).into()
             }),
             format!("{:?}", RaftStoreEntry::Sequences {
                 key: "s".to_string(),
-                value: SeqNum(9)
+                value: st::SeqNum(9)
             }),
             format!("{:?}", RaftStoreEntry::new_header(header())),
             // The purged marker becomes the V004 purged log id.
@@ -661,7 +655,7 @@ mod tests {
 
         let not_meta = SMEntry::Sequences {
             key: "s".to_string(),
-            value: SeqNum(9),
+            value: st::SeqNum(9),
         };
         assert_eq!(not_meta.last_applied(), None);
     }
@@ -689,7 +683,7 @@ mod tests {
 
         // The prefix is known but the value is not decodable.
         let err = RaftStoreEntry::deserialize(&[Sequences::PREFIX, b's'], b"not-json").unwrap_err();
-        let expected = sled_bytes_err(<SeqNum as SledSerde>::de(b"not-json").unwrap_err());
+        let expected = sled_bytes_err(<st::SeqNum as SledSerde>::de(b"not-json").unwrap_err());
         assert_eq!(err.to_string(), expected.to_string());
     }
 }

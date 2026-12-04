@@ -27,6 +27,7 @@ use databend_meta_sled_store::drop_sled_db;
 use databend_meta_sled_store::init_get_sled_db;
 use databend_meta_snapshot_store::SnapshotStore;
 use databend_meta_snapshot_store::SnapshotStoreV003;
+use databend_meta_types::raft_types::LogId;
 use fs_extra::dir::CopyOptions;
 use log::debug;
 use openraft::LogIdOptionExt;
@@ -73,7 +74,7 @@ impl OnDisk {
                 ))
             })?;
 
-            purged.map(|v| v.log_id()).next_index()
+            purged.map(|v| LogId::from(v.log_id())).next_index()
         };
 
         // import logs
@@ -94,7 +95,7 @@ impl OnDisk {
                 if let RaftStoreEntry::LogEntry(entry) = &upgraded {
                     if entry.log_id.index < first_log_index {
                         debug!(
-                            "skip already purged log: {} when:(import V003 log to V004)",
+                            "skip already purged log: {:?} when:(import V003 log to V004)",
                             entry.log_id
                         );
                         continue;

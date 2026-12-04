@@ -17,10 +17,12 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use databend_meta_leveled_store::rotbl_codec::RotblCodec;
-use databend_meta_types::raft_types::LogId;
-use databend_meta_types::raft_types::StoredMembership;
+use databend_meta_storage_types as st;
+use databend_meta_types::SeqV;
 use databend_meta_types::sys_data::SysData;
 use rotbl::v001::SeqMarked;
+use state_machine_api::ExpireKey;
+use state_machine_api::ExpireValue;
 use state_machine_api::UserKey;
 
 use crate::sled_compat::StateMachineMetaKey;
@@ -54,27 +56,29 @@ impl SMEntryV002ToV004 {
             }
             SMEntry::Nodes { key, value } => {
                 let mut s = self.sys_data.lock().unwrap();
-                s.nodes_mut().insert(key, value);
+                s.nodes_mut().insert(key, value.into());
             }
             SMEntry::StateMachineMeta { key, value } => {
                 let mut s = self.sys_data.lock().unwrap();
                 match key {
                     StateMachineMetaKey::LastApplied => {
                         // Infallible
-                        let last_applied: LogId = value.try_into().unwrap();
-                        *s.last_applied_mut() = Some(last_applied);
+                        let last_applied: st::LogId = value.try_into().unwrap();
+                        *s.last_applied_mut() = Some(last_applied.into());
                     }
                     StateMachineMetaKey::Initialized => {
                         // Obsolete
                     }
                     StateMachineMetaKey::LastMembership => {
                         // Infallible
-                        let last_membership: StoredMembership = value.try_into().unwrap();
-                        *s.last_membership_mut() = last_membership;
+                        let last_membership: st::StoredMembership = value.try_into().unwrap();
+                        *s.last_membership_mut() = last_membership.into();
                     }
                 }
             }
-            SMEntry::Expire { key, mut value } => {
+            SMEntry::Expire { key, value } => {
+                let key = ExpireKey::from(key);
+                let mut value = ExpireValue::from(value);
                 // Old version ExpireValue has seq to be 0. replace it with 1.
                 // `1` is a valid seq. `0` is used by tombstone.
                 // 2023-06-06: by drdr.xp@gmail.com
@@ -87,14 +91,15 @@ impl SMEntryV002ToV004 {
                 return Ok(Some((k, v)));
             }
             SMEntry::GenericKV { key, value } => {
-                let marked = SeqMarked::from(value);
+                let marked = SeqMarked::from(SeqV::from(value));
                 let (k, v) =
                     RotblCodec::encode_key_seq_marked(UserKey::from_string_ref(&key), marked)?;
                 return Ok(Some((k, v)));
             }
             SMEntry::Sequences { key: _, value } => {
                 let mut s = self.sys_data.lock().unwrap();
-                s.update_seq(value.0);
+                let st::SeqNum(seq) = value;
+                s.update_seq(seq);
             }
         }
         Ok(None)
