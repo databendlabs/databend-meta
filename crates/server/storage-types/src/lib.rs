@@ -23,21 +23,56 @@
 //! The types have no name prefix. Use them through a module alias, such as
 //! `use databend_meta_storage_types as st;` and `st::SysData`.
 
+mod cmd;
 mod kv_meta;
+pub mod kv_transaction;
+mod log_entry;
 mod log_id;
+mod match_seq;
 mod membership;
+mod meta_spec;
 mod node;
 mod sys_data;
+mod txn_request;
+mod upsert_kv;
+mod vote;
 
+pub use cmd::Cmd;
 pub use kv_meta::KVMeta;
+pub use log_entry::EntryPayload;
+pub use log_entry::LogEntry;
 pub use log_id::CommittedLeaderId;
 pub use log_id::LogId;
+pub use match_seq::MatchSeq;
 pub use membership::EmptyNode;
 pub use membership::Membership;
 pub use membership::StoredMembership;
+pub use meta_spec::Interval;
+pub use meta_spec::MetaSpec;
 pub use node::Endpoint;
 pub use node::Node;
 pub use sys_data::SysData;
+pub use txn_request::BooleanExpression;
+pub use txn_request::ConditionalOperation;
+pub use txn_request::FetchIncreaseU64;
+pub use txn_request::PutSequential;
+pub use txn_request::TxnCondition;
+pub use txn_request::TxnDeleteByPrefixRequest;
+pub use txn_request::TxnDeleteRequest;
+pub use txn_request::TxnGetRequest;
+pub use txn_request::TxnOp;
+pub use txn_request::TxnPutRequest;
+pub use txn_request::TxnRequest;
+pub use txn_request::txn_condition;
+pub use txn_request::txn_op;
+pub use upsert_kv::Operation;
+pub use upsert_kv::UpsertKV;
+pub use vote::LeaderId;
+pub use vote::Vote;
+
+fn convert_all<T, U: From<T>>(v: Vec<T>) -> Vec<U> {
+    v.into_iter().map(U::from).collect()
+}
 
 #[cfg(test)]
 mod same_encoding_test;
