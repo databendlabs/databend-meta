@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 #[cfg(any(test, feature = "testing"))]
 use databend_meta_snapshot_db::DB;
+use databend_meta_snapshot_db::PersistedCodec;
 use databend_meta_types::sys_data::SysData;
 use futures::Stream;
 use futures_util::TryStreamExt;
@@ -89,12 +90,7 @@ impl DBBuilder {
 
     /// Commit the building.
     pub fn commit(self, sys_data: SysData) -> Result<(String, Rotbl), io::Error> {
-        let meta = serde_json::to_string(&sys_data).map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("serialize sys_data failed: {}", e),
-            )
-        })?;
+        let meta = sys_data.encode_to()?;
 
         // the first arg `seq` is not used.
         let rotbl_meta = RotblMeta::new(0, meta);

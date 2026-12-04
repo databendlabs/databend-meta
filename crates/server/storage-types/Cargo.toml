@@ -1,0 +1,19 @@
+[package]
+name = "databend-meta-storage-types"
+description = "Types that databend-meta writes to disk, separate from the in-memory types"
+version = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+publish = { workspace = true }
+edition = { workspace = true }
+
+[dependencies]
+databend-meta-types = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+databend-meta-types = { workspace = true, features = ["testing"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

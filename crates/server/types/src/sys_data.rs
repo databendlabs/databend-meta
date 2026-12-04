@@ -25,32 +25,35 @@ use crate::raft_types::StoredMembership;
 /// Snapshot System data(non-user data).
 ///
 /// System data is **NOT** leveled. At each level, there is a complete copy of the system data.
+///
+/// The fields are public so that the storage and raft layers can convert it
+/// field by field; code that works with it in memory uses the methods.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SysData {
     /// The last applied log id.
-    last_applied: Option<LogId>,
+    pub last_applied: Option<LogId>,
 
     /// The last applied membership log.
-    last_membership: StoredMembership,
+    pub last_membership: StoredMembership,
 
     /// All the nodes in this cluster, including the voters and learners.
-    nodes: BTreeMap<NodeId, Node>,
+    pub nodes: BTreeMap<NodeId, Node>,
 
-    /// The sequence number for every [`SeqV`] value that is stored in this state machine.
+    /// The sequence number for every [`SeqV`](crate::SeqV) value that is stored in this state machine.
     ///
     /// A seq is globally unique and monotonically increasing.
-    sequence: u64,
+    pub sequence: u64,
 
     /// The seq number for each new data level created.
     #[serde(skip_serializing_if = "Option::is_none")]
-    data_seq: Option<u64>,
+    pub data_seq: Option<u64>,
 
     /// The number of keys in each sub key space.
     ///
     /// If it is absent in the serialized data, serde should skip it when deserializing.
     #[serde(default)]
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    key_counts: BTreeMap<String, u64>,
+    pub key_counts: BTreeMap<String, u64>,
 
     /// State machine features enabled in the cluster.
     ///
@@ -59,7 +62,7 @@ pub struct SysData {
     /// subsequent log processing.
     #[serde(default)]
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    sm_features: BTreeSet<String>,
+    pub sm_features: BTreeSet<String>,
 }
 
 impl SysData {

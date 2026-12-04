@@ -9,6 +9,7 @@ edition = { workspace = true }
 
 [dependencies]
 bincode = { workspace = true }
+databend-meta-storage-types = { workspace = true }
 databend-meta-types = { workspace = true }
 futures-util = { workspace = true }
 log = { workspace = true }
