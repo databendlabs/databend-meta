@@ -18,13 +18,67 @@ use std::io;
 use std::ops::Deref;
 use std::ops::DerefMut;
 
+use databend_meta_storage_types as st;
+use databend_meta_types::raft_types;
 use log::error;
 use raft_log::codeq::Decode;
 use raft_log::codeq::Encode;
 use raft_log::codeq::OffsetWriter;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Codec wrapper to implement Encode/Decode for foreign types.
+/// An in-memory type that a WAL record stores as a type of
+/// `databend-meta-storage-types`.
+///
+/// The WAL encodes the storage type, so a change to the in-memory type, or to
+/// openraft, does not change what is on disk.
+pub trait WalRecord: Sized {
+    /// The type the WAL encodes.
+    type Stored: Serialize + DeserializeOwned;
+
+    fn to_stored(&self) -> Self::Stored;
+
+    fn from_stored(stored: Self::Stored) -> Self;
+}
+
+impl WalRecord for raft_types::LogId {
+    type Stored = st::LogId;
+
+    fn to_stored(&self) -> Self::Stored {
+        (*self).into()
+    }
+
+    fn from_stored(stored: Self::Stored) -> Self {
+        stored.into()
+    }
+}
+
+impl WalRecord for raft_types::Vote {
+    type Stored = st::Vote;
+
+    fn to_stored(&self) -> Self::Stored {
+        (*self).into()
+    }
+
+    fn from_stored(stored: Self::Stored) -> Self {
+        stored.into()
+    }
+}
+
+impl WalRecord for raft_types::EntryPayload {
+    type Stored = st::EntryPayload;
+
+    fn to_stored(&self) -> Self::Stored {
+        self.clone().into()
+    }
+
+    fn from_stored(stored: Self::Stored) -> Self {
+        stored.into()
+    }
+}
+
+/// Codec wrapper to implement Encode/Decode for foreign types, through the
+/// storage type of [`WalRecord`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cw<T: 'static>(pub T);
 
@@ -51,12 +105,12 @@ where T: fmt::Display
 }
 
 impl<T> Encode for Cw<T>
-where T: serde::Serialize
+where T: WalRecord
 {
     fn encode<W: io::Write>(&self, mut w: W) -> Result<usize, io::Error> {
         let mut ow = OffsetWriter::new(&mut w);
 
-        rmp_serde::encode::write_named(&mut ow, &self.0).map_err(|e| {
+        rmp_serde::encode::write_named(&mut ow, &self.0.to_stored()).map_err(|e| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{e}; when:(encode: {})", type_name::<T>()),
@@ -70,11 +124,11 @@ where T: serde::Serialize
 }
 
 impl<T> Decode for Cw<T>
-where T: DeserializeOwned
+where T: WalRecord
 {
     fn decode<R: io::Read>(r: R) -> Result<Self, io::Error> {
         // rmp_serde::decode::from_read returns when a value is successfully decoded.
-        let d = rmp_serde::decode::from_read(r).map_err(|e| {
+        let d: T::Stored = rmp_serde::decode::from_read(r).map_err(|e| {
             error!("error: {:?} when:(decoding: {})", e, type_name::<T>());
             let typ = match &e {
                 rmp_serde::decode::Error::InvalidMarkerRead(io_err) => io_err.kind(),
@@ -84,7 +138,7 @@ where T: DeserializeOwned
             io::Error::new(typ, format!("{e}; when:(decode: {})", type_name::<T>()))
         })?;
 
-        Ok(Cw(d))
+        Ok(Cw(T::from_stored(d)))
     }
 }
 
