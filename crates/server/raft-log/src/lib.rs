@@ -46,6 +46,7 @@ pub type RaftLogStat = raft_log::Stat<RaftLogTypes>;
 pub use callback::Callback;
 pub use callback_data::CallbackData;
 pub use codec_wrapper::Cw;
+pub use codec_wrapper::WalRecord;
 pub use io_desc::IODesc;
 pub use io_phase::IOPhase;
 pub use log_store_meta::LogStoreMeta;

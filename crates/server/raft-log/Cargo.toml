@@ -9,6 +9,7 @@ edition = { workspace = true }
 
 [dependencies]
 anyerror = { workspace = true }
+databend-meta-storage-types = { workspace = true }
 databend-meta-types = { workspace = true }
 deepsize = { workspace = true }
 display-more = { workspace = true }
