@@ -24,6 +24,7 @@
 //! `use databend_meta_storage_types as st;` and `st::SysData`.
 
 mod cmd;
+mod expire;
 mod kv_meta;
 pub mod kv_transaction;
 mod log_entry;
@@ -32,13 +33,17 @@ mod match_seq;
 mod membership;
 mod meta_spec;
 mod node;
+mod seq_v;
 mod sys_data;
 mod txn_request;
 mod upsert_kv;
 mod vote;
 
 pub use cmd::Cmd;
+pub use expire::ExpireKey;
+pub use expire::ExpireValue;
 pub use kv_meta::KVMeta;
+pub use log_entry::Entry;
 pub use log_entry::EntryPayload;
 pub use log_entry::LogEntry;
 pub use log_id::CommittedLeaderId;
@@ -51,6 +56,8 @@ pub use meta_spec::Interval;
 pub use meta_spec::MetaSpec;
 pub use node::Endpoint;
 pub use node::Node;
+pub use seq_v::SeqNum;
+pub use seq_v::SeqV;
 pub use sys_data::SysData;
 pub use txn_request::BooleanExpression;
 pub use txn_request::ConditionalOperation;
