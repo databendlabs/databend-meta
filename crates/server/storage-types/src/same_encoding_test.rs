@@ -1,0 +1,71 @@
+// Copyright 2021 Datafuse Labs
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Each storage type encodes every corpus value as the in-memory type does,
+//! and decodes that encoding back to the same in-memory value.
+//!
+//! The golden tests of the crates that write these types pin the bytes; this
+//! test pins the copies to the types they copy, so a field that a copy misses
+//! fails here, next to the copy.
+
+use std::fmt::Debug;
+
+use databend_meta_types::raft_types::StoredMembership;
+use databend_meta_types::testing::corpus;
+use databend_meta_types::testing::corpus::Cases;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate as st;
+
+/// Check every case of `cases` against storage type `S`.
+fn check<T, S>(what: &str, cases: Cases<T>)
+where
+    T: Clone + Debug + PartialEq + Serialize + From<S>,
+    S: Serialize + DeserializeOwned + From<T>,
+{
+    assert!(!cases.is_empty(), "{what}: no cases");
+
+    for (name, v) in cases {
+        let want = serde_json::to_string(&v).unwrap();
+
+        let got = serde_json::to_string(&S::from(v.clone())).unwrap();
+        assert_eq!(want, got, "{what}/{name}: encoding");
+
+        let decoded = T::from(serde_json::from_str::<S>(&want).unwrap());
+        assert_eq!(v, decoded, "{what}/{name}: decoding");
+    }
+}
+
+#[test]
+fn test_same_encoding_as_the_in_memory_types() {
+    check::<_, st::KVMeta>(
+        "kv_meta",
+        corpus::kv_metas()
+            .into_iter()
+            .filter_map(|(n, m)| Some((n, m?)))
+            .collect(),
+    );
+    check::<_, st::LogId>("log_id", corpus::log_ids());
+    check::<_, st::Node>("node", corpus::nodes());
+    check::<_, st::Membership>("membership", corpus::memberships());
+
+    let stored: Cases<StoredMembership> = corpus::sys_data()
+        .into_iter()
+        .map(|(n, d)| (n, d.last_membership.clone()))
+        .collect();
+    check::<_, st::StoredMembership>("stored_membership", stored);
+
+    check::<_, st::SysData>("sys_data", corpus::sys_data());
+}

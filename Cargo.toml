@@ -29,6 +29,7 @@ members = [
     "crates/server/raft-log",
     "crates/server/service",
     "crates/server/state-machine",
+    "crates/server/storage-types",
     "crates/server/store-compat",
     "benchmark",
 ]
@@ -54,6 +55,7 @@ databend-meta-sled-store = { path = "crates/server/sled-store" }
 databend-meta-snapshot-db = { path = "crates/server/snapshot-db" }
 databend-meta-snapshot-store = { path = "crates/server/snapshot-store" }
 databend-meta-state-machine = { path = "crates/server/state-machine" }
+databend-meta-storage-types = { path = "crates/server/storage-types" }
 databend-meta-store-compat = { path = "crates/server/store-compat" }
 databend-meta-test-harness = { path = "crates/common/test-harness" }
 databend-meta-types = { path = "crates/server/types" }

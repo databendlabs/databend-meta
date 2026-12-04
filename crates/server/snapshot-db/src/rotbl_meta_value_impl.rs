@@ -17,12 +17,14 @@
 //! `UserKey`
 //! `SeqV <-> SeqMarked<(Option<KVMeta>, bytes)> <-> SeqMarked`
 //!
+//! The metadata is stored as the JSON of the storage type `st::KVMeta`.
+//!
 //! `ExpireKey`
 //! `ExpireValue <-> SeqMarked<String> <-> SeqMarked`
 
 use std::io;
 
-use state_machine_api::KVMeta;
+use databend_meta_storage_types as st;
 use state_machine_api::MetaValue;
 
 use crate::persisted_codec::PersistedCodec;
@@ -30,6 +32,8 @@ use crate::persisted_codec::PersistedCodec;
 impl PersistedCodec<Vec<u8>> for MetaValue {
     fn encode_to(self) -> Result<Vec<u8>, io::Error> {
         let (meta, value) = self;
+
+        let meta: Option<st::KVMeta> = meta.map(Into::into);
 
         let kv_meta_str = serde_json::to_string(&meta).map_err(|e| {
             io::Error::new(
@@ -79,14 +83,14 @@ impl PersistedCodec<Vec<u8>> for MetaValue {
             ));
         }
 
-        let kv_meta: Option<KVMeta> = serde_json::from_str(&meta_str).map_err(|e| {
+        let kv_meta: Option<st::KVMeta> = serde_json::from_str(&meta_str).map_err(|e| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("fail to decode KVMeta from rotbl value: {}", e),
             )
         })?;
 
-        let meta_value = (kv_meta, value);
+        let meta_value = (kv_meta.map(Into::into), value);
         Ok(meta_value)
     }
 }
@@ -99,6 +103,8 @@ fn bincode_config() -> impl bincode::config::Config {
 
 #[cfg(test)]
 mod tests {
+    use state_machine_api::KVMeta;
+
     use super::*;
     use crate::persisted_codec::PersistedCodec;
 

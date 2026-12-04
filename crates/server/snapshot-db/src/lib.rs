@@ -22,6 +22,7 @@ pub mod rotbl_codec;
 mod rotbl_meta_value_impl;
 mod rotbl_seq_data_impl;
 mod rotbl_seq_mark_impl;
+mod rotbl_sys_data_impl;
 
 #[cfg(test)]
 mod golden_test;
@@ -89,8 +90,7 @@ impl DB {
         snapshot_id: SnapshotId,
         r: Arc<Rotbl>,
     ) -> Result<Self, io::Error> {
-        let sys_data = r.meta().user_data();
-        let sys_data: SysData = serde_json::from_str(sys_data).unwrap();
+        let sys_data = SysData::decode_from(r.meta().user_data().to_string())?;
 
         let snapshot_meta = SnapshotMeta {
             last_log_id: *sys_data.last_applied_ref(),

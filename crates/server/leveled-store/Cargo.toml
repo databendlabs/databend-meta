@@ -23,7 +23,6 @@ maplit = { workspace = true }
 openraft = { workspace = true }
 rotbl = { workspace = true }
 seq-marked = { workspace = true }
-serde_json = { workspace = true }
 state-machine-api = { workspace = true }
 stream-more = { workspace = true }
 tokio = { workspace = true }
@@ -34,6 +33,7 @@ testing = []
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
+serde_json = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

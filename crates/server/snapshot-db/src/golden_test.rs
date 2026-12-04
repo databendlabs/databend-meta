@@ -58,7 +58,7 @@ fn test_golden_snapshot_sys_data() {
     golden::check(
         path("snapshot_sys_data.txt"),
         &corpus::sys_data(),
-        |d| serde_json::to_string(d).unwrap(),
-        |s| serde_json::from_str::<SysData>(s).map_err(|e| e.to_string()),
+        |d| d.clone().encode_to().unwrap(),
+        |s| SysData::decode_from(s.to_string()).map_err(|e| e.to_string()),
     );
 }
