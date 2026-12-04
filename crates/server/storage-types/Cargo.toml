@@ -13,6 +13,7 @@ serde = { workspace = true }
 
 [dev-dependencies]
 databend-meta-types = { workspace = true, features = ["testing"] }
+rmp-serde = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

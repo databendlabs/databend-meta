@@ -13,7 +13,9 @@
 // limitations under the License.
 
 //! Each storage type encodes every corpus value as the in-memory type does,
-//! and decodes that encoding back to the same in-memory value.
+//! and decodes that encoding back to the same in-memory value, in JSON and in
+//! the named MessagePack of WAL records. MessagePack also tells a byte string
+//! from a sequence of integers, which JSON does not.
 //!
 //! The golden tests of the crates that write these types pin the bytes; this
 //! test pins the copies to the types they copy, so a field that a copy misses
@@ -21,6 +23,7 @@
 
 use std::fmt::Debug;
 
+use databend_meta_types::raft_types::EntryPayload;
 use databend_meta_types::raft_types::StoredMembership;
 use databend_meta_types::testing::corpus;
 use databend_meta_types::testing::corpus::Cases;
@@ -41,10 +44,18 @@ where
         let want = serde_json::to_string(&v).unwrap();
 
         let got = serde_json::to_string(&S::from(v.clone())).unwrap();
-        assert_eq!(want, got, "{what}/{name}: encoding");
+        assert_eq!(want, got, "{what}/{name}: json encoding");
 
         let decoded = T::from(serde_json::from_str::<S>(&want).unwrap());
-        assert_eq!(v, decoded, "{what}/{name}: decoding");
+        assert_eq!(v, decoded, "{what}/{name}: json decoding");
+
+        let want = rmp_serde::to_vec_named(&v).unwrap();
+
+        let got = rmp_serde::to_vec_named(&S::from(v.clone())).unwrap();
+        assert_eq!(want, got, "{what}/{name}: msgpack encoding");
+
+        let decoded = T::from(rmp_serde::from_slice::<S>(&want).unwrap());
+        assert_eq!(v, decoded, "{what}/{name}: msgpack decoding");
     }
 }
 
@@ -68,4 +79,12 @@ fn test_same_encoding_as_the_in_memory_types() {
     check::<_, st::StoredMembership>("stored_membership", stored);
 
     check::<_, st::SysData>("sys_data", corpus::sys_data());
+
+    check::<_, st::Vote>("vote", corpus::votes());
+
+    let payloads: Cases<EntryPayload> = corpus::entries()
+        .into_iter()
+        .map(|(n, e)| (n, e.payload))
+        .collect();
+    check::<_, st::EntryPayload>("entry_payload", payloads);
 }
