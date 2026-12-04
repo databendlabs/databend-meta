@@ -145,7 +145,7 @@ impl<SP: SpawnApi> GrpcServer<SP> {
 
         let mut builder = if let Some(tls_conf) = tls_conf {
             info!("gRPC TLS enabled");
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            crate::raft_transport::install_crypto_provider();
             builder
                 .tls_config(tls_conf)
                 .map_err(|e| MetaNetworkError::TLSConfigError(AnyError::new(&e)))?
