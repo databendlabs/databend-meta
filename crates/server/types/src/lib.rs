@@ -31,6 +31,7 @@ pub mod proto_ext;
 pub mod raft_types;
 
 pub mod sys_data;
+pub mod txn_request;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
