@@ -864,6 +864,7 @@ dependencies = [
  "databend-meta-metrics",
  "databend-meta-raft-config",
  "databend-meta-raft-log",
+ "databend-meta-raft-types",
  "databend-meta-runtime-api",
  "databend-meta-sled-store",
  "databend-meta-snapshot-db",
@@ -1116,6 +1117,16 @@ dependencies = [
  "serde",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "databend-meta-raft-types"
+version = "261129.0.0"
+dependencies = [
+ "anyerror",
+ "databend-meta-types",
+ "openraft",
+ "serde",
 ]
 
 [[package]]

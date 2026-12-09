@@ -23,6 +23,7 @@ use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_leveled_store::persisted_codec::PersistedCodec;
 use databend_meta_raft_config::data_version::DATA_VERSION;
 use databend_meta_raft_config::snapshot_config::SnapshotConfig;
+use databend_meta_raft_types as rft;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::Snapshot;
@@ -208,8 +209,9 @@ impl<SP: SpawnApi> RaftServiceImpl<SP> {
 
         let req_vote = pb_vote.into();
 
-        let sys_data: SysData = serde_json::from_str(&commit.sys_data)
+        let sys_data: rft::SysData = serde_json::from_str(&commit.sys_data)
             .map_err(|e| Status::invalid_argument(format!("Invalid sys_data JSON: {}", e)))?;
+        let sys_data = SysData::from(sys_data);
 
         let snapshot_id: MetaSnapshotId = commit
             .snapshot_id
@@ -339,7 +341,7 @@ impl<SP: SpawnApi> RaftServiceImpl<SP> {
 impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
     async fn forward(&self, request: Request<RaftRequest>) -> Result<Response<RaftReply>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
-            let forward_req: ForwardRequest<ForwardRequestBody> = GrpcHelper::parse_req(request)?;
+            let forward_req = ForwardRequest::<ForwardRequestBody>::try_from(request.into_inner())?;
 
             let res = self
                 .meta_node
@@ -348,7 +350,7 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
                 .map(|(_ep, resp)| resp);
 
             let reply = match res {
-                Ok(resp) => RaftReply::new(&resp),
+                Ok(resp) => RaftReply::from(resp),
                 Err(e) => {
                     let api_err: MetaAPIError = e.into();
                     RaftReply::err(&api_err)
@@ -391,7 +393,8 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
             let remote_addr = remote_addr(&request);
             self.incr_meta_metrics_recv_bytes_from_peer(&request);
 
-            let ae_req: AppendEntriesRequest = GrpcHelper::parse_req(request)?;
+            let ae_req: rft::AppendEntriesRequest = GrpcHelper::parse_req(request)?;
+            let ae_req = AppendEntriesRequest::from(ae_req);
             let req_summary = ae_req.summary();
             let raft = &self.meta_node.raft;
 

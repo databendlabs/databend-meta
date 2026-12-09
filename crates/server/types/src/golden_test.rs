@@ -14,7 +14,11 @@
 
 //! Golden tests for the Raft encodings that this crate produces: the
 //! protobuf form of `AppendV002` and `InstallSnapshotV004`, and the JSON of
-//! the legacy `AppendEntries` and `Vote` RPCs. See [`crate::testing::golden`].
+//! the legacy `AppendEntries` reply and `Vote` RPC. See
+//! [`crate::testing::golden`].
+//!
+//! The legacy `AppendEntries` request goes through
+//! `databend-meta-raft-types`, so `databend-meta` tests it.
 
 use std::path::PathBuf;
 
@@ -91,27 +95,6 @@ fn test_golden_append_v002_log_entry() {
     );
 }
 
-fn append_entries_requests() -> Cases<AppendEntriesRequest> {
-    let vote = corpus::votes().pop().unwrap().1;
-
-    let mut cases = vec![("heartbeat".to_string(), AppendEntriesRequest {
-        vote,
-        prev_log_id: None,
-        entries: vec![],
-        leader_commit: None,
-    })];
-
-    for (name, entry) in corpus::entries() {
-        cases.push((format!("entry/{name}"), AppendEntriesRequest {
-            vote,
-            prev_log_id: Some(new_log_id(1, 2, 0)),
-            entries: vec![entry],
-            leader_commit: Some(new_log_id(1, 2, 0)),
-        }));
-    }
-    cases
-}
-
 /// The `AppendRequest` around the entries; `raft_append_v002_log_entry.txt`
 /// covers the entries themselves.
 #[test]
@@ -184,17 +167,6 @@ fn parse_reply_data<T: serde::de::DeserializeOwned>(data: &str) -> Result<T, Str
     };
     let res = GrpcHelper::parse_raft_reply::<T, Infallible>(tonic::Response::new(reply));
     res.map_err(err)?.map_err(err)
-}
-
-/// The legacy `AppendEntries` request: `RaftRequest.data` holds its JSON.
-#[test]
-fn test_golden_legacy_append_entries_request() {
-    golden::check(
-        path("raft_legacy_append_entries_request.txt"),
-        &append_entries_requests(),
-        |r| GrpcHelper::encode_raft_request(r).unwrap().data,
-        |s| GrpcHelper::parse::<AppendEntriesRequest>(s).map_err(err),
-    );
 }
 
 #[test]

@@ -16,7 +16,6 @@
 
 use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_runtime_api::SpawnApi;
-use databend_meta_types::MetaAPIError;
 use databend_meta_types::MetaNetworkError;
 use databend_meta_types::protobuf::StreamItem;
 use databend_meta_types::raft_types::NodeId;
@@ -34,7 +33,6 @@ use crate::raft_client::connect_raft_service;
 use crate::raft_transport::RaftPeerTarget;
 use crate::request_handling::Forwarder;
 use crate::store::RaftStore;
-use crate::util::reply_to_api_result;
 
 /// Handle a request locally if it is leader. Otherwise, forward it to the leader.
 pub struct MetaForwarder<'a, SP: SpawnApi> {
@@ -94,7 +92,7 @@ impl<SP: SpawnApi> Forwarder<ForwardRequestBody> for MetaForwarder<'_, SP> {
         })?;
         let raft_mes = resp.into_inner();
 
-        let res: Result<ForwardResponse, MetaAPIError> = reply_to_api_result(raft_mes);
+        let res = ForwardResponse::from_raft_reply(raft_mes);
         let resp = res?;
 
         Ok(resp)
