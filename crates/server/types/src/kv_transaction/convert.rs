@@ -311,36 +311,6 @@ impl From<Operation> for pb::TxnOp {
     }
 }
 
-// === Old API: TxnRequest → Transaction (for raft log backward compat) ===
-
-impl From<&pb::TxnRequest> for Transaction {
-    fn from(req: &pb::TxnRequest) -> Self {
-        let mut branches: Vec<Branch> = req.operations.iter().cloned().map(Branch::from).collect();
-
-        // Always add the condition/if_then branch.
-        // When both are empty, Predicate::and([]) is vacuously true,
-        // preserving the legacy behavior where an empty TxnRequest succeeds.
-        branches.push(Branch {
-            predicate: Predicate::and(
-                req.condition
-                    .iter()
-                    .cloned()
-                    .map(|c| Predicate::Leaf(Condition::from(c))),
-            ),
-            operations: req.if_then.iter().cloned().map(Operation::from).collect(),
-        });
-
-        if !req.else_then.is_empty() {
-            branches.push(Branch {
-                predicate: Predicate::always_true(),
-                operations: req.else_then.iter().cloned().map(Operation::from).collect(),
-            });
-        }
-
-        Transaction { branches }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,44 +457,6 @@ mod tests {
     }
 
     #[test]
-    fn test_transaction_from_legacy_txn_request() {
-        // if/else
-        let req = TxnRequest::new(vec![TxnCondition::eq_seq("k", 5)], vec![TxnOp::put(
-            "k",
-            b("v"),
-        )])
-        .with_else(vec![TxnOp::get("k")]);
-        let txn = Transaction::from(&req);
-        assert_eq!(txn.branches.len(), 2);
-        assert!(!txn.branches[0].predicate.is_always_true());
-        assert!(txn.branches[1].predicate.is_always_true());
-
-        // if only (no else)
-        let req = TxnRequest::new(vec![TxnCondition::eq_seq("k", 0)], vec![TxnOp::put(
-            "k",
-            b("v"),
-        )]);
-        let txn = Transaction::from(&req);
-        assert_eq!(txn.branches.len(), 1);
-        assert!(!txn.branches[0].predicate.is_always_true());
-
-        // operations[] style: 2 from push_branch + 1 from always-present condition/if_then
-        let req = TxnRequest::default()
-            .push_branch(
-                Some(pb::BooleanExpression::from_conditions_and([
-                    TxnCondition::eq_seq("k", 5),
-                ])),
-                [TxnOp::put("k", b("v"))],
-            )
-            .push_branch(None, [TxnOp::get("k")]);
-        let txn = Transaction::from(&req);
-        assert_eq!(txn.branches.len(), 3);
-        assert!(!txn.branches[0].predicate.is_always_true());
-        assert!(txn.branches[1].predicate.is_always_true());
-        assert!(txn.branches[2].predicate.is_always_true());
-    }
-
-    #[test]
     fn test_reply_to_txn_reply() {
         let req = TxnRequest::new(vec![TxnCondition::eq_seq("k", 0)], vec![TxnOp::put(
             "k",
@@ -577,13 +509,8 @@ mod tests {
     fn test_empty_txn_request_succeeds() {
         let req = TxnRequest::default();
 
-        // Empty TxnRequest converts to a Transaction with one always-true branch
-        let txn = Transaction::from(&req);
-        assert_eq!(txn.branches.len(), 1);
-        assert!(txn.branches[0].predicate.is_always_true());
-        assert!(txn.branches[0].operations.is_empty());
-
-        // The always-true branch matches (executed_branch=0), mapping to "then" → success=true
+        // An empty TxnRequest runs one always-true branch (see `legacy`), so
+        // the reply has executed_branch=0, mapping to "then" → success=true
         let r = pb::KvTransactionReply {
             executed_branch: Some(0),
             responses: vec![],

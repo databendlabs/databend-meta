@@ -50,6 +50,7 @@ use crate::raft_types::Vote;
 use crate::raft_types::new_log_id;
 use crate::sys_data::SysData;
 use crate::time::Interval;
+use crate::txn_request as tr;
 
 /// The proposal time that every timestamped case uses, in milliseconds.
 pub const TIME_MS: u64 = 1_723_102_800_000;
@@ -258,19 +259,19 @@ pub fn upsert_kvs() -> Cases<UpsertKV> {
     ])
 }
 
-fn txn_op(request: pb::txn_op::Request) -> pb::TxnOp {
-    pb::TxnOp {
+fn txn_op(request: tr::txn_op::Request) -> tr::TxnOp {
+    tr::TxnOp {
         request: Some(request),
     }
 }
 
 /// One `TxnOp` per request type, with every optional field set.
-fn txn_ops_full() -> Vec<pb::TxnOp> {
-    use pb::txn_op::Request;
+fn txn_ops_full() -> Vec<tr::TxnOp> {
+    use tr::txn_op::Request;
 
     vec![
-        txn_op(Request::Get(pb::TxnGetRequest { key: s("k1") })),
-        txn_op(Request::Put(pb::TxnPutRequest {
+        txn_op(Request::Get(tr::TxnGetRequest { key: s("k1") })),
+        txn_op(Request::Put(tr::TxnPutRequest {
             key: s("k2"),
             value: b("v2"),
             prev_value: true,
@@ -278,21 +279,21 @@ fn txn_ops_full() -> Vec<pb::TxnOp> {
             ttl_ms: Some(500),
             match_seq: Some(3),
         })),
-        txn_op(Request::Delete(pb::TxnDeleteRequest {
+        txn_op(Request::Delete(tr::TxnDeleteRequest {
             key: s("k3"),
             prev_value: true,
             match_seq: Some(4),
         })),
-        txn_op(Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest {
+        txn_op(Request::DeleteByPrefix(tr::TxnDeleteByPrefixRequest {
             prefix: s("p/"),
         })),
-        txn_op(Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
+        txn_op(Request::FetchIncreaseU64(tr::FetchIncreaseU64 {
             key: s("k5"),
             match_seq: Some(5),
             delta: -3,
             max_value: 10,
         })),
-        txn_op(Request::PutSequential(pb::PutSequential {
+        txn_op(Request::PutSequential(tr::PutSequential {
             prefix: s("q/"),
             sequence_key: s("q_seq"),
             value: b("v6"),
@@ -303,12 +304,12 @@ fn txn_ops_full() -> Vec<pb::TxnOp> {
 }
 
 /// One `TxnOp` per request type with every optional field unset, and one without a request.
-fn txn_ops_minimal() -> Vec<pb::TxnOp> {
-    use pb::txn_op::Request;
+fn txn_ops_minimal() -> Vec<tr::TxnOp> {
+    use tr::txn_op::Request;
 
     vec![
-        txn_op(Request::Get(pb::TxnGetRequest { key: s("") })),
-        txn_op(Request::Put(pb::TxnPutRequest {
+        txn_op(Request::Get(tr::TxnGetRequest { key: s("") })),
+        txn_op(Request::Put(tr::TxnPutRequest {
             key: s("k2"),
             value: vec![],
             prev_value: false,
@@ -316,37 +317,37 @@ fn txn_ops_minimal() -> Vec<pb::TxnOp> {
             ttl_ms: None,
             match_seq: None,
         })),
-        txn_op(Request::Delete(pb::TxnDeleteRequest {
+        txn_op(Request::Delete(tr::TxnDeleteRequest {
             key: s("k3"),
             prev_value: false,
             match_seq: None,
         })),
-        txn_op(Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest {
+        txn_op(Request::DeleteByPrefix(tr::TxnDeleteByPrefixRequest {
             prefix: s(""),
         })),
-        txn_op(Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
+        txn_op(Request::FetchIncreaseU64(tr::FetchIncreaseU64 {
             key: s("k5"),
             match_seq: None,
             delta: 0,
             max_value: 0,
         })),
-        txn_op(Request::PutSequential(pb::PutSequential {
+        txn_op(Request::PutSequential(tr::PutSequential {
             prefix: s("q/"),
             sequence_key: s("q_seq"),
             value: vec![],
             expires_at_ms: None,
             ttl_ms: None,
         })),
-        pb::TxnOp { request: None },
+        tr::TxnOp { request: None },
     ]
 }
 
 fn txn_condition(
     key: &str,
     expected: pb::txn_condition::ConditionResult,
-    target: Option<pb::txn_condition::Target>,
-) -> pb::TxnCondition {
-    pb::TxnCondition {
+    target: Option<tr::txn_condition::Target>,
+) -> tr::TxnCondition {
+    tr::TxnCondition {
         key: s(key),
         target,
         expected: expected as i32,
@@ -354,9 +355,9 @@ fn txn_condition(
 }
 
 /// Every target, every expected result, and a condition without a target.
-fn txn_conditions() -> Vec<pb::TxnCondition> {
+fn txn_conditions() -> Vec<tr::TxnCondition> {
     use pb::txn_condition::ConditionResult as R;
-    use pb::txn_condition::Target as T;
+    use tr::txn_condition::Target as T;
 
     vec![
         txn_condition("c1", R::Eq, Some(T::Value(b("v")))),
@@ -369,12 +370,12 @@ fn txn_conditions() -> Vec<pb::TxnCondition> {
     ]
 }
 
-pub fn txn_requests() -> Cases<pb::TxnRequest> {
+pub fn txn_requests() -> Cases<tr::TxnRequest> {
     use pb::boolean_expression::CombiningOperator;
 
-    let predicate = pb::BooleanExpression {
+    let predicate = tr::BooleanExpression {
         operator: CombiningOperator::Or as i32,
-        sub_expressions: vec![pb::BooleanExpression {
+        sub_expressions: vec![tr::BooleanExpression {
             operator: CombiningOperator::And as i32,
             sub_expressions: vec![],
             conditions: txn_conditions(),
@@ -383,25 +384,25 @@ pub fn txn_requests() -> Cases<pb::TxnRequest> {
     };
 
     named([
-        ("empty", pb::TxnRequest {
+        ("empty", tr::TxnRequest {
             operations: vec![],
             condition: vec![],
             if_then: vec![],
             else_then: vec![],
         }),
-        ("condition_and_branches", pb::TxnRequest {
+        ("condition_and_branches", tr::TxnRequest {
             operations: vec![],
             condition: txn_conditions(),
             if_then: txn_ops_full(),
             else_then: txn_ops_minimal(),
         }),
-        ("operations", pb::TxnRequest {
+        ("operations", tr::TxnRequest {
             operations: vec![
-                pb::ConditionalOperation {
+                tr::ConditionalOperation {
                     predicate: Some(predicate),
                     operations: txn_ops_full(),
                 },
-                pb::ConditionalOperation {
+                tr::ConditionalOperation {
                     predicate: None,
                     operations: txn_ops_minimal(),
                 },

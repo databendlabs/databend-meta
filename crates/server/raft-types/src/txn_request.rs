@@ -13,11 +13,11 @@
 // limitations under the License.
 
 //! The transaction of `Cmd::Transaction`. Each type copies the serde shape of
-//! the protobuf message of the same name, which `prost` generates with the
-//! serde derives in `databend-meta-proto`'s `build.rs`: fields in declaration
-//! order, enum fields as `i32`, `bytes` as a sequence.
+//! the type of the same name in `databend_meta_types::txn_request`, which
+//! mirrors the protobuf message as `prost` used to derive it: fields in
+//! declaration order, enum fields as `i32`, `bytes` as a sequence.
 
-use databend_meta_types::protobuf as pb;
+use databend_meta_types::txn_request as tr;
 
 use crate::convert_all;
 
@@ -124,9 +124,9 @@ pub struct PutSequential {
     pub ttl_ms: Option<u64>,
 }
 
-impl From<pb::TxnRequest> for TxnRequest {
-    fn from(v: pb::TxnRequest) -> Self {
-        let pb::TxnRequest {
+impl From<tr::TxnRequest> for TxnRequest {
+    fn from(v: tr::TxnRequest) -> Self {
+        let tr::TxnRequest {
             operations,
             condition,
             if_then,
@@ -142,7 +142,7 @@ impl From<pb::TxnRequest> for TxnRequest {
     }
 }
 
-impl From<TxnRequest> for pb::TxnRequest {
+impl From<TxnRequest> for tr::TxnRequest {
     fn from(v: TxnRequest) -> Self {
         let TxnRequest {
             operations,
@@ -160,9 +160,9 @@ impl From<TxnRequest> for pb::TxnRequest {
     }
 }
 
-impl From<pb::ConditionalOperation> for ConditionalOperation {
-    fn from(v: pb::ConditionalOperation) -> Self {
-        let pb::ConditionalOperation {
+impl From<tr::ConditionalOperation> for ConditionalOperation {
+    fn from(v: tr::ConditionalOperation) -> Self {
+        let tr::ConditionalOperation {
             predicate,
             operations,
         } = v;
@@ -174,7 +174,7 @@ impl From<pb::ConditionalOperation> for ConditionalOperation {
     }
 }
 
-impl From<ConditionalOperation> for pb::ConditionalOperation {
+impl From<ConditionalOperation> for tr::ConditionalOperation {
     fn from(v: ConditionalOperation) -> Self {
         let ConditionalOperation {
             predicate,
@@ -188,9 +188,9 @@ impl From<ConditionalOperation> for pb::ConditionalOperation {
     }
 }
 
-impl From<pb::BooleanExpression> for BooleanExpression {
-    fn from(v: pb::BooleanExpression) -> Self {
-        let pb::BooleanExpression {
+impl From<tr::BooleanExpression> for BooleanExpression {
+    fn from(v: tr::BooleanExpression) -> Self {
+        let tr::BooleanExpression {
             operator,
             sub_expressions,
             conditions,
@@ -204,7 +204,7 @@ impl From<pb::BooleanExpression> for BooleanExpression {
     }
 }
 
-impl From<BooleanExpression> for pb::BooleanExpression {
+impl From<BooleanExpression> for tr::BooleanExpression {
     fn from(v: BooleanExpression) -> Self {
         let BooleanExpression {
             operator,
@@ -220,9 +220,9 @@ impl From<BooleanExpression> for pb::BooleanExpression {
     }
 }
 
-impl From<pb::TxnCondition> for TxnCondition {
-    fn from(v: pb::TxnCondition) -> Self {
-        let pb::TxnCondition {
+impl From<tr::TxnCondition> for TxnCondition {
+    fn from(v: tr::TxnCondition) -> Self {
+        let tr::TxnCondition {
             key,
             expected,
             target,
@@ -236,7 +236,7 @@ impl From<pb::TxnCondition> for TxnCondition {
     }
 }
 
-impl From<TxnCondition> for pb::TxnCondition {
+impl From<TxnCondition> for tr::TxnCondition {
     fn from(v: TxnCondition) -> Self {
         let TxnCondition {
             key,
@@ -252,9 +252,9 @@ impl From<TxnCondition> for pb::TxnCondition {
     }
 }
 
-impl From<pb::txn_condition::Target> for txn_condition::Target {
-    fn from(v: pb::txn_condition::Target) -> Self {
-        use pb::txn_condition::Target as T;
+impl From<tr::txn_condition::Target> for txn_condition::Target {
+    fn from(v: tr::txn_condition::Target) -> Self {
+        use tr::txn_condition::Target as T;
 
         match v {
             T::Value(value) => Self::Value(value),
@@ -264,7 +264,7 @@ impl From<pb::txn_condition::Target> for txn_condition::Target {
     }
 }
 
-impl From<txn_condition::Target> for pb::txn_condition::Target {
+impl From<txn_condition::Target> for tr::txn_condition::Target {
     fn from(v: txn_condition::Target) -> Self {
         use txn_condition::Target as T;
 
@@ -276,16 +276,16 @@ impl From<txn_condition::Target> for pb::txn_condition::Target {
     }
 }
 
-impl From<pb::TxnOp> for TxnOp {
-    fn from(v: pb::TxnOp) -> Self {
-        let pb::TxnOp { request } = v;
+impl From<tr::TxnOp> for TxnOp {
+    fn from(v: tr::TxnOp) -> Self {
+        let tr::TxnOp { request } = v;
         Self {
             request: request.map(Into::into),
         }
     }
 }
 
-impl From<TxnOp> for pb::TxnOp {
+impl From<TxnOp> for tr::TxnOp {
     fn from(v: TxnOp) -> Self {
         let TxnOp { request } = v;
         Self {
@@ -294,9 +294,9 @@ impl From<TxnOp> for pb::TxnOp {
     }
 }
 
-impl From<pb::txn_op::Request> for txn_op::Request {
-    fn from(v: pb::txn_op::Request) -> Self {
-        use pb::txn_op::Request as R;
+impl From<tr::txn_op::Request> for txn_op::Request {
+    fn from(v: tr::txn_op::Request) -> Self {
+        use tr::txn_op::Request as R;
 
         match v {
             R::Get(r) => Self::Get(r.into()),
@@ -309,7 +309,7 @@ impl From<pb::txn_op::Request> for txn_op::Request {
     }
 }
 
-impl From<txn_op::Request> for pb::txn_op::Request {
+impl From<txn_op::Request> for tr::txn_op::Request {
     fn from(v: txn_op::Request) -> Self {
         use txn_op::Request as R;
 
@@ -324,23 +324,23 @@ impl From<txn_op::Request> for pb::txn_op::Request {
     }
 }
 
-impl From<pb::TxnGetRequest> for TxnGetRequest {
-    fn from(v: pb::TxnGetRequest) -> Self {
-        let pb::TxnGetRequest { key } = v;
+impl From<tr::TxnGetRequest> for TxnGetRequest {
+    fn from(v: tr::TxnGetRequest) -> Self {
+        let tr::TxnGetRequest { key } = v;
         Self { key }
     }
 }
 
-impl From<TxnGetRequest> for pb::TxnGetRequest {
+impl From<TxnGetRequest> for tr::TxnGetRequest {
     fn from(v: TxnGetRequest) -> Self {
         let TxnGetRequest { key } = v;
         Self { key }
     }
 }
 
-impl From<pb::TxnPutRequest> for TxnPutRequest {
-    fn from(v: pb::TxnPutRequest) -> Self {
-        let pb::TxnPutRequest {
+impl From<tr::TxnPutRequest> for TxnPutRequest {
+    fn from(v: tr::TxnPutRequest) -> Self {
+        let tr::TxnPutRequest {
             key,
             value,
             prev_value,
@@ -360,7 +360,7 @@ impl From<pb::TxnPutRequest> for TxnPutRequest {
     }
 }
 
-impl From<TxnPutRequest> for pb::TxnPutRequest {
+impl From<TxnPutRequest> for tr::TxnPutRequest {
     fn from(v: TxnPutRequest) -> Self {
         let TxnPutRequest {
             key,
@@ -382,9 +382,9 @@ impl From<TxnPutRequest> for pb::TxnPutRequest {
     }
 }
 
-impl From<pb::TxnDeleteRequest> for TxnDeleteRequest {
-    fn from(v: pb::TxnDeleteRequest) -> Self {
-        let pb::TxnDeleteRequest {
+impl From<tr::TxnDeleteRequest> for TxnDeleteRequest {
+    fn from(v: tr::TxnDeleteRequest) -> Self {
+        let tr::TxnDeleteRequest {
             key,
             prev_value,
             match_seq,
@@ -398,7 +398,7 @@ impl From<pb::TxnDeleteRequest> for TxnDeleteRequest {
     }
 }
 
-impl From<TxnDeleteRequest> for pb::TxnDeleteRequest {
+impl From<TxnDeleteRequest> for tr::TxnDeleteRequest {
     fn from(v: TxnDeleteRequest) -> Self {
         let TxnDeleteRequest {
             key,
@@ -414,23 +414,23 @@ impl From<TxnDeleteRequest> for pb::TxnDeleteRequest {
     }
 }
 
-impl From<pb::TxnDeleteByPrefixRequest> for TxnDeleteByPrefixRequest {
-    fn from(v: pb::TxnDeleteByPrefixRequest) -> Self {
-        let pb::TxnDeleteByPrefixRequest { prefix } = v;
+impl From<tr::TxnDeleteByPrefixRequest> for TxnDeleteByPrefixRequest {
+    fn from(v: tr::TxnDeleteByPrefixRequest) -> Self {
+        let tr::TxnDeleteByPrefixRequest { prefix } = v;
         Self { prefix }
     }
 }
 
-impl From<TxnDeleteByPrefixRequest> for pb::TxnDeleteByPrefixRequest {
+impl From<TxnDeleteByPrefixRequest> for tr::TxnDeleteByPrefixRequest {
     fn from(v: TxnDeleteByPrefixRequest) -> Self {
         let TxnDeleteByPrefixRequest { prefix } = v;
         Self { prefix }
     }
 }
 
-impl From<pb::FetchIncreaseU64> for FetchIncreaseU64 {
-    fn from(v: pb::FetchIncreaseU64) -> Self {
-        let pb::FetchIncreaseU64 {
+impl From<tr::FetchIncreaseU64> for FetchIncreaseU64 {
+    fn from(v: tr::FetchIncreaseU64) -> Self {
+        let tr::FetchIncreaseU64 {
             key,
             match_seq,
             delta,
@@ -446,7 +446,7 @@ impl From<pb::FetchIncreaseU64> for FetchIncreaseU64 {
     }
 }
 
-impl From<FetchIncreaseU64> for pb::FetchIncreaseU64 {
+impl From<FetchIncreaseU64> for tr::FetchIncreaseU64 {
     fn from(v: FetchIncreaseU64) -> Self {
         let FetchIncreaseU64 {
             key,
@@ -464,9 +464,9 @@ impl From<FetchIncreaseU64> for pb::FetchIncreaseU64 {
     }
 }
 
-impl From<pb::PutSequential> for PutSequential {
-    fn from(v: pb::PutSequential) -> Self {
-        let pb::PutSequential {
+impl From<tr::PutSequential> for PutSequential {
+    fn from(v: tr::PutSequential) -> Self {
+        let tr::PutSequential {
             prefix,
             sequence_key,
             value,
@@ -484,7 +484,7 @@ impl From<pb::PutSequential> for PutSequential {
     }
 }
 
-impl From<PutSequential> for pb::PutSequential {
+impl From<PutSequential> for tr::PutSequential {
     fn from(v: PutSequential) -> Self {
         let PutSequential {
             prefix,

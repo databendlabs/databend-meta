@@ -13,7 +13,11 @@
 // limitations under the License.
 
 //! Conversions between the client transaction messages and their raft log
-//! forms in `LogEntry`, such as `TxnRequest` and `RaftLogTxnRequest`.
+//! forms in `LogEntry`, such as `KvTransactionRequest` and
+//! `RaftLogKvTransactionRequest`.
+//!
+//! The legacy `TxnRequest` converts from its in-memory form in
+//! `databend-meta-types`, not from the protobuf one.
 //!
 //! Every conversion destructures its input exhaustively and builds its output
 //! with every field, so a field added on either side fails to compile here
@@ -29,42 +33,6 @@ use crate::protobuf::txn_op;
 
 fn convert_all<A, B: From<A>>(v: Vec<A>) -> Vec<B> {
     v.into_iter().map(B::from).collect()
-}
-
-// === TxnRequest ↔ RaftLogTxnRequest ===
-
-impl From<pb::TxnRequest> for pb::RaftLogTxnRequest {
-    fn from(x: pb::TxnRequest) -> Self {
-        let pb::TxnRequest {
-            operations,
-            condition,
-            if_then,
-            else_then,
-        } = x;
-        pb::RaftLogTxnRequest {
-            operations: convert_all(operations),
-            condition: convert_all(condition),
-            if_then: convert_all(if_then),
-            else_then: convert_all(else_then),
-        }
-    }
-}
-
-impl From<pb::RaftLogTxnRequest> for pb::TxnRequest {
-    fn from(x: pb::RaftLogTxnRequest) -> Self {
-        let pb::RaftLogTxnRequest {
-            operations,
-            condition,
-            if_then,
-            else_then,
-        } = x;
-        pb::TxnRequest {
-            operations: convert_all(operations),
-            condition: convert_all(condition),
-            if_then: convert_all(if_then),
-            else_then: convert_all(else_then),
-        }
-    }
 }
 
 // === KvTransactionRequest ↔ RaftLogKvTransactionRequest ===
@@ -601,7 +569,8 @@ mod tests {
     }
 
     /// Nodes of older versions put `TxnRequest` in `LogEntry.transaction`,
-    /// so `RaftLogTxnRequest` must encode to the same bytes.
+    /// so `RaftLogTxnRequest` must read its bytes and encode them back
+    /// unchanged.
     #[test]
     fn test_txn_request_wire_compatible() {
         let txn = pb::TxnRequest {
@@ -612,13 +581,8 @@ mod tests {
         };
         let bytes = txn.encode_to_vec();
 
-        let log = pb::RaftLogTxnRequest::from(txn.clone());
+        let log = pb::RaftLogTxnRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(log.encode_to_vec(), bytes);
-        assert_eq!(
-            pb::RaftLogTxnRequest::decode(bytes.as_slice()).unwrap(),
-            log
-        );
-        assert_eq!(pb::TxnRequest::from(log), txn);
     }
 
     /// Nodes of older versions put `KvTransactionRequest` in

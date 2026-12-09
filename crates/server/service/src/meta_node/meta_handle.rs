@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use databend_base::futures::ElapsedFutureExt;
+use databend_meta_grpc_types as gt;
 use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_store_compat::db_exporter::DBExporter;
@@ -254,7 +255,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
     ) -> Result<Result<(Option<Endpoint>, TxnReply), Status>, MetaNodeStopped> {
         let histogram_label = request_histogram::label_for_txn(&txn);
         self.request(move |meta_node| {
-            let ent = LogEntry::new(Cmd::Transaction(txn.clone()));
+            let ent = LogEntry::new(Cmd::Transaction(gt::txn_request_from_pb(txn.clone())));
             let forward_req = ForwardRequest::new(1, ForwardRequestBody::Write(ent));
 
             let fu = async move {

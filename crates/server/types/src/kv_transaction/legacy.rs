@@ -159,3 +159,75 @@ impl From<txn_request::TxnOp> for Operation {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protobuf::boolean_expression::CombiningOperator;
+    use crate::txn_request::BooleanExpression;
+    use crate::txn_request::ConditionalOperation;
+    use crate::txn_request::TxnCondition;
+    use crate::txn_request::TxnOp;
+    use crate::txn_request::TxnRequest;
+
+    fn b(s: &str) -> Vec<u8> {
+        s.as_bytes().to_vec()
+    }
+
+    #[test]
+    fn test_transaction_from_legacy_txn_request() {
+        // if/else
+        let req = TxnRequest {
+            else_then: vec![TxnOp::get("k")],
+            ..TxnRequest::new(vec![TxnCondition::eq_seq("k", 5)], vec![TxnOp::put(
+                "k",
+                b("v"),
+            )])
+        };
+        let txn = Transaction::from(&req);
+        assert_eq!(txn.branches.len(), 2);
+        assert!(!txn.branches[0].predicate.is_always_true());
+        assert!(txn.branches[1].predicate.is_always_true());
+
+        // if only (no else)
+        let req = TxnRequest::new(vec![TxnCondition::eq_seq("k", 0)], vec![TxnOp::put(
+            "k",
+            b("v"),
+        )]);
+        let txn = Transaction::from(&req);
+        assert_eq!(txn.branches.len(), 1);
+        assert!(!txn.branches[0].predicate.is_always_true());
+
+        // operations[]: 2 branches + 1 from the always-present condition/if_then
+        let req = TxnRequest {
+            operations: vec![
+                ConditionalOperation {
+                    predicate: Some(BooleanExpression {
+                        operator: CombiningOperator::And as i32,
+                        sub_expressions: vec![],
+                        conditions: vec![TxnCondition::eq_seq("k", 5)],
+                    }),
+                    operations: vec![TxnOp::put("k", b("v"))],
+                },
+                ConditionalOperation {
+                    predicate: None,
+                    operations: vec![TxnOp::get("k")],
+                },
+            ],
+            ..TxnRequest::default()
+        };
+        let txn = Transaction::from(&req);
+        assert_eq!(txn.branches.len(), 3);
+        assert!(!txn.branches[0].predicate.is_always_true());
+        assert!(txn.branches[1].predicate.is_always_true());
+        assert!(txn.branches[2].predicate.is_always_true());
+    }
+
+    #[test]
+    fn test_empty_txn_request_has_one_always_true_branch() {
+        let txn = Transaction::from(&TxnRequest::default());
+        assert_eq!(txn.branches.len(), 1);
+        assert!(txn.branches[0].predicate.is_always_true());
+        assert!(txn.branches[0].operations.is_empty());
+    }
+}

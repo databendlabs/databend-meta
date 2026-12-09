@@ -14,4 +14,3 @@
 
 mod cluster;
 mod error_types;
-mod txn_serde;
