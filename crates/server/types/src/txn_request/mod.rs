@@ -1,0 +1,239 @@
+// Copyright 2021 Datafuse Labs
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! The legacy transaction of `Cmd::Transaction`, as the server holds it in
+//! memory.
+//!
+//! The types mirror the protobuf `TxnRequest` family field by field: a client
+//! sends one as `MetaService.Transaction`, and older nodes still propose
+//! `Cmd::Transaction`. Enum fields stay `i32`, read as the protobuf enums they
+//! name, so that a value a client sends is kept as is, even one this version
+//! does not know.
+//!
+//! No format encodes these types through serde: the WAL, `Forward`, export
+//! lines and `AppendV002` each go through their own copies. Their serde
+//! derives exist because `LogEntry` must implement serde.
+
+mod display;
+mod raft_log;
+
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde::Serialize;
+
+use crate::protobuf::txn_condition::ConditionResult;
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct TxnRequest {
+    /// Branches evaluated in order, before `condition`; the first whose
+    /// predicate holds runs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
+    pub operations: Vec<ConditionalOperation>,
+
+    /// Conditions that must all hold for `if_then` to run.
+    pub condition: Vec<TxnCondition>,
+
+    pub if_then: Vec<TxnOp>,
+
+    /// Runs when no branch runs and `condition` does not hold.
+    pub else_then: Vec<TxnOp>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct ConditionalOperation {
+    /// `None` always holds.
+    pub predicate: Option<BooleanExpression>,
+    pub operations: Vec<TxnOp>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct BooleanExpression {
+    /// A `pb::boolean_expression::CombiningOperator`.
+    pub operator: i32,
+    pub sub_expressions: Vec<BooleanExpression>,
+    pub conditions: Vec<TxnCondition>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct TxnCondition {
+    pub key: String,
+    /// A `pb::txn_condition::ConditionResult`.
+    pub expected: i32,
+    pub target: Option<txn_condition::Target>,
+}
+
+pub mod txn_condition {
+    use serde::Deserialize;
+    use serde::Serialize;
+
+    #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+    pub enum Target {
+        Value(Vec<u8>),
+        Seq(u64),
+        KeysWithPrefix(u64),
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct TxnOp {
+    /// `None` reads key `""`, as the protobuf form does.
+    pub request: Option<txn_op::Request>,
+}
+
+pub mod txn_op {
+    use serde::Deserialize;
+    use serde::Serialize;
+
+    #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+    pub enum Request {
+        Get(super::TxnGetRequest),
+        Put(super::TxnPutRequest),
+        Delete(super::TxnDeleteRequest),
+        DeleteByPrefix(super::TxnDeleteByPrefixRequest),
+        FetchIncreaseU64(super::FetchIncreaseU64),
+        PutSequential(super::PutSequential),
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct TxnGetRequest {
+    pub key: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct TxnPutRequest {
+    pub key: String,
+    pub value: Vec<u8>,
+    pub prev_value: bool,
+    /// Absolute expiration, in seconds or milliseconds since the Unix epoch.
+    pub expire_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttl_ms: Option<u64>,
+    pub match_seq: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct TxnDeleteRequest {
+    pub key: String,
+    pub prev_value: bool,
+    pub match_seq: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct TxnDeleteByPrefixRequest {
+    pub prefix: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct FetchIncreaseU64 {
+    pub key: String,
+    pub match_seq: Option<u64>,
+    pub delta: i64,
+    pub max_value: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct PutSequential {
+    pub prefix: String,
+    pub sequence_key: String,
+    pub value: Vec<u8>,
+    pub expires_at_ms: Option<u64>,
+    pub ttl_ms: Option<u64>,
+}
+
+impl TxnRequest {
+    /// A transaction that runs `ops` if all of `conditions` hold.
+    pub fn new(conditions: Vec<TxnCondition>, ops: Vec<TxnOp>) -> Self {
+        Self {
+            operations: vec![],
+            condition: conditions,
+            if_then: ops,
+            else_then: vec![],
+        }
+    }
+}
+
+impl TxnCondition {
+    /// The record of `key` has seq `seq`.
+    pub fn eq_seq(key: impl ToString, seq: u64) -> Self {
+        Self {
+            key: key.to_string(),
+            expected: ConditionResult::Eq as i32,
+            target: Some(txn_condition::Target::Seq(seq)),
+        }
+    }
+
+    /// The record of `key` has value `value`.
+    pub fn eq_value(key: impl ToString, value: Vec<u8>) -> Self {
+        Self {
+            key: key.to_string(),
+            expected: ConditionResult::Eq as i32,
+            target: Some(txn_condition::Target::Value(value)),
+        }
+    }
+}
+
+impl TxnOp {
+    /// Put a record.
+    pub fn put(key: impl ToString, value: Vec<u8>) -> Self {
+        Self::put_with_ttl(key, value, None)
+    }
+
+    /// Put a record that expires `ttl` after the raft log entry is applied.
+    pub fn put_with_ttl(key: impl ToString, value: Vec<u8>, ttl: Option<Duration>) -> Self {
+        Self {
+            request: Some(txn_op::Request::Put(TxnPutRequest {
+                key: key.to_string(),
+                value,
+                prev_value: true,
+                expire_at: None,
+                ttl_ms: ttl.map(|d| d.as_millis() as u64),
+                match_seq: None,
+            })),
+        }
+    }
+
+    /// Set the absolute expiration of a `Put` or `PutSequential`, in
+    /// milliseconds since the Unix epoch. Other operations are unchanged.
+    pub fn with_expires_at_ms(mut self, expires_at_ms: Option<u64>) -> Self {
+        match &mut self.request {
+            Some(txn_op::Request::Put(p)) => p.expire_at = expires_at_ms,
+            Some(txn_op::Request::PutSequential(p)) => p.expires_at_ms = expires_at_ms,
+            _ => {}
+        }
+        self
+    }
+
+    /// Get a record.
+    pub fn get(key: impl ToString) -> Self {
+        Self {
+            request: Some(txn_op::Request::Get(TxnGetRequest {
+                key: key.to_string(),
+            })),
+        }
+    }
+
+    /// Delete a record.
+    pub fn delete(key: impl ToString) -> Self {
+        Self {
+            request: Some(txn_op::Request::Delete(TxnDeleteRequest {
+                key: key.to_string(),
+                prev_value: true,
+                match_seq: None,
+            })),
+        }
+    }
+}

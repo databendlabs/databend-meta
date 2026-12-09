@@ -19,6 +19,7 @@
 
 pub mod convert;
 mod display;
+mod legacy;
 pub mod operation;
 
 use serde::Deserialize;
