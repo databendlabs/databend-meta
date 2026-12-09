@@ -14,18 +14,17 @@
 
 //! The requests one meta node forwards to another, and their replies.
 //!
-//! The types of `RaftService.Forward` convert to and from their copies in
-//! `databend-meta-raft-types`, which are what goes over the wire: a change
-//! here does not change what a node of another version receives.
+//! The types of `RaftService.Forward` and `RaftService.KvReadV1` convert to
+//! and from their copies in `databend-meta-raft-types`, which are what goes
+//! over the wire: a change here does not change what a node of another
+//! version receives. A client's `KvReadV1` request arrives as a copy in
+//! `databend-meta-grpc-types` and converts to [`ReadRequest`].
 
 use anyerror::AnyError;
-use databend_meta_client::MetaGrpcReadReq;
+use databend_meta_grpc_types as gt;
 use databend_meta_kvapi::GetKVReply;
-use databend_meta_kvapi::GetKVReq;
 use databend_meta_kvapi::ListKVReply;
-use databend_meta_kvapi::ListKVReq;
 use databend_meta_kvapi::MGetKVReply;
-use databend_meta_kvapi::MGetKVReq;
 use databend_meta_raft_types as rft;
 use databend_meta_types::AppliedState;
 use databend_meta_types::Endpoint;
@@ -118,6 +117,66 @@ pub struct LeaveRequest {
     pub node_id: NodeId,
 }
 
+/// Get a single record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GetKVReq {
+    pub key: String,
+}
+
+impl GetKVReq {
+    pub fn new(key: impl ToString) -> Self {
+        Self {
+            key: key.to_string(),
+        }
+    }
+}
+
+/// Get several records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MGetKVReq {
+    pub keys: Vec<String>,
+}
+
+impl MGetKVReq {
+    pub fn new<S: ToString>(keys: impl IntoIterator<Item = S>) -> Self {
+        Self {
+            keys: keys.into_iter().map(|x| x.to_string()).collect(),
+        }
+    }
+}
+
+/// List the records under a prefix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListKVReq {
+    pub prefix: String,
+}
+
+impl ListKVReq {
+    pub fn new(prefix: impl ToString) -> Self {
+        Self {
+            prefix: prefix.to_string(),
+        }
+    }
+}
+
+/// A client read, served as a stream of records by `KvReadV1`.
+#[derive(Debug, Clone, PartialEq, Eq, derive_more::From, derive_more::TryInto)]
+pub enum ReadRequest {
+    GetKV(GetKVReq),
+    MGetKV(MGetKVReq),
+    ListKV(ListKVReq),
+}
+
+impl ReadRequest {
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            ReadRequest::GetKV(_) => "get",
+            ReadRequest::MGetKV(_) => "mget",
+            ReadRequest::ListKV(_) => "list",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::From, derive_more::TryInto)]
 pub enum ForwardRequestBody {
     Ping,
@@ -133,7 +192,7 @@ pub enum ForwardRequestBody {
 }
 
 /// A request that is forwarded from one raft node to another
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForwardRequest<T> {
     /// Forward the request to leader if the node received this request is not leader.
     pub forward_to_leader: u64,
@@ -212,15 +271,16 @@ impl From<ForwardResponse> for RaftReply {
 
 impl tonic::IntoRequest<RaftRequest> for ForwardRequest<ForwardRequestBody> {
     fn into_request(self) -> tonic::Request<RaftRequest> {
-        let req = rft::ForwardRequest::from(self);
+        let req = rft::ForwardRequest::<rft::ForwardRequestBody>::from(self);
         let mes = GrpcHelper::encode_raft_request(&req).expect("fail to serialize");
         tonic::Request::new(mes)
     }
 }
 
-impl tonic::IntoRequest<RaftRequest> for ForwardRequest<MetaGrpcReadReq> {
+impl tonic::IntoRequest<RaftRequest> for ForwardRequest<ReadRequest> {
     fn into_request(self) -> tonic::Request<RaftRequest> {
-        let mes = GrpcHelper::encode_raft_request(&self).expect("fail to serialize");
+        let req = rft::ForwardRequest::<rft::ReadRequest>::from(self);
+        let mes = GrpcHelper::encode_raft_request(&req).expect("fail to serialize");
         tonic::Request::new(mes)
     }
 }
@@ -235,8 +295,20 @@ impl TryFrom<RaftRequest> for ForwardRequest<ForwardRequestBody> {
     }
 }
 
-impl From<ForwardRequest<ForwardRequestBody>> for rft::ForwardRequest {
-    fn from(v: ForwardRequest<ForwardRequestBody>) -> Self {
+impl TryFrom<RaftRequest> for ForwardRequest<ReadRequest> {
+    type Error = tonic::Status;
+
+    fn try_from(mes: RaftRequest) -> Result<Self, Self::Error> {
+        let req: rft::ForwardRequest<rft::ReadRequest> = serde_json::from_str(&mes.data)
+            .map_err(|e| tonic::Status::invalid_argument(e.to_string()))?;
+        Ok(req.into())
+    }
+}
+
+impl<B, R> From<ForwardRequest<B>> for rft::ForwardRequest<R>
+where R: From<B>
+{
+    fn from(v: ForwardRequest<B>) -> Self {
         let ForwardRequest {
             forward_to_leader,
             body,
@@ -249,8 +321,10 @@ impl From<ForwardRequest<ForwardRequestBody>> for rft::ForwardRequest {
     }
 }
 
-impl From<rft::ForwardRequest> for ForwardRequest<ForwardRequestBody> {
-    fn from(v: rft::ForwardRequest) -> Self {
+impl<B, R> From<rft::ForwardRequest<R>> for ForwardRequest<B>
+where B: From<R>
+{
+    fn from(v: rft::ForwardRequest<R>) -> Self {
         let rft::ForwardRequest {
             forward_to_leader,
             body,
@@ -272,11 +346,9 @@ impl From<ForwardRequestBody> for rft::ForwardRequestBody {
                 Self::Leave(rft::LeaveRequest { node_id })
             }
             ForwardRequestBody::Write(entry) => Self::Write(entry.into()),
-            ForwardRequestBody::GetKV(GetKVReq { key }) => Self::GetKV(rft::GetKVReq { key }),
-            ForwardRequestBody::MGetKV(MGetKVReq { keys }) => Self::MGetKV(rft::MGetKVReq { keys }),
-            ForwardRequestBody::ListKV(ListKVReq { prefix }) => {
-                Self::ListKV(rft::ListKVReq { prefix })
-            }
+            ForwardRequestBody::GetKV(req) => Self::GetKV(req.into()),
+            ForwardRequestBody::MGetKV(req) => Self::MGetKV(req.into()),
+            ForwardRequestBody::ListKV(req) => Self::ListKV(req.into()),
         }
     }
 }
@@ -290,9 +362,9 @@ impl From<rft::ForwardRequestBody> for ForwardRequestBody {
             B::Join(req) => Self::Join(req.into()),
             B::Leave(rft::LeaveRequest { node_id }) => Self::Leave(LeaveRequest { node_id }),
             B::Write(entry) => Self::Write(entry.into()),
-            B::GetKV(rft::GetKVReq { key }) => Self::GetKV(GetKVReq { key }),
-            B::MGetKV(rft::MGetKVReq { keys }) => Self::MGetKV(MGetKVReq { keys }),
-            B::ListKV(rft::ListKVReq { prefix }) => Self::ListKV(ListKVReq { prefix }),
+            B::GetKV(req) => Self::GetKV(req.into()),
+            B::MGetKV(req) => Self::MGetKV(req.into()),
+            B::ListKV(req) => Self::ListKV(req.into()),
         }
     }
 }
@@ -371,5 +443,79 @@ impl From<rft::ForwardResponse> for ForwardResponse {
             R::MGetKV(vs) => Self::MGetKV(vs.into_iter().map(|v| v.map(Into::into)).collect()),
             R::ListKV(kvs) => Self::ListKV(kvs.into_iter().map(|(k, v)| (k, v.into())).collect()),
         }
+    }
+}
+
+impl From<ReadRequest> for rft::ReadRequest {
+    fn from(v: ReadRequest) -> Self {
+        match v {
+            ReadRequest::GetKV(req) => Self::GetKV(req.into()),
+            ReadRequest::MGetKV(req) => Self::MGetKV(req.into()),
+            ReadRequest::ListKV(req) => Self::ListKV(req.into()),
+        }
+    }
+}
+
+impl From<rft::ReadRequest> for ReadRequest {
+    fn from(v: rft::ReadRequest) -> Self {
+        match v {
+            rft::ReadRequest::GetKV(req) => Self::GetKV(req.into()),
+            rft::ReadRequest::MGetKV(req) => Self::MGetKV(req.into()),
+            rft::ReadRequest::ListKV(req) => Self::ListKV(req.into()),
+        }
+    }
+}
+
+impl From<gt::KvReadV1Request> for ReadRequest {
+    fn from(v: gt::KvReadV1Request) -> Self {
+        match v {
+            gt::KvReadV1Request::GetKV(gt::GetKVReq { key }) => Self::GetKV(GetKVReq { key }),
+            gt::KvReadV1Request::MGetKV(gt::MGetKVReq { keys }) => Self::MGetKV(MGetKVReq { keys }),
+            gt::KvReadV1Request::ListKV(gt::ListKVReq { prefix }) => {
+                Self::ListKV(ListKVReq { prefix })
+            }
+        }
+    }
+}
+
+impl From<GetKVReq> for rft::GetKVReq {
+    fn from(v: GetKVReq) -> Self {
+        let GetKVReq { key } = v;
+        Self { key }
+    }
+}
+
+impl From<rft::GetKVReq> for GetKVReq {
+    fn from(v: rft::GetKVReq) -> Self {
+        let rft::GetKVReq { key } = v;
+        Self { key }
+    }
+}
+
+impl From<MGetKVReq> for rft::MGetKVReq {
+    fn from(v: MGetKVReq) -> Self {
+        let MGetKVReq { keys } = v;
+        Self { keys }
+    }
+}
+
+impl From<rft::MGetKVReq> for MGetKVReq {
+    fn from(v: rft::MGetKVReq) -> Self {
+        let rft::MGetKVReq { keys } = v;
+        Self { keys }
+    }
+}
+
+impl From<ListKVReq> for rft::ListKVReq {
+    fn from(v: ListKVReq) -> Self {
+        let ListKVReq { prefix } = v;
+        Self { prefix }
+    }
+}
+
+impl From<rft::ListKVReq> for ListKVReq {
+    fn from(v: rft::ListKVReq) -> Self {
+        let rft::ListKVReq { prefix } = v;
+        Self { prefix }
     }
 }

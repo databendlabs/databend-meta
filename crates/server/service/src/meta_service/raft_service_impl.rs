@@ -19,7 +19,6 @@ use std::io;
 use std::sync::Arc;
 
 use databend_base::counter::Counter;
-use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_leveled_store::persisted_codec::PersistedCodec;
 use databend_meta_raft_config::data_version::DATA_VERSION;
 use databend_meta_raft_config::snapshot_config::SnapshotConfig;
@@ -72,6 +71,7 @@ use tonic::codegen::BoxStream;
 
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
+use crate::message::ReadRequest;
 use crate::meta_service::MetaNode;
 use crate::metrics::raft_metrics;
 
@@ -369,7 +369,7 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
         request: Request<RaftRequest>,
     ) -> Result<Response<Self::KvReadV1Stream>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
-            let forward_req: ForwardRequest<MetaGrpcReadReq> = GrpcHelper::parse_req(request)?;
+            let forward_req = ForwardRequest::<ReadRequest>::try_from(request.into_inner())?;
 
             let (endpoint, strm) = self
                 .meta_node

@@ -26,8 +26,8 @@ use databend_base::counter::Counter;
 use databend_base::futures::ElapsedFutureExt;
 use databend_base::grpc_token::GrpcClaim;
 use databend_base::grpc_token::GrpcToken;
-use databend_meta_client::MetaGrpcReadReq;
-use databend_meta_client::MetaGrpcReq;
+use databend_meta_grpc_types as gt;
+use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TrackingData;
 use databend_meta_types::Endpoint;
@@ -78,6 +78,7 @@ use watcher::watch_stream::WatchStreamSender;
 use super::grpc_authenticator::GrpcAuthenticator;
 use super::grpc_authenticator::unknown_user;
 use crate::configs::GrpcConfig;
+use crate::message::ReadRequest;
 use crate::meta_node::meta_handle::MetaHandle;
 use crate::meta_node::request_handler_error::ForwardRequestError;
 use crate::meta_service::watcher::DispatcherHandle;
@@ -236,29 +237,29 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
 
     #[fastrace::trace]
     async fn handle_kv_api(&self, request: Request<RaftRequest>) -> Result<RaftReply, Status> {
-        let req: MetaGrpcReq = request.try_into()?;
+        let req = parse_kv_api_request(request.into_inner())?;
 
         let meta_handle = self.try_get_meta_handle()?;
         let id = meta_handle.id;
 
         debug!(
-            "id={} {}: Received MetaGrpcReq: {:?}",
+            "id={} {}: Received KvApiRequest: {:?}",
             id,
             func_name!(),
             req
         );
 
         let reply = match &req {
-            MetaGrpcReq::UpsertKV(a) => {
-                let res = meta_handle.handle_upsert_kv(a.clone()).await;
+            gt::KvApiRequest::UpsertKV(a) => {
+                let res = meta_handle.handle_upsert_kv(a.clone().into()).await;
                 debug!(
-                    "id={} MetaGrpcReq UpsertKV: request: {:?} res: {:?}",
+                    "id={} KvApiRequest UpsertKV: request: {:?} res: {:?}",
                     id, req, res
                 );
                 let res = res?;
                 network_metrics::incr_request_result(res.is_ok());
                 let upsert_reply = res.map_err(ForwardRequestError::into_status)?;
-                RaftReply::new(&upsert_reply)
+                kv_api_reply(upsert_reply)
             }
         };
 
@@ -268,7 +269,7 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
     #[fastrace::trace]
     async fn handle_kv_read_v1(
         &self,
-        req: MetaGrpcReadReq,
+        req: ReadRequest,
     ) -> Result<(Option<Endpoint>, BoxStream<StreamItem>), Status> {
         debug!("{}: Received ReadRequest: {:?}", func_name!(), req);
 
@@ -456,7 +457,8 @@ impl<SP: SpawnApi> MetaService for MetaServiceImpl<SP> {
         let query_id = get_query_id(&request).map(|s| s.to_owned());
 
         SP::trace_request(func_path!(), request, |request| async move {
-            let req: MetaGrpcReadReq = GrpcHelper::parse_req(request)?;
+            let req: gt::KvReadV1Request = GrpcHelper::parse_req(request)?;
+            let req = ReadRequest::from(req);
             let in_flight =
                 InFlightRequest::new(req.type_name(), format!("ReadRequest: {:?}", req));
 
@@ -863,4 +865,14 @@ pub(crate) fn try_remove_sender(
     d.request(move |dispatcher| {
         dispatcher.remove_watcher(sender);
     })
+}
+
+/// Decode `RaftRequest.data` of the legacy `MetaService.KvApi`.
+pub(crate) fn parse_kv_api_request(req: RaftRequest) -> Result<gt::KvApiRequest, Status> {
+    serde_json::from_str(&req.data).map_err(|e| Status::internal(e.to_string()))
+}
+
+/// Encode the reply of the legacy `MetaService.KvApi`.
+pub(crate) fn kv_api_reply(reply: UpsertKVReply) -> RaftReply {
+    RaftReply::new(&gt::Change::from(reply))
 }

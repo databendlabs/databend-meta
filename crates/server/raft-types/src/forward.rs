@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The `Forward` RPC, by which a node hands a request to the leader.
+//! The `Forward` and `KvReadV1` RPCs of `RaftService`, by which a node hands
+//! a request to the leader.
 //!
 //! Each type copies the serde shape of the type of the same name in
-//! `databend_meta::message`, or in `databend-meta-kvapi` for the read
-//! requests. The conversions live in `databend_meta::message`, which owns the
-//! in-memory types.
+//! `databend_meta::message`. The conversions live there, with the in-memory
+//! types.
 
 use databend_meta_types::raft_types::NodeId;
 
@@ -78,13 +78,22 @@ pub enum ForwardRequestBody {
     ListKV(ListKVReq),
 }
 
-/// `RaftRequest.data` of `RaftService.Forward`.
+/// A client read that a follower forwards to the leader.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ForwardRequest {
+pub enum ReadRequest {
+    GetKV(GetKVReq),
+    MGetKV(MGetKVReq),
+    ListKV(ListKVReq),
+}
+
+/// `RaftRequest.data` of `RaftService.Forward`, with a [`ForwardRequestBody`],
+/// and of `RaftService.KvReadV1`, with a [`ReadRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ForwardRequest<B = ForwardRequestBody> {
     /// How many more times the request may be forwarded.
     pub forward_to_leader: u64,
 
-    pub body: ForwardRequestBody,
+    pub body: B,
 }
 
 /// `RaftReply.data` of `RaftService.Forward`.

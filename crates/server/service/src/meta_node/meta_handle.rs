@@ -21,7 +21,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use databend_base::futures::ElapsedFutureExt;
-use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_store_compat::db_exporter::DBExporter;
@@ -61,6 +60,7 @@ use crate::analysis::count_prefix::count_prefix;
 use crate::analysis::request_histogram;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
+use crate::message::ReadRequest;
 use crate::meta_node::errors::MetaNodeStopped;
 use crate::meta_node::meta_node_status::MetaNodeStatus;
 use crate::meta_node::request_handler_error::ForwardRequestError;
@@ -158,7 +158,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
 
     pub async fn handle_kv_read_v1(
         &self,
-        req: MetaGrpcReadReq,
+        req: ReadRequest,
     ) -> Result<
         Result<
             (
@@ -175,7 +175,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
 
             let fu = async move {
                 meta_node
-                    .handle_forwardable_request::<MetaGrpcReadReq>(req.clone())
+                    .handle_forwardable_request::<ReadRequest>(req.clone())
                     .log_elapsed_info(format!("ReadRequest: {:?}", req))
                     .inspect_elapsed(|_output, total, _busy| {
                         request_histogram::record(&histogram_label, total);

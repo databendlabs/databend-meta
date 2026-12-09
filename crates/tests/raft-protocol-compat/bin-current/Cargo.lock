@@ -859,6 +859,7 @@ dependencies = [
  "databend-base",
  "databend-meta-base",
  "databend-meta-client",
+ "databend-meta-grpc-types",
  "databend-meta-kvapi",
  "databend-meta-leveled-store",
  "databend-meta-metrics",
@@ -990,6 +991,14 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+]
+
+[[package]]
+name = "databend-meta-grpc-types"
+version = "261129.0.0"
+dependencies = [
+ "databend-meta-types",
+ "serde",
 ]
 
 [[package]]

@@ -24,9 +24,10 @@ use base2histogram::Histogram;
 use base2histogram::PercentileStats;
 use chrono::DateTime;
 use chrono::Utc;
-use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_types::TxnRequest;
 use databend_meta_types::UpsertKV;
+
+use crate::message::ReadRequest;
 
 static REQUEST_LATENCY_TRACKER: LazyLock<LatencyRecorder> = LazyLock::new(LatencyRecorder::new);
 
@@ -35,12 +36,12 @@ pub fn label_for_upsert(_upsert: &UpsertKV) -> Cow<'static, str> {
     Cow::Borrowed("UpsertKV")
 }
 
-/// Return the histogram label for a MetaGrpcReadReq, matching the script's categorization.
-pub fn label_for_read(req: &MetaGrpcReadReq) -> Cow<'static, str> {
+/// Return the histogram label for a ReadRequest, matching the script's categorization.
+pub fn label_for_read(req: &ReadRequest) -> Cow<'static, str> {
     match req {
-        MetaGrpcReadReq::GetKV(_) => Cow::Borrowed("GetKV"),
-        MetaGrpcReadReq::MGetKV(_) => Cow::Borrowed("MGetKV"),
-        MetaGrpcReadReq::ListKV(list) => {
+        ReadRequest::GetKV(_) => Cow::Borrowed("GetKV"),
+        ReadRequest::MGetKV(_) => Cow::Borrowed("MGetKV"),
+        ReadRequest::ListKV(list) => {
             if list.prefix.is_empty() {
                 return Cow::Borrowed("ListKV");
             }
@@ -228,15 +229,16 @@ fn clamp_duration_to_micros(duration: Duration) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::message::ListKVReq;
 
     #[test]
     fn test_label_for_list_prefix() {
-        let req = MetaGrpcReadReq::ListKV(databend_meta_client::ListKVReq {
+        let req = ReadRequest::ListKV(ListKVReq {
             prefix: "__fd_settings/tenant/".to_string(),
         });
         assert_eq!(label_for_read(&req), "ListKV-__fd_settings");
 
-        let req = MetaGrpcReadReq::ListKV(databend_meta_client::ListKVReq {
+        let req = ReadRequest::ListKV(ListKVReq {
             prefix: String::new(),
         });
         assert_eq!(label_for_read(&req), "ListKV");
