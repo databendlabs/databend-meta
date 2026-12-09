@@ -19,9 +19,9 @@ use databend_meta_base::UpsertKV;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::TxnRequest;
 use crate::kv_transaction;
 use crate::raft_types::NodeId;
+use crate::txn_request::TxnRequest;
 
 mod cmd_context;
 mod io_timing;
@@ -100,10 +100,10 @@ mod tests {
     use std::time::Duration;
 
     use crate::Endpoint;
-    use crate::TxnCondition;
-    use crate::TxnOp;
-    use crate::TxnRequest;
     use crate::UpsertKV;
+    use crate::txn_request::TxnCondition;
+    use crate::txn_request::TxnOp;
+    use crate::txn_request::TxnRequest;
 
     #[test]
     fn test_serde() -> anyhow::Result<()> {

@@ -435,9 +435,9 @@ mod tests {
 
     #[test]
     fn test_log_payload_transaction() {
-        use crate::TxnCondition;
-        use crate::TxnOp;
-        use crate::TxnRequest;
+        use crate::txn_request::TxnCondition;
+        use crate::txn_request::TxnOp;
+        use crate::txn_request::TxnRequest;
 
         // Empty TxnRequest (default): all four lists empty.
         round_trip_log_entry(LogEntry::new(Cmd::Transaction(TxnRequest::default())));

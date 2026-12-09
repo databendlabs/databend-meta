@@ -57,56 +57,24 @@ fn build_proto() {
             "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
         )
         .type_attribute(
-            "TxnGetRequest",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "TxnPutRequest",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "TxnDeleteRequest",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
             "TxnDeleteByPrefixRequest",
-            "#[derive(PartialOrd, Ord, serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+            "#[derive(PartialOrd, Ord)]",
         )
         .type_attribute(
             "TxnCondition.ConditionResult",
-            "#[derive(serde::Serialize, serde::Deserialize, num_derive::FromPrimitive, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "TxnCondition.target",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "TxnOp.request",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "TxnCondition",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+            "#[derive(num_derive::FromPrimitive)]",
         )
         .type_attribute(
             "ConditionalOperation",
-            "#[derive(Eq, serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+            "#[derive(Eq)]",
         )
         .type_attribute(
             "BooleanExpression",
-            "#[derive(Eq, serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "BooleanExpression.CombiningOperator",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "TxnOp",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+            "#[derive(Eq)]",
         )
         .type_attribute(
             "TxnRequest",
-            "#[derive(Eq, serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+            "#[derive(Eq)]",
         )
         .type_attribute(
             "TxnGetResponse",
@@ -138,7 +106,7 @@ fn build_proto() {
         )
         .type_attribute(
             "KvTransactionRequest",
-            "#[derive(Eq, deepsize::DeepSizeOf)]",
+            "#[derive(Eq)]",
         )
         .type_attribute(
             "KvTransactionReply",
@@ -160,24 +128,8 @@ fn build_proto() {
             "KVMeta",
             "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
         )
-        .field_attribute(
-            "TxnPutRequest.ttl_ms",
-            r#"#[serde(skip_serializing_if = "Option::is_none")]"#,
-        )
-        .field_attribute(
-            "TxnRequest.operations",
-            r#"#[serde(skip_serializing_if = "Vec::is_empty")] #[serde(default)]"#,
-        )
-        .type_attribute(
-            "FetchIncreaseU64",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
         .type_attribute(
             "FetchIncreaseU64Response",
-            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "PutSequential",
             "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
         )
         // raft.proto base types (needed for DeepSizeOf on new types)

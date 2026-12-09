@@ -38,6 +38,8 @@ use databend_meta_types::raft_types::TypeConfig;
 use databend_meta_types::raft_types::Vote;
 use databend_meta_types::raft_types::new_log_id;
 use databend_meta_types::sys_data::SysData;
+use databend_meta_types::txn_request::TxnOp;
+use databend_meta_types::txn_request::TxnRequest;
 use futures::StreamExt;
 use futures::TryStreamExt;
 use futures::stream;
@@ -821,7 +823,7 @@ async fn test_raft_service_append_v002_transaction() -> anyhow::Result<()> {
     let value = b"txn-applied-value".to_vec();
 
     // Empty conditions => trivially-true branch => `if_then` runs.
-    let txn = pb::TxnRequest::new(vec![], vec![pb::TxnOp::put(key, value.clone())]);
+    let txn = TxnRequest::new(vec![], vec![TxnOp::put(key, value.clone())]);
 
     let entry = pb::LogEntry {
         log_id: Some(new_log_id),
