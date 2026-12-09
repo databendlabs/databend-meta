@@ -15,7 +15,6 @@
 //! sled_key_space defines several key-value types to be used in sled::Tree, as an raft storage impl.
 
 use std::fmt::Debug;
-use std::fmt::Display;
 use std::ops::Bound;
 use std::ops::RangeBounds;
 
@@ -36,7 +35,7 @@ pub trait SledKeySpace {
     const NAME: &'static str;
 
     /// Type for key.
-    type K: SledOrderedSerde + Display + Debug;
+    type K: SledOrderedSerde + Debug;
 
     /// Type for value.
     type V: SledSerde + Debug;

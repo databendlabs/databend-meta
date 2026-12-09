@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fmt;
-
 use databend_meta_raft_config::header::Header;
-use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledSerde;
 use serde::Deserialize;
@@ -32,24 +29,7 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SledHeader(pub Header);
 
-impl fmt::Display for SledHeader {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl From<Header> for SledHeader {
-    fn from(header: Header) -> Self {
-        Self(header)
-    }
-}
-
 impl SledSerde for SledHeader {
-    fn ser(&self) -> Result<IVec, SledBytesError> {
-        let x = serde_json::to_vec(self)?;
-        Ok(x.into())
-    }
-
     fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
     where Self: Sized {
         let x = serde_json::from_slice(v.as_ref())?;

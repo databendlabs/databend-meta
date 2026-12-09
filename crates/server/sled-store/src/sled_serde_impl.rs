@@ -20,14 +20,6 @@ use databend_meta_storage_types as st;
 use crate::SledBytesError;
 use crate::SledSerde;
 
-impl SledSerde for String {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
-
 impl SledSerde for st::SeqV {
     fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
     where Self: Sized {

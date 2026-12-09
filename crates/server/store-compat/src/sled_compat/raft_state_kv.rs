@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fmt;
-
 use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledOrderedSerde;
@@ -79,12 +77,6 @@ impl RaftStateValue {
     }
 }
 
-impl fmt::Display for RaftStateKey {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:?}", self)
-    }
-}
-
 impl SledOrderedSerde for RaftStateKey {
     fn ser(&self) -> Result<IVec, SledBytesError> {
         let i = match self {
@@ -111,42 +103,6 @@ impl SledOrderedSerde for RaftStateKey {
         }
 
         Err(SledBytesError::new(&AnyError::error("invalid key IVec")))
-    }
-}
-
-impl From<RaftStateValue> for NodeId {
-    fn from(v: RaftStateValue) -> Self {
-        match v {
-            RaftStateValue::NodeId(x) => x,
-            _ => panic!("expect NodeId"),
-        }
-    }
-}
-
-impl From<RaftStateValue> for st::Vote {
-    fn from(v: RaftStateValue) -> Self {
-        match v {
-            RaftStateValue::HardState(x) => x,
-            _ => panic!("expect HardState"),
-        }
-    }
-}
-
-impl From<RaftStateValue> for (u64, u64) {
-    fn from(v: RaftStateValue) -> Self {
-        match v {
-            RaftStateValue::StateMachineId(x) => x,
-            _ => panic!("expect StateMachineId"),
-        }
-    }
-}
-
-impl From<RaftStateValue> for Option<st::LogId> {
-    fn from(v: RaftStateValue) -> Self {
-        match v {
-            RaftStateValue::Committed(x) => x,
-            _ => panic!("expect Committed"),
-        }
     }
 }
 
@@ -203,16 +159,6 @@ mod tests {
     }
 
     #[test]
-    fn test_key_display() {
-        assert_eq!(ALL_KEYS.map(|k| k.to_string()), [
-            "Id",
-            "HardState",
-            "StateMachineId",
-            "Committed"
-        ]);
-    }
-
-    #[test]
     fn test_value_round_trip() -> Result<(), SledBytesError> {
         let values = [
             RaftStateValue::NodeId(7),
@@ -235,21 +181,13 @@ mod tests {
     }
 
     #[test]
-    fn test_value_accessors_and_conversions() {
+    fn test_value_accessors() {
         assert_eq!(RaftStateValue::NodeId(7).node_id(), 7);
-        assert_eq!(NodeId::from(RaftStateValue::NodeId(7)), 7);
 
         assert_eq!(RaftStateValue::HardState(vote()).vote(), vote());
-        assert_eq!(st::Vote::from(RaftStateValue::HardState(vote())), vote());
-
-        assert_eq!(
-            <(u64, u64)>::from(RaftStateValue::StateMachineId((1, 2))),
-            (1, 2)
-        );
 
         let committed = RaftStateValue::Committed(Some(log_id()));
         assert_eq!(committed.committed(), Some(log_id()));
-        assert_eq!(Option::<st::LogId>::from(committed), Some(log_id()));
     }
 
     #[test]
@@ -268,11 +206,5 @@ mod tests {
     #[should_panic(expected = "expect Committed")]
     fn test_committed_of_a_non_committed_value_panics() {
         RaftStateValue::NodeId(7).committed();
-    }
-
-    #[test]
-    #[should_panic(expected = "expect StateMachineId")]
-    fn test_converting_a_non_state_machine_id_value_panics() {
-        let _ = <(u64, u64)>::from(RaftStateValue::NodeId(7));
     }
 }
