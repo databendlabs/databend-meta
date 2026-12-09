@@ -18,9 +18,14 @@
 //! The golden tests of the crate that sends these types pin the bytes; this
 //! test pins the copies to the types they copy, so a field that a copy misses
 //! fails here, next to the copy.
+//!
+//! The reply of a transaction is no copy: its in-memory `SeqV` orders the
+//! fields differently from the raft JSON one. It is only checked to convert
+//! to raft JSON and back without loss.
 
 use std::fmt::Debug;
 
+use databend_meta_types::AppliedState;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::StoredMembership;
 use databend_meta_types::raft_types::new_log_id;
@@ -47,6 +52,22 @@ where
 
         let decoded = T::from(serde_json::from_str::<R>(&want).unwrap());
         assert_eq!(v, decoded, "{what}/{name}: json decoding");
+    }
+}
+
+/// Check that every case of `cases` converts to raft JSON type `R`, and back
+/// to the same value.
+fn check_round_trip<T, R>(what: &str, cases: Cases<T>)
+where
+    T: Clone + Debug + PartialEq + From<R>,
+    R: Serialize + DeserializeOwned + From<T>,
+{
+    assert!(!cases.is_empty(), "{what}: no cases");
+
+    for (name, v) in cases {
+        let json = serde_json::to_string(&R::from(v.clone())).unwrap();
+        let decoded = T::from(serde_json::from_str::<R>(&json).unwrap());
+        assert_eq!(v, decoded, "{what}/{name}: json round trip");
     }
 }
 
@@ -78,11 +99,16 @@ fn test_same_encoding_as_the_in_memory_types() {
     check::<_, rft::kv_transaction::Transaction>("kv_transaction", corpus::kv_transactions());
     check::<_, rft::LogEntry>("log_entry", corpus::log_entries());
 
-    check::<_, rft::KvTransactionReply>(
+    check_round_trip::<_, rft::KvTransactionReply>(
         "kv_transaction_reply",
-        corpus::pb_kv_transaction_replies(),
+        corpus::kv_transaction_replies(),
     );
-    check::<_, rft::AppliedState>("applied_state", corpus::applied_states());
+
+    let (replies, others): (Cases<AppliedState>, Cases<AppliedState>) = corpus::applied_states()
+        .into_iter()
+        .partition(|(_, a)| matches!(a, AppliedState::KvTransactionReply(_)));
+    check::<_, rft::AppliedState>("applied_state", others);
+    check_round_trip::<_, rft::AppliedState>("applied_state", replies);
 }
 
 /// openraft's `AppendEntriesRequest` has no `PartialEq`, so `check()` does

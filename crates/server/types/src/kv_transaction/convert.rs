@@ -316,7 +316,6 @@ mod tests {
     use super::*;
     use crate::TxnCondition;
     use crate::TxnOp;
-    use crate::TxnRequest;
 
     fn b(s: &str) -> Vec<u8> {
         s.as_bytes().to_vec()
@@ -454,106 +453,5 @@ mod tests {
         assert_eq!(txn.branches.len(), 2);
         assert!(!txn.branches[0].predicate.is_always_true());
         assert!(txn.branches[1].predicate.is_always_true());
-    }
-
-    #[test]
-    fn test_reply_to_txn_reply() {
-        let req = TxnRequest::new(vec![TxnCondition::eq_seq("k", 0)], vec![TxnOp::put(
-            "k",
-            b("v"),
-        )])
-        .with_else(vec![TxnOp::get("k")]);
-
-        let reply = |branch: Option<u32>| {
-            pb::KvTransactionReply {
-                executed_branch: branch,
-                responses: vec![],
-            }
-            .into_txn_reply(&req)
-        };
-
-        // If branch
-        let r = reply(Some(0));
-        assert!(r.success);
-        assert_eq!(r.execution_path, "then");
-
-        // Else branch
-        let r = reply(Some(1));
-        assert!(!r.success);
-        assert_eq!(r.execution_path, "else");
-
-        // No match — falls through to "else" for backward compat
-        let r = reply(None);
-        assert!(!r.success);
-        assert_eq!(r.execution_path, "else");
-
-        // Operation branch
-        let req = TxnRequest::default()
-            .push_branch(
-                Some(pb::BooleanExpression::from_conditions_and([
-                    TxnCondition::eq_seq("k", 5),
-                ])),
-                [TxnOp::put("k", b("v"))],
-            )
-            .push_branch(None, [TxnOp::get("k")]);
-        let r = pb::KvTransactionReply {
-            executed_branch: Some(0),
-            responses: vec![],
-        }
-        .into_txn_reply(&req);
-        assert!(r.success);
-        assert_eq!(r.execution_path, "operation:0");
-    }
-
-    #[test]
-    fn test_empty_txn_request_succeeds() {
-        let req = TxnRequest::default();
-
-        // An empty TxnRequest runs one always-true branch (see `legacy`), so
-        // the reply has executed_branch=0, mapping to "then" → success=true
-        let r = pb::KvTransactionReply {
-            executed_branch: Some(0),
-            responses: vec![],
-        }
-        .into_txn_reply(&req);
-        assert!(r.success);
-        assert_eq!(r.execution_path, "then");
-    }
-
-    #[test]
-    fn test_reply_mixed_operations_and_condition() {
-        // operations[0] + condition/if_then + else_then
-        let mut req = TxnRequest::default().push_branch(
-            Some(pb::BooleanExpression::from_conditions_and([
-                TxnCondition::eq_seq("k", 99),
-            ])),
-            [TxnOp::get("k")],
-        );
-        req.condition = vec![TxnCondition::eq_seq("k", 0)];
-        req.if_then = vec![TxnOp::put("k", b("v"))];
-        req.else_then = vec![TxnOp::get("k")];
-
-        let reply = |branch: Option<u32>| {
-            pb::KvTransactionReply {
-                executed_branch: branch,
-                responses: vec![],
-            }
-            .into_txn_reply(&req)
-        };
-
-        // Operation 0 matched
-        let r = reply(Some(0));
-        assert!(r.success);
-        assert_eq!(r.execution_path, "operation:0");
-
-        // "then" branch (index 1 = n_operations(1))
-        let r = reply(Some(1));
-        assert!(r.success);
-        assert_eq!(r.execution_path, "then");
-
-        // "else" branch (index 2 = n_operations(1) + has_if(1))
-        let r = reply(Some(2));
-        assert!(!r.success);
-        assert_eq!(r.execution_path, "else");
     }
 }

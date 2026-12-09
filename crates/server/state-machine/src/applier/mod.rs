@@ -27,13 +27,13 @@ use databend_meta_types::Cmd;
 use databend_meta_types::CmdContext;
 use databend_meta_types::MatchSeq;
 use databend_meta_types::SeqV;
-use databend_meta_types::TxnOpResponse;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::With;
 use databend_meta_types::kv_transaction;
+use databend_meta_types::kv_transaction::OpResponse;
+use databend_meta_types::kv_transaction::op_response;
 use databend_meta_types::kv_transaction::operation;
 use databend_meta_types::node::Node;
-use databend_meta_types::protobuf as pb;
 use databend_meta_types::raft_types::Entry;
 use databend_meta_types::raft_types::EntryPayload;
 use databend_meta_types::raft_types::StoredMembership;
@@ -346,14 +346,14 @@ where SM: StateMachineApi<SysData> + 'static
                     responses.push(r);
                 }
 
-                return Ok(AppliedState::KvTransactionReply(pb::KvTransactionReply {
+                return Ok(AppliedState::KvTransactionReply(kv_transaction::Reply {
                     executed_branch: Some(i as u32),
                     responses,
                 }));
             }
         }
 
-        Ok(AppliedState::KvTransactionReply(pb::KvTransactionReply {
+        Ok(AppliedState::KvTransactionReply(kv_transaction::Reply {
             executed_branch: None,
             responses: vec![],
         }))
@@ -440,39 +440,39 @@ where SM: StateMachineApi<SysData> + 'static
     async fn execute_op(
         &mut self,
         op: &kv_transaction::Operation,
-    ) -> Result<TxnOpResponse, io::Error> {
+    ) -> Result<OpResponse, io::Error> {
         debug!("{}: op={:?}", func_name!(), op);
 
         let resp = match op {
-            kv_transaction::Operation::Get(op) => TxnOpResponse::new(self.execute_get(op).await?),
-            kv_transaction::Operation::Put(op) => TxnOpResponse::new(self.execute_put(op).await?),
+            kv_transaction::Operation::Get(op) => OpResponse::new(self.execute_get(op).await?),
+            kv_transaction::Operation::Put(op) => OpResponse::new(self.execute_put(op).await?),
             kv_transaction::Operation::Delete(op) => {
-                TxnOpResponse::new(self.execute_delete(op).await?)
+                OpResponse::new(self.execute_delete(op).await?)
             }
             kv_transaction::Operation::DeleteByPrefix(op) => {
-                TxnOpResponse::new(self.execute_delete_by_prefix(op).await?)
+                OpResponse::new(self.execute_delete_by_prefix(op).await?)
             }
             kv_transaction::Operation::FetchIncreaseU64(op) => {
-                TxnOpResponse::new(self.execute_fetch_increase_u64(op).await?)
+                OpResponse::new(self.execute_fetch_increase_u64(op).await?)
             }
             kv_transaction::Operation::PutSequential(op) => {
-                TxnOpResponse::new(self.execute_put_sequential(op).await?)
+                OpResponse::new(self.execute_put_sequential(op).await?)
             }
         };
 
         Ok(resp)
     }
 
-    async fn execute_get(&self, op: &operation::Get) -> Result<pb::TxnGetResponse, io::Error> {
+    async fn execute_get(&self, op: &operation::Get) -> Result<op_response::Get, io::Error> {
         let sv = self.get_maybe_expired_kv_with_timing(&op.key).await?;
 
-        Ok(pb::TxnGetResponse {
+        Ok(op_response::Get {
             key: op.key.clone(),
-            value: sv.map(pb::SeqV::from),
+            value: sv,
         })
     }
 
-    async fn execute_put(&mut self, op: &operation::Put) -> Result<pb::TxnPutResponse, io::Error> {
+    async fn execute_put(&mut self, op: &operation::Put) -> Result<op_response::Put, io::Error> {
         let mut upsert =
             UpsertKV::update(op.key(), &op.payload.value).with(op.payload.to_meta_spec());
 
@@ -482,17 +482,17 @@ where SM: StateMachineApi<SysData> + 'static
 
         let (prev, result) = self.upsert_kv(&upsert).await?;
 
-        Ok(pb::TxnPutResponse {
+        Ok(op_response::Put {
             key: op.key().to_string(),
-            prev_value: prev.map(pb::SeqV::from),
-            current: result.map(pb::SeqV::from),
+            prev_value: prev,
+            current: result,
         })
     }
 
     async fn execute_delete(
         &mut self,
         op: &operation::Delete,
-    ) -> Result<pb::TxnDeleteResponse, io::Error> {
+    ) -> Result<op_response::Delete, io::Error> {
         let upsert = UpsertKV::delete(op.key());
 
         let upsert = if let Some(seq) = op.match_seq() {
@@ -504,17 +504,17 @@ where SM: StateMachineApi<SysData> + 'static
         let (prev, result) = self.upsert_kv(&upsert).await?;
         let is_deleted = prev.is_some() && result.is_none();
 
-        Ok(pb::TxnDeleteResponse {
+        Ok(op_response::Delete {
             key: op.key().to_string(),
             success: is_deleted,
-            prev_value: prev.map(pb::SeqV::from),
+            prev_value: prev,
         })
     }
 
     async fn execute_delete_by_prefix(
         &mut self,
         op: &operation::DeleteByPrefix,
-    ) -> Result<pb::TxnDeleteByPrefixResponse, io::Error> {
+    ) -> Result<op_response::DeleteByPrefix, io::Error> {
         let mut strm = self.list_kv_with_timing(&op.prefix).await?;
 
         let mut count = 0;
@@ -523,7 +523,7 @@ where SM: StateMachineApi<SysData> + 'static
             count += 1;
         }
 
-        Ok(pb::TxnDeleteByPrefixResponse {
+        Ok(op_response::DeleteByPrefix {
             prefix: op.prefix.clone(),
             count,
         })
@@ -532,7 +532,7 @@ where SM: StateMachineApi<SysData> + 'static
     async fn execute_fetch_increase_u64(
         &mut self,
         op: &operation::FetchIncreaseU64,
-    ) -> Result<pb::FetchIncreaseU64Response, io::Error> {
+    ) -> Result<op_response::FetchIncreaseU64, io::Error> {
         let before_seqv = self.get_maybe_expired_kv_with_timing(op.key()).await?;
 
         let before_seq = before_seqv.seq();
@@ -556,7 +556,7 @@ where SM: StateMachineApi<SysData> + 'static
 
         if let Some(match_seq) = op.match_seq() {
             if match_seq != before_seq {
-                let response = pb::FetchIncreaseU64Response::new_unchanged(
+                let response = op_response::FetchIncreaseU64::new_unchanged(
                     op.key(),
                     SeqV::new(before_seq, before),
                 );
@@ -573,7 +573,7 @@ where SM: StateMachineApi<SysData> + 'static
             self.upsert_kv(&upsert).await?
         };
 
-        let response = pb::FetchIncreaseU64Response::new(
+        let response = op_response::FetchIncreaseU64::new(
             op.key(),
             SeqV::new(before_seq, before),
             SeqV::new(result.seq(), after),
@@ -585,7 +585,7 @@ where SM: StateMachineApi<SysData> + 'static
     async fn execute_put_sequential(
         &mut self,
         op: &operation::PutSequential,
-    ) -> Result<pb::TxnPutResponse, io::Error> {
+    ) -> Result<op_response::Put, io::Error> {
         // Step 1. Get next sequence number
 
         let fetch_op = operation::FetchIncreaseU64 {
@@ -597,11 +597,7 @@ where SM: StateMachineApi<SysData> + 'static
         let fetch_response = self.execute_fetch_increase_u64(&fetch_op).await?;
         let next_seq = fetch_response.before;
 
-        let key = format!(
-            "{}{}",
-            op.prefix,
-            pb::PutSequential::format_seq_number(next_seq)
-        );
+        let key = op.build_key(next_seq);
 
         // Step 2. Insert the key
 
@@ -609,10 +605,10 @@ where SM: StateMachineApi<SysData> + 'static
 
         let (prev, result) = self.upsert_kv(&upsert).await?;
 
-        Ok(pb::TxnPutResponse {
+        Ok(op_response::Put {
             key,
-            prev_value: prev.map(pb::SeqV::from),
-            current: result.map(pb::SeqV::from),
+            prev_value: prev,
+            current: result,
         })
     }
 

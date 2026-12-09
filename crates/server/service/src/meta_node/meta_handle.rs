@@ -272,10 +272,10 @@ impl<SP: SpawnApi> MetaHandle<SP> {
                     GrpcHelper::internal_err(InvalidReply::new("expect AppliedState", &e))
                 })?;
 
-                let kv_reply: pb::KvTransactionReply = applied_state.try_into().map_err(|e| {
+                let kv_reply: kv_transaction::Reply = applied_state.try_into().map_err(|e| {
                     GrpcHelper::internal_err(InvalidReply::new("expect KvTransactionReply", &e))
                 })?;
-                let txn_reply: TxnReply = kv_reply.into_txn_reply(&txn);
+                let txn_reply: TxnReply = gt::txn_reply_to_pb(kv_reply, &txn);
 
                 Ok((ep, txn_reply))
             };
@@ -309,7 +309,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
             .await;
 
         match res {
-            Ok(inner) => inner,
+            Ok(inner) => inner.map(gt::kv_transaction_reply_to_pb),
             Err(stopped) => Err(Status::unavailable(stopped.to_string())),
         }
     }

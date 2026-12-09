@@ -46,7 +46,6 @@ use databend_meta_types::MetaNetworkError;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::node::Node;
 use databend_meta_types::protobuf::KvGetManyRequest;
-use databend_meta_types::protobuf::KvTransactionReply;
 use databend_meta_types::protobuf::StreamItem;
 use databend_meta_types::protobuf::WatchRequest;
 use databend_meta_types::protobuf::WatchResponse;
@@ -1640,7 +1639,7 @@ impl<SP: SpawnApi> MetaNode<SP> {
     pub async fn handle_kv_transaction(
         &self,
         txn: kv_transaction::Transaction,
-    ) -> Result<KvTransactionReply, Status> {
+    ) -> Result<kv_transaction::Reply, Status> {
         let leader = self.leader_or_forward().await?;
 
         let entry = LogEntry::new(Cmd::KvTransaction(txn));
@@ -1654,7 +1653,7 @@ impl<SP: SpawnApi> MetaNode<SP> {
             Err(e) => return Err(Status::internal(e.to_string())),
         };
 
-        let reply: KvTransactionReply = applied.try_into().expect("expect KvTransactionReply");
+        let reply: kv_transaction::Reply = applied.try_into().expect("expect KvTransactionReply");
 
         Ok(reply)
     }
