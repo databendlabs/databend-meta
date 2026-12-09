@@ -1,0 +1,20 @@
+[package]
+name = "databend-meta-grpc-types"
+description = "Types that the server reads and writes as JSON on MetaService, separate from the in-memory types"
+version = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+publish = { workspace = true }
+edition = { workspace = true }
+
+[dependencies]
+databend-meta-types = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+databend-meta-client = { workspace = true }
+databend-meta-types = { workspace = true, features = ["testing"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
