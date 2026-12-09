@@ -18,9 +18,7 @@ use std::marker::PhantomData;
 
 use fastrace::func_name;
 use log::debug;
-use sled::IVec;
 
-use crate::SledBytesError;
 use crate::SledKeySpace;
 
 /// SledTree is a wrapper of sled::Tree that provides access of more than one key-value
@@ -33,38 +31,6 @@ pub struct SledTree {
     pub name: String,
 
     pub tree: sled::Tree,
-}
-
-/// A key-value item stored in sled store.
-pub struct SledItem<KV: SledKeySpace> {
-    key: IVec,
-    value: IVec,
-    _p: PhantomData<KV>,
-}
-
-impl<KV: SledKeySpace> SledItem<KV> {
-    pub fn new(key: IVec, value: IVec) -> Self {
-        //
-        Self {
-            key,
-            value,
-            _p: Default::default(),
-        }
-    }
-
-    pub fn key(&self) -> Result<KV::K, SledBytesError> {
-        KV::deserialize_key(&self.key)
-    }
-
-    pub fn value(&self) -> Result<KV::V, SledBytesError> {
-        KV::deserialize_value(&self.value)
-    }
-
-    pub fn kv(&self) -> Result<(KV::K, KV::V), SledBytesError> {
-        let k = self.key()?;
-        let v = self.value()?;
-        Ok((k, v))
-    }
 }
 
 #[allow(clippy::type_complexity)]

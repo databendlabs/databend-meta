@@ -19,15 +19,12 @@
 //! It is used by raft for log and state machine storage.
 pub use bytes_error::SledBytesError;
 pub use db::drop_sled_db;
-pub use db::get_sled_db;
 pub use db::init_get_sled_db;
-pub use db::init_sled_db;
 pub use sled::IVec;
 pub use sled_key_space::SledKeySpace;
 pub use sled_serde::SledOrderedSerde;
 pub use sled_serde::SledSerde;
 pub use sled_tree::AsKeySpace;
-pub use sled_tree::SledItem;
 pub use sled_tree::SledTree;
 
 mod bytes_error;
