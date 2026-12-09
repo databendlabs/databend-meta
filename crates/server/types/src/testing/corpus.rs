@@ -509,7 +509,9 @@ fn pb_seq_v(seq: u64, data: &str, with_meta: bool) -> pb::SeqV {
     }
 }
 
-pub fn kv_transaction_replies() -> Cases<pb::KvTransactionReply> {
+/// The protobuf form of each case of [`kv_transaction_replies()`], by the
+/// same name.
+pub fn pb_kv_transaction_replies() -> Cases<pb::KvTransactionReply> {
     use pb::txn_op_response::Response;
 
     let response = |r| pb::TxnOpResponse { response: Some(r) };
@@ -557,6 +559,58 @@ pub fn kv_transaction_replies() -> Cases<pb::KvTransactionReply> {
     ])
 }
 
+fn seq_v(seq: u64, data: &str, with_meta: bool) -> SeqV {
+    let m = with_meta.then(|| meta(Some(TIME_MS + 10_000), Some(TIME_MS)));
+    SeqV::new_with_meta(seq, m, b(data))
+}
+
+pub fn kv_transaction_replies() -> Cases<kv_transaction::Reply> {
+    use kv_transaction::OpResponse;
+    use kv_transaction::op_response as r;
+
+    named([
+        ("no_branch", kv_transaction::Reply {
+            executed_branch: None,
+            responses: vec![],
+        }),
+        ("executed", kv_transaction::Reply {
+            executed_branch: Some(1),
+            responses: vec![
+                OpResponse::new(r::Get {
+                    key: s("k1"),
+                    value: Some(seq_v(1, "v1", true)),
+                }),
+                OpResponse::new(r::Get {
+                    key: s("k0"),
+                    value: None,
+                }),
+                OpResponse::new(r::Put {
+                    key: s("k2"),
+                    prev_value: Some(seq_v(2, "a", false)),
+                    current: Some(seq_v(3, "b", true)),
+                }),
+                OpResponse::new(r::Delete {
+                    key: s("k3"),
+                    success: true,
+                    prev_value: Some(seq_v(4, "", false)),
+                }),
+                OpResponse::new(r::DeleteByPrefix {
+                    prefix: s("p/"),
+                    count: 2,
+                }),
+                OpResponse::new(r::FetchIncreaseU64 {
+                    key: s("k5"),
+                    before_seq: 5,
+                    before: 7,
+                    after_seq: 6,
+                    after: 10,
+                }),
+                OpResponse { response: None },
+            ],
+        }),
+    ])
+}
+
 pub fn applied_states() -> Cases<AppliedState> {
     let mut cases = named([
         ("node/added", AppliedState::Node {
@@ -571,7 +625,7 @@ pub fn applied_states() -> Cases<AppliedState> {
     cases.extend(nested("kv", changes(), AppliedState::KV));
     cases.extend(nested(
         "kv_transaction_reply",
-        kv_transaction_replies(),
+        pb_kv_transaction_replies(),
         AppliedState::KvTransactionReply,
     ));
     cases.push((s("none"), AppliedState::None));

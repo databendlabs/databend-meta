@@ -151,9 +151,65 @@ pub struct PutSequential {
     pub payload: Payload,
 }
 
+impl PutSequential {
+    /// The key that this operation creates for sequence number `n`.
+    pub fn build_key(&self, n: u64) -> String {
+        format!("{}{}", self.prefix, Self::format_seq_number(n))
+    }
+
+    /// Format `n` as 21 digits in groups of 3 joined by `_`, so the keys
+    /// sort in the order of their numbers.
+    pub fn format_seq_number(n: u64) -> String {
+        format!("{:021}", n)
+            .chars()
+            .enumerate()
+            .fold(String::new(), |mut acc, (i, c)| {
+                if i > 0 && i % 3 == 0 {
+                    acc.push('_');
+                }
+                acc.push(c);
+                acc
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_format_seq_number() {
+        assert_eq!(
+            PutSequential::format_seq_number(u64::MAX),
+            "018_446_744_073_709_551_615"
+        );
+        assert_eq!(
+            PutSequential::format_seq_number(10_100_000_000_001_200_000),
+            "010_100_000_000_001_200_000"
+        );
+        assert_eq!(
+            PutSequential::format_seq_number(1_200_000),
+            "000_000_000_000_001_200_000"
+        );
+        assert_eq!(
+            PutSequential::format_seq_number(120_000),
+            "000_000_000_000_000_120_000"
+        );
+        assert_eq!(
+            PutSequential::format_seq_number(0),
+            "000_000_000_000_000_000_000"
+        );
+    }
+
+    #[test]
+    fn test_put_sequential_build_key() {
+        let op = PutSequential {
+            prefix: "q/".to_string(),
+            sequence_key: "q_seq".to_string(),
+            payload: Payload::just(b"v"),
+        };
+        assert_eq!(op.build_key(12), "q/000_000_000_000_000_000_012");
+    }
 
     #[test]
     fn test_payload_new() {

@@ -78,7 +78,10 @@ fn test_same_encoding_as_the_in_memory_types() {
     check::<_, rft::kv_transaction::Transaction>("kv_transaction", corpus::kv_transactions());
     check::<_, rft::LogEntry>("log_entry", corpus::log_entries());
 
-    check::<_, rft::KvTransactionReply>("kv_transaction_reply", corpus::kv_transaction_replies());
+    check::<_, rft::KvTransactionReply>(
+        "kv_transaction_reply",
+        corpus::pb_kv_transaction_replies(),
+    );
     check::<_, rft::AppliedState>("applied_state", corpus::applied_states());
 }
 
