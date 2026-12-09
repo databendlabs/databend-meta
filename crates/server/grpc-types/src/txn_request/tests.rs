@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_types::kv_transaction::Transaction;
 use databend_meta_types::protobuf as pb;
 use databend_meta_types::protobuf::boolean_expression::CombiningOperator;
 use databend_meta_types::protobuf::txn_condition;
@@ -173,30 +172,5 @@ fn test_display_as_the_client_request() {
     for txn in txn_requests() {
         let rust = txn_request_from_pb(txn.clone());
         assert_eq!(rust.to_string(), txn.to_string());
-    }
-}
-
-/// The in-memory request applies and encodes as the protobuf one did, while
-/// both paths exist.
-#[test]
-fn test_same_as_the_protobuf_paths() {
-    for txn in txn_requests() {
-        let rust = txn_request_from_pb(txn.clone());
-
-        assert_eq!(
-            Transaction::from(&rust),
-            Transaction::from(&txn),
-            "{txn}: applied transaction"
-        );
-        assert_eq!(
-            pb::RaftLogTxnRequest::from(rust.clone()),
-            pb::RaftLogTxnRequest::from(txn.clone()),
-            "{txn}: raft log form"
-        );
-        assert_eq!(
-            serde_json::to_string(&rust).unwrap(),
-            serde_json::to_string(&txn).unwrap(),
-            "{txn}: serde"
-        );
     }
 }

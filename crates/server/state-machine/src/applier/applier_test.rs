@@ -1225,9 +1225,9 @@ async fn test_apply_cmd_legacy_transaction() -> anyhow::Result<()> {
     let sm = StateMachine::default();
     let mut a = sm.new_applier().await;
 
-    use databend_meta_types::TxnCondition;
-    use databend_meta_types::TxnOp;
-    use databend_meta_types::TxnRequest;
+    use databend_meta_types::txn_request::TxnCondition;
+    use databend_meta_types::txn_request::TxnOp;
+    use databend_meta_types::txn_request::TxnRequest;
 
     let txn = TxnRequest::new(vec![TxnCondition::eq_seq("k1", 0)], vec![TxnOp::put(
         "k1",

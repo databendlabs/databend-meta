@@ -26,6 +26,7 @@
 
 // Re-exported for downstream crates, which reach the store through `databend_meta::`.
 // `raft_log` is not available as an alias: it names the external WAL crate.
+pub extern crate databend_meta_grpc_types as grpc_types;
 pub extern crate databend_meta_leveled_store as leveled_store;
 pub extern crate databend_meta_metrics as metrics;
 pub extern crate databend_meta_raft_config as raft_config;
