@@ -54,29 +54,6 @@ pub enum RaftStateValue {
     Committed(Option<st::LogId>),
 }
 
-impl RaftStateValue {
-    pub fn node_id(&self) -> NodeId {
-        match self {
-            RaftStateValue::NodeId(x) => *x,
-            _ => panic!("expect NodeId"),
-        }
-    }
-
-    pub fn vote(&self) -> st::Vote {
-        match self {
-            RaftStateValue::HardState(x) => *x,
-            _ => panic!("expect HardState"),
-        }
-    }
-
-    pub fn committed(&self) -> Option<st::LogId> {
-        match self {
-            RaftStateValue::Committed(x) => *x,
-            _ => panic!("expect Committed"),
-        }
-    }
-}
-
 impl SledOrderedSerde for RaftStateKey {
     fn ser(&self) -> Result<IVec, SledBytesError> {
         let i = match self {
@@ -178,33 +155,5 @@ mod tests {
     #[test]
     fn test_value_de_rejects_malformed_json() {
         assert!(RaftStateValue::de(b"not-json").is_err());
-    }
-
-    #[test]
-    fn test_value_accessors() {
-        assert_eq!(RaftStateValue::NodeId(7).node_id(), 7);
-
-        assert_eq!(RaftStateValue::HardState(vote()).vote(), vote());
-
-        let committed = RaftStateValue::Committed(Some(log_id()));
-        assert_eq!(committed.committed(), Some(log_id()));
-    }
-
-    #[test]
-    #[should_panic(expected = "expect NodeId")]
-    fn test_node_id_of_a_non_node_id_value_panics() {
-        RaftStateValue::Committed(None).node_id();
-    }
-
-    #[test]
-    #[should_panic(expected = "expect HardState")]
-    fn test_vote_of_a_non_hard_state_value_panics() {
-        RaftStateValue::NodeId(7).vote();
-    }
-
-    #[test]
-    #[should_panic(expected = "expect Committed")]
-    fn test_committed_of_a_non_committed_value_panics() {
-        RaftStateValue::NodeId(7).committed();
     }
 }
