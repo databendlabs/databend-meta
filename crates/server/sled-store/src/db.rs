@@ -50,7 +50,7 @@ impl GlobalSledDb {
 static GLOBAL_SLED: LazyLock<Arc<Mutex<Option<GlobalSledDb>>>> =
     LazyLock::new(|| Arc::new(Mutex::new(None)));
 
-pub fn init_sled_db(path: String, cache_size: u64) {
+fn init_sled_db(path: String, cache_size: u64) {
     let (inited_as_temp, curr_path) = {
         let mut g = GLOBAL_SLED.as_ref().lock().unwrap();
         if let Some(gdb) = g.as_ref() {
@@ -74,7 +74,7 @@ pub fn init_sled_db(path: String, cache_size: u64) {
     }
 }
 
-pub fn get_sled_db() -> sled::Db {
+fn get_sled_db() -> sled::Db {
     {
         let guard = GLOBAL_SLED.as_ref().lock().unwrap();
         let glb_opt = guard.as_ref();
