@@ -14,7 +14,6 @@
 
 //! sled_key_space defines several key-value types to be used in sled::Tree, as an raft storage impl.
 
-use std::fmt::Debug;
 use std::ops::Bound;
 use std::ops::RangeBounds;
 
@@ -35,10 +34,10 @@ pub trait SledKeySpace {
     const NAME: &'static str;
 
     /// Type for key.
-    type K: SledOrderedSerde + Debug;
+    type K: SledOrderedSerde;
 
     /// Type for value.
-    type V: SledSerde + Debug;
+    type V: SledSerde;
 
     fn serialize_key(k: &Self::K) -> Result<sled::IVec, SledBytesError> {
         let b = <Self::K as SledOrderedSerde>::ser(k)?;
