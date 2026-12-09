@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fmt;
-
 use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledOrderedSerde;
@@ -41,22 +39,6 @@ pub enum StateMachineMetaValue {
     LogId(st::LogId),
     Bool(bool),
     Membership(st::StoredMembership),
-}
-
-impl fmt::Display for StateMachineMetaKey {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            StateMachineMetaKey::LastApplied => {
-                write!(f, "last-applied")
-            }
-            StateMachineMetaKey::Initialized => {
-                write!(f, "initialized")
-            }
-            StateMachineMetaKey::LastMembership => {
-                write!(f, "last-membership")
-            }
-        }
-    }
 }
 
 impl SledOrderedSerde for StateMachineMetaKey {

@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::fmt;
-
 use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledOrderedSerde;
@@ -32,7 +30,7 @@ pub enum LogMetaKey {
     /// Because raft replication requires logs to be consecutive.
     LastPurged,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, derive_more::TryInto)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LogMetaValue {
     LogId(st::LogId),
 }
@@ -41,16 +39,6 @@ impl LogMetaValue {
     pub fn log_id(&self) -> st::LogId {
         match self {
             LogMetaValue::LogId(log_id) => *log_id,
-        }
-    }
-}
-
-impl fmt::Display for LogMetaKey {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            LogMetaKey::LastPurged => {
-                write!(f, "last-purged")
-            }
         }
     }
 }
