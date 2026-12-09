@@ -36,6 +36,7 @@ mod match_seq;
 mod meta_spec;
 mod request;
 mod seq_v;
+mod txn_reply;
 mod txn_request;
 mod upsert_kv;
 
@@ -50,6 +51,8 @@ pub use request::KvReadV1Request;
 pub use request::ListKVReq;
 pub use request::MGetKVReq;
 pub use seq_v::SeqV;
+pub use txn_reply::kv_transaction_reply_to_pb;
+pub use txn_reply::txn_reply_to_pb;
 pub use txn_request::txn_request_from_pb;
 pub use upsert_kv::Operation;
 pub use upsert_kv::UpsertKV;
