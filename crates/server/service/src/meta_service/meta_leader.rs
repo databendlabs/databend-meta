@@ -19,7 +19,6 @@ use std::time::SystemTime;
 
 use anyerror::AnyError;
 use databend_base::counter::Counter;
-use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_kvapi::KVApi;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_kvapi::ListOptions;
@@ -51,6 +50,7 @@ use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
 use crate::message::JoinRequest;
 use crate::message::LeaveRequest;
+use crate::message::ReadRequest;
 use crate::meta_node::meta_node::MetaRaft;
 use crate::meta_service::MetaNode;
 use crate::meta_service::meta_operation_error::MetaOperationError;
@@ -128,20 +128,20 @@ impl<SP: SpawnApi> Handler<ForwardRequestBody> for MetaLeader<'_, SP> {
 }
 
 #[async_trait::async_trait]
-impl<SP: SpawnApi> Handler<MetaGrpcReadReq> for MetaLeader<'_, SP> {
+impl<SP: SpawnApi> Handler<ReadRequest> for MetaLeader<'_, SP> {
     #[fastrace::trace]
     async fn handle(
         &self,
-        req: ForwardRequest<MetaGrpcReadReq>,
+        req: ForwardRequest<ReadRequest>,
     ) -> Result<BoxStream<StreamItem>, MetaOperationError> {
         let id = self.sto.id;
-        debug!("id={} handle(MetaGrpcReadReq): {:?}", id, req);
+        debug!("id={} handle(ReadRequest): {:?}", id, req);
 
         let sm = self.sto.get_state_machine();
         let kv_api = sm.kv_api();
 
         match req.body {
-            MetaGrpcReadReq::GetKV(req) => {
+            ReadRequest::GetKV(req) => {
                 let v = kv_api.get_kv(&req.key).await.map_err(|e| {
                     MetaOperationError::from(MetaDataReadError::new("get_kv", &req.key, &e))
                 })?;
@@ -150,7 +150,7 @@ impl<SP: SpawnApi> Handler<MetaGrpcReadReq> for MetaLeader<'_, SP> {
                 Ok(futures::stream::iter([Ok(item)]).boxed())
             }
 
-            MetaGrpcReadReq::MGetKV(req) => {
+            ReadRequest::MGetKV(req) => {
                 let strm = kv_api.get_kv_stream(&req.keys).await.map_err(|e| {
                     MetaOperationError::from(MetaDataReadError::new("get_kv_stream", "", &e))
                 })?;
@@ -158,7 +158,7 @@ impl<SP: SpawnApi> Handler<MetaGrpcReadReq> for MetaLeader<'_, SP> {
                 Ok(strm.map_err(|e| Status::internal(e.to_string())).boxed())
             }
 
-            MetaGrpcReadReq::ListKV(req) => {
+            ReadRequest::ListKV(req) => {
                 let strm = kv_api
                     .list_kv(ListOptions::unlimited(&req.prefix))
                     .await

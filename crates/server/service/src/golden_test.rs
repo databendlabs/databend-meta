@@ -25,9 +25,7 @@ use std::path::PathBuf;
 use anyerror::AnyError;
 use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_client::MetaGrpcReq;
-use databend_meta_kvapi::GetKVReq;
-use databend_meta_kvapi::ListKVReq;
-use databend_meta_kvapi::MGetKVReq;
+use databend_meta_grpc_types as gt;
 use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_raft_types as rft;
 use databend_meta_types::ConnectionError;
@@ -53,11 +51,17 @@ use databend_meta_types::testing::corpus::node;
 use databend_meta_types::testing::golden;
 use tonic::IntoRequest;
 
+use crate::api::grpc::grpc_service::kv_api_reply;
+use crate::api::grpc::grpc_service::parse_kv_api_request;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
+use crate::message::GetKVReq;
 use crate::message::JoinRequest;
 use crate::message::LeaveRequest;
+use crate::message::ListKVReq;
+use crate::message::MGetKVReq;
+use crate::message::ReadRequest;
 use crate::util::reply_to_api_result;
 
 fn path(name: &str) -> PathBuf {
@@ -73,8 +77,7 @@ fn err(e: impl ToString) -> String {
     e.to_string()
 }
 
-/// The client's read request types, which `MetaGrpcReadReq` holds; the
-/// leader-side `ForwardRequestBody` holds kvapi's copies of them.
+/// The client's read requests, as the client sends them to `KvReadV1`.
 fn read_requests() -> Cases<MetaGrpcReadReq> {
     use databend_meta_client::GetKVReq;
     use databend_meta_client::ListKVReq;
@@ -155,16 +158,31 @@ fn test_golden_forward_request() {
 /// `RaftService.KvReadV1`, by which a follower forwards a client read.
 #[test]
 fn test_golden_forward_read_request() {
-    let cases: Cases<ForwardRequest<MetaGrpcReadReq>> = read_requests()
-        .into_iter()
-        .map(|(n, r)| (n, forward(r)))
-        .collect();
+    let cases: Cases<ForwardRequest<ReadRequest>> = vec![
+        (s("get_kv"), forward(ReadRequest::GetKV(GetKVReq::new("k")))),
+        (
+            s("mget_kv"),
+            forward(ReadRequest::MGetKV(MGetKVReq::new(["k1", "k2"]))),
+        ),
+        (
+            s("list_kv"),
+            forward(ReadRequest::ListKV(ListKVReq::new("p/"))),
+        ),
+    ];
 
     golden::check(
         path("raft_forward_read_request.txt"),
         &cases,
-        |r| GrpcHelper::encode_raft_request(r).unwrap().data,
-        |s| GrpcHelper::parse::<ForwardRequest<MetaGrpcReadReq>>(s).map_err(err),
+        |r| {
+            let req: tonic::Request<RaftRequest> = r.clone().into_request();
+            req.into_inner().data
+        },
+        |s| {
+            let req = RaftRequest {
+                data: s.to_string(),
+            };
+            ForwardRequest::<ReadRequest>::try_from(req).map_err(err)
+        },
     );
 }
 
@@ -349,7 +367,8 @@ fn test_golden_legacy_append_entries_request() {
     );
 }
 
-/// The legacy `KvApi` request: `RaftRequest.data` of a client's upsert.
+/// The legacy `KvApi` request: `RaftRequest.data` of a client's upsert,
+/// encoded by the client and decoded by the server.
 #[test]
 fn test_golden_kv_api_request() {
     let cases: Cases<MetaGrpcReq> = corpus::upsert_kvs()
@@ -362,22 +381,23 @@ fn test_golden_kv_api_request() {
         &cases,
         |r| r.to_raft_request().unwrap().data,
         |s| {
-            let req = tonic::Request::new(RaftRequest {
+            let req = RaftRequest {
                 data: s.to_string(),
-            });
-            let req: Result<MetaGrpcReq, tonic::Status> = req.try_into();
-            req.map_err(err)
+            };
+            let gt::KvApiRequest::UpsertKV(upsert) = parse_kv_api_request(req).map_err(err)?;
+            Ok(MetaGrpcReq::UpsertKV(upsert.into()))
         },
     );
 }
 
-/// The legacy `KvApi` reply: `RaftReply.data` of an upsert.
+/// The legacy `KvApi` reply: `RaftReply.data` of an upsert, encoded by the
+/// server and decoded by the client.
 #[test]
 fn test_golden_kv_api_reply() {
     golden::check(
         path("grpc_kv_api_reply.txt"),
         &corpus::changes(),
-        |r: &UpsertKVReply| RaftReply::new(r).data,
+        |r: &UpsertKVReply| kv_api_reply(r.clone()).data,
         |s| {
             let reply = RaftReply {
                 data: s.to_string(),
@@ -388,9 +408,14 @@ fn test_golden_kv_api_reply() {
     );
 }
 
-/// The legacy `KvReadV1` request, as `RaftRequest.data`.
+/// The `KvReadV1` request, as `RaftRequest.data`: encoded by the client and
+/// decoded by the server.
 #[test]
 fn test_golden_kv_read_v1_request() {
+    use databend_meta_client::GetKVReq;
+    use databend_meta_client::ListKVReq;
+    use databend_meta_client::MGetKVReq;
+
     golden::check(
         path("grpc_kv_read_v1_request.txt"),
         &read_requests(),
@@ -399,7 +424,13 @@ fn test_golden_kv_read_v1_request() {
             let req = tonic::Request::new(RaftRequest {
                 data: s.to_string(),
             });
-            GrpcHelper::parse_req::<MetaGrpcReadReq>(req).map_err(err)
+            let req = GrpcHelper::parse_req::<gt::KvReadV1Request>(req).map_err(err)?;
+            let req = match ReadRequest::from(req) {
+                ReadRequest::GetKV(r) => MetaGrpcReadReq::GetKV(GetKVReq { key: r.key }),
+                ReadRequest::MGetKV(r) => MetaGrpcReadReq::MGetKV(MGetKVReq { keys: r.keys }),
+                ReadRequest::ListKV(r) => MetaGrpcReadReq::ListKV(ListKVReq { prefix: r.prefix }),
+            };
+            Ok(req)
         },
     );
 }

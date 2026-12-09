@@ -18,6 +18,7 @@ chrono = { workspace = true }
 databend-base = { workspace = true }
 databend-meta-base = { workspace = true }
 databend-meta-client = { workspace = true }
+databend-meta-grpc-types = { workspace = true }
 databend-meta-kvapi = { workspace = true }
 databend-meta-leveled-store = { workspace = true }
 databend-meta-metrics = { workspace = true }

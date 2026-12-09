@@ -13,11 +13,14 @@
 // limitations under the License.
 
 use databend_meta_client::RequestFor;
+use databend_meta_types::protobuf::StreamItem;
 use databend_meta_types::raft_types::NodeId;
+use tonic::codegen::BoxStream;
 
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
+use crate::message::ReadRequest;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
 use crate::meta_service::meta_operation_error::MetaOperationError;
 
@@ -43,4 +46,8 @@ pub trait Forwarder<Req: RequestFor> {
 
 impl RequestFor for ForwardRequestBody {
     type Reply = ForwardResponse;
+}
+
+impl RequestFor for ReadRequest {
+    type Reply = BoxStream<StreamItem>;
 }

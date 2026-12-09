@@ -14,8 +14,9 @@
 
 //! The types meta nodes send each other as JSON over `RaftService`, and their
 //! conversions to and from the in-memory types of `databend-meta-types`:
-//! the `Forward` request and reply, the legacy `AppendEntries` request, and
-//! `Commit.sys_data` of `InstallSnapshotV004`.
+//! the `Forward` request and reply, the forwarded `KvReadV1` request, the
+//! legacy `AppendEntries` request, and `Commit.sys_data` of
+//! `InstallSnapshotV004`.
 //!
 //! Each type here copies the serde shape of the in-memory type it stands for:
 //! field names and order, `#[serde(...)]` attributes and field types. A change
@@ -61,6 +62,7 @@ pub use forward::JoinRequest;
 pub use forward::LeaveRequest;
 pub use forward::ListKVReq;
 pub use forward::MGetKVReq;
+pub use forward::ReadRequest;
 pub use kv_meta::KVMeta;
 pub use log_entry::LogEntry;
 pub use log_id::CommittedLeaderId;

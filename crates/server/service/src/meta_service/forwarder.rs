@@ -14,7 +14,6 @@
 
 //! Forward request to another node
 
-use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::MetaNetworkError;
 use databend_meta_types::protobuf::StreamItem;
@@ -25,6 +24,7 @@ use tonic::codegen::BoxStream;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
+use crate::message::ReadRequest;
 use crate::meta_node::meta_node::MetaRaft;
 use crate::meta_service::MetaNode;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
@@ -100,12 +100,12 @@ impl<SP: SpawnApi> Forwarder<ForwardRequestBody> for MetaForwarder<'_, SP> {
 }
 
 #[async_trait::async_trait]
-impl<SP: SpawnApi> Forwarder<MetaGrpcReadReq> for MetaForwarder<'_, SP> {
+impl<SP: SpawnApi> Forwarder<ReadRequest> for MetaForwarder<'_, SP> {
     #[fastrace::trace]
     async fn forward(
         &self,
         target: NodeId,
-        req: ForwardRequest<MetaGrpcReadReq>,
+        req: ForwardRequest<ReadRequest>,
     ) -> Result<BoxStream<StreamItem>, ForwardRPCError> {
         debug!("forward ReadRequest to: {} {:?}", target, req);
 
