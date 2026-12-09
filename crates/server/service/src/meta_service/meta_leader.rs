@@ -19,9 +19,6 @@ use std::time::SystemTime;
 
 use anyerror::AnyError;
 use databend_base::counter::Counter;
-use databend_meta_kvapi::KVApi;
-use databend_meta_kvapi::KvApiExt;
-use databend_meta_kvapi::ListOptions;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
@@ -96,31 +93,29 @@ impl<SP: SpawnApi> Handler<ForwardRequestBody> for MetaLeader<'_, SP> {
 
             ForwardRequestBody::GetKV(req) => {
                 let sm = self.sto.get_state_machine();
-                let v = sm.kv_api().get_kv(&req.key).await.map_err(|e| {
+                let v = sm.get_kv(&req.key).await.map_err(|e| {
                     MetaOperationError::from(MetaDataReadError::new("get_kv", &req.key, &e))
                 })?;
                 Ok(ForwardResponse::GetKV(v))
             }
             ForwardRequestBody::MGetKV(req) => {
                 let sm = self.sto.get_state_machine();
-                let v = sm.kv_api().mget_kv(&req.keys).await.map_err(|e| {
+                let v = sm.mget_kv(&req.keys).await.map_err(|e| {
                     MetaOperationError::from(MetaDataReadError::new("mget_kv", "", &e))
                 })?;
                 Ok(ForwardResponse::MGetKV(v))
             }
             ForwardRequestBody::ListKV(req) => {
                 let sm = self.sto.get_state_machine();
-                let v = sm
-                    .kv_api()
-                    .list_kv_collect(ListOptions::unlimited(&req.prefix))
-                    .await
-                    .map_err(|e| {
-                        MetaOperationError::from(MetaDataReadError::new(
-                            "list_kv_collect",
-                            &req.prefix,
-                            &e,
-                        ))
-                    })?;
+                let read_err = |e: io::Error| {
+                    MetaOperationError::from(MetaDataReadError::new(
+                        "list_kv_collect",
+                        &req.prefix,
+                        &e,
+                    ))
+                };
+                let strm = sm.list_kv(&req.prefix, None).await.map_err(read_err)?;
+                let v = strm.try_collect().await.map_err(read_err)?;
                 Ok(ForwardResponse::ListKV(v))
             }
         }
@@ -138,11 +133,10 @@ impl<SP: SpawnApi> Handler<ReadRequest> for MetaLeader<'_, SP> {
         debug!("id={} handle(ReadRequest): {:?}", id, req);
 
         let sm = self.sto.get_state_machine();
-        let kv_api = sm.kv_api();
 
         match req.body {
             ReadRequest::GetKV(req) => {
-                let v = kv_api.get_kv(&req.key).await.map_err(|e| {
+                let v = sm.get_kv(&req.key).await.map_err(|e| {
                     MetaOperationError::from(MetaDataReadError::new("get_kv", &req.key, &e))
                 })?;
 
@@ -151,22 +145,24 @@ impl<SP: SpawnApi> Handler<ReadRequest> for MetaLeader<'_, SP> {
             }
 
             ReadRequest::MGetKV(req) => {
-                let strm = kv_api.get_kv_stream(&req.keys).await.map_err(|e| {
-                    MetaOperationError::from(MetaDataReadError::new("get_kv_stream", "", &e))
-                })?;
+                let keys = futures::stream::iter(req.keys).map(Ok).boxed();
+                let strm = sm.get_many_kv(keys);
 
-                Ok(strm.map_err(|e| Status::internal(e.to_string())).boxed())
+                Ok(strm
+                    .map_ok(StreamItem::from)
+                    .map_err(|e| Status::internal(e.to_string()))
+                    .boxed())
             }
 
             ReadRequest::ListKV(req) => {
-                let strm = kv_api
-                    .list_kv(ListOptions::unlimited(&req.prefix))
-                    .await
-                    .map_err(|e| {
-                        MetaOperationError::from(MetaDataReadError::new("list_kv", &req.prefix, &e))
-                    })?;
+                let strm = sm.list_kv(&req.prefix, None).await.map_err(|e| {
+                    MetaOperationError::from(MetaDataReadError::new("list_kv", &req.prefix, &e))
+                })?;
 
-                Ok(strm.map_err(|e| Status::internal(e.to_string())).boxed())
+                Ok(strm
+                    .map_ok(StreamItem::from)
+                    .map_err(|e| Status::internal(e.to_string()))
+                    .boxed())
             }
         }
     }
@@ -337,19 +333,16 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
         prefix: &str,
         limit: Option<u64>,
     ) -> Result<BoxStream<StreamItem>, io::Error> {
-        let strm = self
-            .sto
-            .get_state_machine()
-            .kv_api()
-            .list_kv(ListOptions::new(prefix, limit))
-            .await?;
-        let strm = strm.map_err(|e| Status::internal(e.to_string()));
+        let strm = self.sto.get_state_machine().list_kv(prefix, limit).await?;
+        let strm = strm
+            .map_ok(StreamItem::from)
+            .map_err(|e| Status::internal(e.to_string()));
         Ok(strm.boxed())
     }
 
     /// Get multiple key-value pairs by streaming keys.
     ///
-    /// Processes keys lazily as they arrive, delegating to `KVApi::get_many_kv`.
+    /// Processes keys lazily as they arrive, delegating to `StateMachine::get_many_kv`.
     /// Errors from the input stream are propagated to the output stream.
     /// Returns a `BoxStream<StreamItem>` (tonic's BoxStream yields `Result<StreamItem, Status>`).
     pub async fn kv_get_many(
@@ -362,16 +355,13 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
                 .map_err(|e| io::Error::other(e.to_string()))
         });
 
-        // Delegate to KVApi which handles error propagation
-        let strm = self
-            .sto
-            .get_state_machine()
-            .kv_api()
-            .get_many_kv(keys.boxed())
-            .await?;
+        // The state machine passes on an error of the input stream
+        let strm = self.sto.get_state_machine().get_many_kv(keys.boxed());
 
         // Convert io::Error to Status for the output stream
-        let strm = strm.map(|res| res.map_err(|e| Status::internal(e.to_string())));
+        let strm = strm
+            .map_ok(StreamItem::from)
+            .map_err(|e| Status::internal(e.to_string()));
         Ok(Box::pin(strm))
     }
 }

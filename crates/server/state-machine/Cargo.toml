@@ -10,7 +10,6 @@ edition = { workspace = true }
 [dependencies]
 async-trait = { workspace = true }
 databend-base = { workspace = true }
-databend-meta-kvapi = { workspace = true }
 databend-meta-leveled-store = { workspace = true }
 databend-meta-metrics = { workspace = true }
 databend-meta-raft-config = { workspace = true }
