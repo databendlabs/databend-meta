@@ -21,6 +21,7 @@ pub mod convert;
 mod display;
 mod legacy;
 pub mod operation;
+mod raft_log;
 
 use serde::Deserialize;
 use serde::Serialize;
