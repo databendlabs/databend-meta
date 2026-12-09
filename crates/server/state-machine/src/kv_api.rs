@@ -12,20 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! The read API of the state machine. It returns the in-memory `SeqV`, and
+//! the gRPC services build their messages from it.
+//!
+//! Every read skips tombstones, and records that have expired by the local
+//! clock.
+
 use std::future;
 use std::io;
 use std::sync::Arc;
 
-use databend_meta_kvapi as kvapi;
-use databend_meta_kvapi::KVStream;
-use databend_meta_kvapi::ListOptions;
-use databend_meta_kvapi::limit_stream;
-use databend_meta_leveled_store::mvcc::read_view::StateMachineReadView;
 use databend_meta_leveled_store::util::add_cooperative_yielding;
 use databend_meta_types::SeqV;
-use databend_meta_types::TxnReply;
-use databend_meta_types::TxnRequest;
-use databend_meta_types::protobuf::StreamItem;
+use futures_util::StreamExt;
 use futures_util::TryStreamExt;
 use futures_util::stream::BoxStream;
 use map_api::mvcc::ViewRange;
@@ -37,25 +36,57 @@ use crate::utils::prefix_right_bound;
 use crate::utils::seq_marked_to_seqv;
 use crate::utils::since_epoch_millis;
 
-/// A wrapper that implements KVApi **readonly** methods for the state machine.
-pub struct StateMachineKVApi<'a> {
-    pub(crate) sm: &'a StateMachine,
-}
+/// A stream of read results that ends at its first error.
+pub type ReadStream<T> = BoxStream<'static, Result<T, io::Error>>;
 
-#[async_trait::async_trait]
-impl kvapi::KVApi for StateMachineKVApi<'_> {
-    type Error = io::Error;
+impl StateMachine {
+    /// Get the value of `key`.
+    pub async fn get_kv(&self, key: &str) -> Result<Option<SeqV>, io::Error> {
+        let local_now_ms = since_epoch_millis();
+        let got = self.to_read_view().get(UserKey::new(key)).await?;
+        Ok(non_expired(got.into(), local_now_ms))
+    }
 
-    async fn list_kv(
+    /// Get the value of each of `keys`, in their order.
+    pub async fn mget_kv(&self, keys: &[String]) -> Result<Vec<Option<SeqV>>, io::Error> {
+        let keys = futures_util::stream::iter(keys.to_vec()).map(Ok).boxed();
+        self.get_many_kv(keys)
+            .map_ok(|(_key, value)| value)
+            .try_collect()
+            .await
+    }
+
+    /// Get the value of each key that `keys` yields, in their order, with the
+    /// key.
+    ///
+    /// The keys are read from one view of the state machine. An error that
+    /// `keys` yields is passed on, and ends the stream.
+    pub fn get_many_kv(&self, keys: ReadStream<String>) -> ReadStream<(String, Option<SeqV>)> {
+        let local_now_ms = since_epoch_millis();
+        let read_view = Arc::new(self.to_read_view());
+
+        fail_fast(keys)
+            .and_then(move |key| {
+                let read_view = read_view.clone();
+                async move {
+                    let got = read_view.get(UserKey::new(key.clone())).await?;
+                    Ok((key, non_expired(got.into(), local_now_ms)))
+                }
+            })
+            .boxed()
+    }
+
+    /// List the records whose keys start with `prefix`, in key order, at most
+    /// `limit` of them.
+    pub async fn list_kv(
         &self,
-        opts: ListOptions<'_, str>,
-    ) -> Result<KVStream<Self::Error>, Self::Error> {
-        let prefix = opts.prefix;
-        let limit = opts.limit;
+        prefix: &str,
+        limit: Option<u64>,
+    ) -> Result<ReadStream<(String, SeqV)>, io::Error> {
         let local_now_ms = since_epoch_millis();
 
         // get an unchanging readonly view
-        let read_view = self.sm.data().to_read_view();
+        let read_view = self.data().to_read_view();
 
         let p = prefix.to_string();
 
@@ -67,80 +98,46 @@ impl kvapi::KVApi for StateMachineKVApi<'_> {
             read_view.range(UserKey::new(&p)..).await?
         };
 
-        let strm = add_cooperative_yielding(strm, format!("StateMachineKVApi::list_kv: {prefix}"))
+        let strm = add_cooperative_yielding(strm, format!("StateMachine::list_kv: {prefix}"))
             // Skip tombstone
             .try_filter_map(|(k, marked)| future::ready(Ok(seq_marked_to_seqv(k, marked))))
             // Skip expired
-            .try_filter(move |(_k, v)| future::ready(!v.is_expired(local_now_ms)))
-            .map_ok(StreamItem::from);
+            .try_filter(move |(_k, v)| future::ready(!v.is_expired(local_now_ms)));
 
-        Ok(limit_stream(strm, limit))
-    }
-
-    async fn get_many_kv(
-        &self,
-        keys: BoxStream<'static, Result<String, Self::Error>>,
-    ) -> Result<KVStream<Self::Error>, Self::Error> {
-        let local_now_ms = since_epoch_millis();
-        Ok(state_machine_read_view_get_many_kv(
-            self.sm.to_read_view(),
-            keys,
-            local_now_ms,
-        ))
-    }
-
-    async fn transaction(&self, _txn: TxnRequest) -> Result<TxnReply, Self::Error> {
-        unreachable!("write operation SM2KVApi::transaction is disabled")
+        let strm = match limit {
+            Some(n) => strm.take(n as usize).boxed(),
+            None => strm.boxed(),
+        };
+        Ok(strm)
     }
 }
 
-impl StateMachineKVApi<'_> {
-    fn non_expired<V>(seq_value: Option<SeqV<V>>, now_ms: u64) -> Option<SeqV<V>> {
-        if seq_value.is_expired(now_ms) {
+fn non_expired<V>(seq_value: Option<SeqV<V>>, now_ms: u64) -> Option<SeqV<V>> {
+    if seq_value.is_expired(now_ms) {
+        None
+    } else {
+        seq_value
+    }
+}
+
+/// Yield the items of `strm` up to and including its first error.
+fn fail_fast<T>(strm: ReadStream<T>) -> impl futures_util::Stream<Item = Result<T, io::Error>> {
+    strm.scan(false, |stop, item| {
+        future::ready(if *stop {
             None
         } else {
-            seq_value
-        }
-    }
-}
-
-/// A helper function that get many keys from a stream of keys.
-///
-/// The input stream may contain errors; errors are propagated to the output stream.
-/// The stream terminates immediately after the first error (fail-fast).
-fn state_machine_read_view_get_many_kv(
-    read_view: StateMachineReadView,
-    keys: BoxStream<'static, Result<String, io::Error>>,
-    local_now_ms: u64,
-) -> KVStream<io::Error> {
-    use databend_meta_kvapi::fail_fast;
-    use futures_util::StreamExt;
-    use futures_util::TryStreamExt;
-
-    let read_view = Arc::new(read_view);
-
-    fail_fast(keys)
-        .and_then(move |key| {
-            let read_view = read_view.clone();
-            async move {
-                let got = read_view.get(UserKey::new(key.clone())).await?;
-                let seqv: Option<SeqV> = got.into();
-                let non_expired = StateMachineKVApi::non_expired(seqv, local_now_ms);
-                Ok(StreamItem::from((key, non_expired)))
-            }
+            *stop = item.is_err();
+            Some(item)
         })
-        .boxed()
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use databend_meta_kvapi::KVApi;
     use databend_meta_types::KVMeta;
     use databend_meta_types::SeqV;
     use databend_meta_types::UpsertKV;
     use databend_meta_types::normalize_meta::NormalizeMeta;
-    use futures_util::StreamExt;
-    use futures_util::TryStreamExt;
 
     use super::*;
 
@@ -162,9 +159,8 @@ mod tests {
             Ok("first".to_string()),
         ])
         .boxed();
-        let stream = sm.kv_api().get_many_kv(keys).await?;
-        let got = stream
-            .map_ok(|item| item.into_option_pair())
+        let got = sm
+            .get_many_kv(keys)
             .try_collect::<Vec<_>>()
             .await?
             .into_iter()
@@ -180,12 +176,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_get_kv_and_mget_kv() -> anyhow::Result<()> {
+        let sm = StateMachine::default();
+        let mut applier = sm.new_applier().await;
+        applier.upsert_kv(&UpsertKV::update("a", b"one")).await?;
+        applier.upsert_kv(&UpsertKV::update("b", b"two")).await?;
+        applier.commit().await?;
+
+        assert_eq!(
+            sm.get_kv("a").await?.without_proposed_at(),
+            Some(SeqV::new(1, b"one".to_vec()))
+        );
+        assert_eq!(sm.get_kv("missing").await?, None);
+
+        let keys = ["b", "missing", "a"].map(String::from);
+        assert_eq!(sm.mget_kv(&keys).await?.without_proposed_at(), vec![
+            Some(SeqV::new(2, b"two".to_vec())),
+            None,
+            Some(SeqV::new(1, b"one".to_vec())),
+        ]);
+        assert_eq!(sm.mget_kv(&[]).await?, vec![]);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_get_many_kv_forwards_input_errors() -> anyhow::Result<()> {
         let sm = StateMachine::default();
         let keys =
             futures_util::stream::iter(vec![Err(std::io::Error::other("input failure"))]).boxed();
-        let stream = sm.kv_api().get_many_kv(keys).await?;
-        let error = stream.try_collect::<Vec<_>>().await.unwrap_err();
+        let error = sm
+            .get_many_kv(keys)
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap_err();
 
         assert_eq!(error.kind(), std::io::ErrorKind::Other);
         assert_eq!(error.to_string(), "input failure");
@@ -197,11 +220,8 @@ mod tests {
         let expired = SeqV::new_with_meta(1, Some(KVMeta::new_expires_at(1)), b"expired".to_vec());
         let live = SeqV::new_with_meta(2, Some(KVMeta::new_expires_at(3)), b"live".to_vec());
 
-        assert_eq!(StateMachineKVApi::non_expired(Some(expired), 2_000), None);
-        assert_eq!(
-            StateMachineKVApi::non_expired(Some(live.clone()), 2_000),
-            Some(live)
-        );
-        assert_eq!(StateMachineKVApi::non_expired::<Vec<u8>>(None, 2_000), None);
+        assert_eq!(non_expired(Some(expired), 2_000), None);
+        assert_eq!(non_expired(Some(live.clone()), 2_000), Some(live));
+        assert_eq!(non_expired::<Vec<u8>>(None, 2_000), None);
     }
 }

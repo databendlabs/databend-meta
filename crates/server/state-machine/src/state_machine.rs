@@ -35,7 +35,6 @@ use state_machine_api::UserKey;
 use crate::applier::Applier;
 use crate::applier::applier_data::ApplierData;
 use crate::applier::applier_data::OnChange;
-use crate::kv_api::StateMachineKVApi;
 
 /// Called when a snapshot replaced the state machine, see
 /// [`RaftStateMachineStore::do_install_snapshot`](crate::RaftStateMachineStore::do_install_snapshot).
@@ -89,10 +88,6 @@ impl StateMachine {
 
     pub fn to_read_view(&self) -> StateMachineReadView {
         self.leveled_map.to_read_view()
-    }
-
-    pub fn kv_api(&self) -> StateMachineKVApi<'_> {
-        StateMachineKVApi { sm: self }
     }
 
     /// Install and replace state machine with the content of a snapshot.

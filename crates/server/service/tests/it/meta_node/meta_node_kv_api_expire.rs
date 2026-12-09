@@ -14,7 +14,6 @@
 
 use std::time::Duration;
 
-use databend_meta_kvapi::KvApiExt;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
 use databend_meta_types::MatchSeq;
@@ -68,12 +67,7 @@ async fn test_meta_node_replicate_kv_with_expire() -> anyhow::Result<()> {
 
     info!("--- get kv with expire now+3");
     let seq = {
-        let resp = leader
-            .raft_store
-            .get_state_machine()
-            .kv_api()
-            .get_kv(key)
-            .await?;
+        let resp = leader.raft_store.get_state_machine().get_kv(key).await?;
         let seq_v = resp.unwrap();
         assert_eq!(Some(now_sec + 3), seq_v.meta.unwrap().expires_at_sec_opt());
         seq_v.seq
@@ -90,12 +84,7 @@ async fn test_meta_node_replicate_kv_with_expire() -> anyhow::Result<()> {
 
     info!("--- get updated kv with new expire now+1000, assert the updated value");
     {
-        let resp = leader
-            .raft_store
-            .get_state_machine()
-            .kv_api()
-            .get_kv(key)
-            .await?;
+        let resp = leader.raft_store.get_state_machine().get_kv(key).await?;
         let seq_v = resp.unwrap();
         let want = (now_sec + 1000) * 1000;
         let expire_ms = seq_v.meta.unwrap().get_expire_at_ms().unwrap();
@@ -126,7 +115,7 @@ async fn test_meta_node_replicate_kv_with_expire() -> anyhow::Result<()> {
     info!("--- get updated kv with new expire, assert the updated value");
     {
         let sm = learner.raft_store.get_state_machine();
-        let resp = sm.kv_api().get_kv(key).await.unwrap();
+        let resp = sm.get_kv(key).await.unwrap();
         let seq_v = resp.unwrap();
         let want = now_sec + 1000;
         let expire_sec = seq_v.meta.unwrap().expires_at_sec_opt().unwrap();

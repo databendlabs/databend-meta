@@ -15,7 +15,6 @@
 use std::time::Duration;
 
 use databend_meta::meta_service::MetaNode;
-use databend_meta_kvapi::KvApiExt;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
@@ -139,7 +138,6 @@ async fn write_two_logs(
     let result = meta_node
         .raft_store
         .get_state_machine()
-        .kv_api()
         .get_kv("k1")
         .await?;
 

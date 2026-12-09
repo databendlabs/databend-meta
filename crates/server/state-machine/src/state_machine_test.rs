@@ -14,8 +14,6 @@
 
 use std::time::Duration;
 
-use databend_meta_kvapi::KVApi;
-use databend_meta_kvapi::ListOptions;
 use databend_meta_leveled_store::db_builder::DBBuilder;
 use databend_meta_leveled_store::leveled_map::LeveledMap;
 use databend_meta_types::CmdContext;
@@ -79,12 +77,8 @@ async fn test_one_level_upsert_get_range() -> anyhow::Result<()> {
     assert_eq!(got.meta(), None);
     assert_eq!(got.value(), None);
 
-    let strm = sm.kv_api().list_kv(ListOptions::unlimited("")).await?;
-    let got = strm
-        .map_ok(|strm_item| strm_item.into_pair())
-        .try_collect::<Vec<_>>()
-        .await?
-        .without_proposed_at();
+    let strm = sm.list_kv("", None).await?;
+    let got = strm.try_collect::<Vec<_>>().await?.without_proposed_at();
     assert_eq!(got, vec![
         (s("a"), SeqV::new(3, b("a00"))),
         (s("b"), SeqV::new(2, b("b0")))
@@ -153,24 +147,16 @@ async fn test_two_level_upsert_get_range() -> anyhow::Result<()> {
 
     // prefix_list_kv()
 
-    let strm = sm.kv_api().list_kv(ListOptions::unlimited("")).await?;
-    let got = strm
-        .map_ok(|strm_item| strm_item.into_pair())
-        .try_collect::<Vec<_>>()
-        .await?
-        .without_proposed_at();
+    let strm = sm.list_kv("", None).await?;
+    let got = strm.try_collect::<Vec<_>>().await?.without_proposed_at();
     assert_eq!(got, vec![
         (s("a"), SeqV::new(1, b("a0"))),
         (s("c"), SeqV::new(4, b("c1"))),
         (s("d"), SeqV::new(5, b("d1"))),
     ]);
 
-    let strm = sm.kv_api().list_kv(ListOptions::unlimited("a")).await?;
-    let got = strm
-        .map_ok(|strm_item| strm_item.into_pair())
-        .try_collect::<Vec<_>>()
-        .await?
-        .without_proposed_at();
+    let strm = sm.list_kv("a", None).await?;
+    let got = strm.try_collect::<Vec<_>>().await?.without_proposed_at();
     assert_eq!(got, vec![(s("a"), SeqV::new(1, b("a0"))),]);
     Ok(())
 }
@@ -189,26 +175,23 @@ async fn test_list_kv_with_limit() -> anyhow::Result<()> {
     a.commit().await?;
 
     // List all with no limit
-    let strm = sm.kv_api().list_kv(ListOptions::unlimited("key/")).await?;
-    let got = strm.map_ok(|item| item.key).try_collect::<Vec<_>>().await?;
+    let strm = sm.list_kv("key/", None).await?;
+    let got = strm.map_ok(|(key, _)| key).try_collect::<Vec<_>>().await?;
     assert_eq!(got, vec!["key/a", "key/b", "key/c", "key/d", "key/e"]);
 
     // List with limit 3
-    let strm = sm.kv_api().list_kv(ListOptions::limited("key/", 3)).await?;
-    let got = strm.map_ok(|item| item.key).try_collect::<Vec<_>>().await?;
+    let strm = sm.list_kv("key/", Some(3)).await?;
+    let got = strm.map_ok(|(key, _)| key).try_collect::<Vec<_>>().await?;
     assert_eq!(got, vec!["key/a", "key/b", "key/c"]);
 
     // List with limit 0
-    let strm = sm.kv_api().list_kv(ListOptions::limited("key/", 0)).await?;
-    let got = strm.map_ok(|item| item.key).try_collect::<Vec<_>>().await?;
+    let strm = sm.list_kv("key/", Some(0)).await?;
+    let got = strm.map_ok(|(key, _)| key).try_collect::<Vec<_>>().await?;
     assert_eq!(got, Vec::<String>::new());
 
     // List with limit larger than result set
-    let strm = sm
-        .kv_api()
-        .list_kv(ListOptions::limited("key/", 100))
-        .await?;
-    let got = strm.map_ok(|item| item.key).try_collect::<Vec<_>>().await?;
+    let strm = sm.list_kv("key/", Some(100)).await?;
+    let got = strm.map_ok(|(key, _)| key).try_collect::<Vec<_>>().await?;
     assert_eq!(got, vec!["key/a", "key/b", "key/c", "key/d", "key/e"]);
 
     Ok(())
