@@ -27,6 +27,7 @@ members = [
     "crates/server/metrics",
     "crates/server/raft-config",
     "crates/server/raft-log",
+    "crates/server/raft-types",
     "crates/server/service",
     "crates/server/state-machine",
     "crates/server/storage-types",
@@ -50,6 +51,7 @@ databend-meta-metrics = { path = "crates/server/metrics" }
 databend-meta-proto = { path = "crates/common/proto" }
 databend-meta-raft-config = { path = "crates/server/raft-config" }
 databend-meta-raft-log = { path = "crates/server/raft-log" }
+databend-meta-raft-types = { path = "crates/server/raft-types" }
 databend-meta-runtime-api = { path = "crates/common/runtime-api" }
 databend-meta-sled-store = { path = "crates/server/sled-store" }
 databend-meta-snapshot-db = { path = "crates/server/snapshot-db" }

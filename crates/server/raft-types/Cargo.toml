@@ -1,0 +1,21 @@
+[package]
+name = "databend-meta-raft-types"
+description = "Types that meta nodes send each other as raft JSON, separate from the in-memory types"
+version = { workspace = true }
+authors = { workspace = true }
+license = { workspace = true }
+publish = { workspace = true }
+edition = { workspace = true }
+
+[dependencies]
+anyerror = { workspace = true }
+databend-meta-types = { workspace = true }
+openraft = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+databend-meta-types = { workspace = true, features = ["testing"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
