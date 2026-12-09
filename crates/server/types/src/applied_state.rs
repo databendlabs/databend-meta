@@ -16,9 +16,8 @@ use std::fmt;
 use std::fmt::Formatter;
 
 use crate::Change;
+use crate::kv_transaction;
 use crate::node::Node;
-use crate::protobuf as pb;
-use crate::protobuf::RaftReply;
 
 /// The state of an applied raft log.
 /// Normally it includes two fields: the state before applying and the state after applying the log.
@@ -40,7 +39,7 @@ pub enum AppliedState {
 
     KV(Change<Vec<u8>>),
 
-    KvTransactionReply(pb::KvTransactionReply),
+    KvTransactionReply(kv_transaction::Reply),
 
     #[try_into(ignore)]
     None,
@@ -109,11 +108,5 @@ impl AppliedState {
             AppliedState::None => true,
             AppliedState::KvTransactionReply(reply) => reply.executed_branch.is_none(),
         }
-    }
-}
-
-impl From<AppliedState> for RaftReply {
-    fn from(msg: AppliedState) -> Self {
-        RaftReply::new(&msg)
     }
 }

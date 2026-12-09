@@ -625,7 +625,7 @@ pub fn applied_states() -> Cases<AppliedState> {
     cases.extend(nested("kv", changes(), AppliedState::KV));
     cases.extend(nested(
         "kv_transaction_reply",
-        pb_kv_transaction_replies(),
+        kv_transaction_replies(),
         AppliedState::KvTransactionReply,
     ));
     cases.push((s("none"), AppliedState::None));

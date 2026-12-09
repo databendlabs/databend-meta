@@ -45,25 +45,6 @@ impl pb::PutSequential {
         self.expires_at_ms = Some(expires_at_ms);
         self
     }
-
-    pub fn build_key(&self, n: u64) -> String {
-        format!("{}{}", self.prefix, Self::format_seq_number(n))
-    }
-
-    /// Format number in Rust style: `1_000_000`, keep max length of u64, 21 digits.
-    pub fn format_seq_number(n: u64) -> String {
-        // separate each 3 digit with a '_'
-        format!("{:021}", n)
-            .chars()
-            .enumerate()
-            .fold(String::new(), |mut acc, (i, c)| {
-                if i > 0 && i % 3 == 0 {
-                    acc.push('_');
-                }
-                acc.push(c);
-                acc
-            })
-    }
 }
 
 impl fmt::Display for pb::PutSequential {
@@ -125,26 +106,6 @@ mod tests {
         assert_eq!(
             req.to_string(),
             "PutSequential{ key=k1/{next_seq(__seq)}, expires_at_ms: 2025-07-02T04:40:43.640, ttl: 1s }"
-        );
-    }
-
-    #[test]
-    fn test_format_aligned_num() {
-        assert_eq!(
-            pb::PutSequential::format_seq_number(u64::MAX),
-            "018_446_744_073_709_551_615"
-        );
-        assert_eq!(
-            pb::PutSequential::format_seq_number(10_100_000_000_001_200_000),
-            "010_100_000_000_001_200_000"
-        );
-        assert_eq!(
-            pb::PutSequential::format_seq_number(1_200_000),
-            "000_000_000_000_001_200_000"
-        );
-        assert_eq!(
-            pb::PutSequential::format_seq_number(120_000),
-            "000_000_000_000_000_120_000"
         );
     }
 }

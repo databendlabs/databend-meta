@@ -393,10 +393,13 @@ mod tests {
     fn test_response_from() {
         use pb::txn_op_response::Response;
 
-        let resp = Response::from(pb::FetchIncreaseU64Response::new_unchanged(
-            "key",
-            SeqV::new(1, 2),
-        ));
+        let resp = Response::from(pb::FetchIncreaseU64Response {
+            key: "key".to_string(),
+            before_seq: 1,
+            before: 2,
+            after_seq: 1,
+            after: 2,
+        });
 
         assert_eq!(
             resp,

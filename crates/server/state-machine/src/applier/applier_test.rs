@@ -26,7 +26,6 @@ use databend_meta_types::kv_transaction::Operation;
 use databend_meta_types::kv_transaction::Predicate;
 use databend_meta_types::node::Node;
 use databend_meta_types::normalize_meta::NormalizeMeta;
-use databend_meta_types::protobuf as pb;
 use databend_meta_types::raft_types::EntryPayload;
 use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::new_log_id;
@@ -905,10 +904,7 @@ async fn test_execute_delete_by_prefix() -> anyhow::Result<()> {
     let r = a.apply_kv_transaction(&txn).await?;
     let reply = extract_reply(&r);
 
-    let dbp_resp = match &reply.responses[0].response {
-        Some(pb::txn_op_response::Response::DeleteByPrefix(r)) => r,
-        other => panic!("expected DeleteByPrefix, got {:?}", other),
-    };
+    let dbp_resp = reply.responses[0].try_as_delete_by_prefix().unwrap();
     assert_eq!(dbp_resp.prefix, "pfx/");
     assert_eq!(dbp_resp.count, 2);
 
@@ -1000,10 +996,9 @@ async fn test_prefix_surrogate_boundary_isolation() -> anyhow::Result<()> {
         ],
     };
     let r = a.apply_kv_transaction(&txn).await?;
-    let dbp_resp = match &extract_reply(&r).responses[0].response {
-        Some(pb::txn_op_response::Response::DeleteByPrefix(r)) => r,
-        other => panic!("expected DeleteByPrefix, got {:?}", other),
-    };
+    let dbp_resp = extract_reply(&r).responses[0]
+        .try_as_delete_by_prefix()
+        .unwrap();
     assert_eq!(dbp_resp.count, 1);
 
     a.commit().await?;
@@ -1356,7 +1351,7 @@ fn extract_branch(r: &AppliedState) -> Option<u32> {
     }
 }
 
-fn extract_reply(r: &AppliedState) -> &pb::KvTransactionReply {
+fn extract_reply(r: &AppliedState) -> &kv_transaction::Reply {
     match r {
         AppliedState::KvTransactionReply(reply) => reply,
         other => panic!("expected KvTransactionReply, got {:?}", other),
