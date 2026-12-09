@@ -31,7 +31,6 @@ use databend_meta::message::ForwardResponse;
 use databend_meta::meta_service::MetaNode;
 use databend_meta::raft_client::connect_raft_service;
 use databend_meta::raft_transport::RaftPeerTarget;
-use databend_meta_kvapi::KvApiExt;
 use databend_meta_raft_config::Secret;
 use databend_meta_raft_config::config::RaftConfig;
 use databend_meta_runtime_api::TokioRuntime;
@@ -671,12 +670,7 @@ async fn read_replicated(
     let deadline = Instant::now() + REPLICATION_TIMEOUT;
 
     loop {
-        let got = mn
-            .raft_store
-            .get_state_machine()
-            .kv_api()
-            .get_kv(key)
-            .await?;
+        let got = mn.raft_store.get_state_machine().get_kv(key).await?;
 
         if got.is_some() || Instant::now() >= deadline {
             return Ok(got.map(|seq_v| seq_v.data));

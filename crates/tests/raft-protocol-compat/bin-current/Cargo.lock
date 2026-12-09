@@ -1208,7 +1208,6 @@ version = "261129.0.0"
 dependencies = [
  "async-trait",
  "databend-base",
- "databend-meta-kvapi",
  "databend-meta-leveled-store",
  "databend-meta-metrics",
  "databend-meta-raft-config",
