@@ -63,9 +63,7 @@ impl PbLogEntryExt for pb::LogEntry {
                     Cmd::SetFeature { feature, enable } => {
                         pb::log_entry::Cmd::SetFeature(pb::CmdSetFeature { feature, enable })
                     }
-                    Cmd::KvTransaction(txn) => pb::log_entry::Cmd::KvTransaction(
-                        pb::KvTransactionRequest::from(txn).into(),
-                    ),
+                    Cmd::KvTransaction(txn) => pb::log_entry::Cmd::KvTransaction(txn.into()),
                     Cmd::UpsertKV(u) => pb::log_entry::Cmd::UpsertKv(upsert_kv_to_pb(u)),
                     Cmd::Transaction(txn) => pb::log_entry::Cmd::Transaction(txn.into()),
                 };
@@ -111,9 +109,7 @@ impl PbLogEntryExt for pb::LogEntry {
                     },
                     pb::log_entry::Cmd::UpsertKv(c) => Cmd::UpsertKV(upsert_kv_from_pb(c)?),
                     pb::log_entry::Cmd::Transaction(txn) => Cmd::Transaction(txn.into()),
-                    pb::log_entry::Cmd::KvTransaction(req) => {
-                        Cmd::KvTransaction(pb::KvTransactionRequest::from(req).into())
-                    }
+                    pb::log_entry::Cmd::KvTransaction(req) => Cmd::KvTransaction(req.into()),
                     pb::log_entry::Cmd::Membership(_) => unreachable!(),
                 };
                 EntryPayload::Normal(LogEntry {
