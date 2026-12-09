@@ -102,7 +102,7 @@ impl From<pb::TxnCondition> for Condition {
 }
 
 impl CompareOperator {
-    fn from_condition_result(expected: i32) -> Self {
+    pub(super) fn from_condition_result(expected: i32) -> Self {
         use crate::ConditionResult;
 
         match <ConditionResult as num_traits::FromPrimitive>::from_i32(expected) {
