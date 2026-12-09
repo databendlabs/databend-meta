@@ -24,6 +24,7 @@ use backon::ExponentialBuilder;
 use databend_base::counter::Counter;
 use databend_base::futures::ElapsedFutureExt;
 use databend_meta_leveled_store::persisted_codec::PersistedCodec;
+use databend_meta_raft_types as rft;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::Snapshot;
@@ -546,7 +547,8 @@ impl<SP: SpawnApi> Network<SP> {
         info!("V004 snapshot streaming: completed {} KV entries", kv_count);
 
         // Send commit entry
-        let sys_data_json = serde_json::to_string(db.sys_data()).map_err(|e| {
+        let sys_data = rft::SysData::from(db.sys_data().clone());
+        let sys_data_json = serde_json::to_string(&sys_data).map_err(|e| {
             StorageError::read_snapshot(Some(snapshot_meta.signature()), (&e).into())
         })?;
 
@@ -688,8 +690,10 @@ impl<SP: SpawnApi> NetAppend<TypeConfig> for Network<SP> {
 
         loop {
             let partial_rpc = Self::build_partial_append_request(&rpc, entries_to_send);
+            // `partial_rpc` is kept: the reply is read against its log ids.
+            let wire_rpc = rft::AppendEntriesRequest::from(partial_rpc.clone());
             let raft_req =
-                GrpcHelper::encode_raft_request(&partial_rpc).map_err(|e| Unreachable::new(&e))?;
+                GrpcHelper::encode_raft_request(&wire_rpc).map_err(|e| Unreachable::new(&e))?;
             let payload_size = raft_req.data.len();
 
             // Check size before sending
