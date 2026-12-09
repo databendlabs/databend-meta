@@ -31,7 +31,6 @@ use databend_meta::message::ForwardResponse;
 use databend_meta::meta_service::MetaNode;
 use databend_meta::raft_client::connect_raft_service;
 use databend_meta::raft_transport::RaftPeerTarget;
-use databend_meta::util::reply_to_api_result;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_raft_config::Secret;
 use databend_meta_raft_config::config::RaftConfig;
@@ -120,7 +119,7 @@ async fn plaintext_ping(addr: &str) -> anyhow::Result<ForwardResponse> {
     let mut client = RaftServiceClient::connect(format!("http://{}", addr)).await?;
 
     let reply = client.forward(ping()).await?;
-    let response = reply_to_api_result(reply.into_inner())?;
+    let response = ForwardResponse::from_raft_reply(reply.into_inner())?;
 
     Ok(response)
 }
@@ -138,7 +137,7 @@ async fn test_a_configured_node_serves_raft_on_both_ports() -> anyhow::Result<()
         let mut client = tls_raft_client(&tls_addr(&tc)).await?;
 
         let reply = client.forward(ping()).await?;
-        let response: ForwardResponse = reply_to_api_result(reply.into_inner())?;
+        let response = ForwardResponse::from_raft_reply(reply.into_inner())?;
 
         assert_eq!(response, ForwardResponse::Pong);
     }
@@ -319,7 +318,7 @@ async fn ping_over(peer: &RaftPeerTarget, config: &RaftConfig) -> anyhow::Result
     let mut client = connect_raft_service(peer, config).await?;
 
     let reply = client.forward(ping()).await?;
-    let response = reply_to_api_result(reply.into_inner())?;
+    let response = ForwardResponse::from_raft_reply(reply.into_inner())?;
 
     Ok(response)
 }

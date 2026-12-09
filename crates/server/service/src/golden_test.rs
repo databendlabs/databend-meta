@@ -12,9 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Golden tests for the JSON payloads this crate sends and reads: `Forward`
-//! and `Commit.sys_data` between meta nodes, and the legacy `KvApi` and
-//! `KvReadV1` RPCs from clients. See `databend_meta_types::testing::golden`.
+//! Golden tests for the JSON payloads this crate sends and reads: `Forward`,
+//! the legacy `AppendEntries` request and `Commit.sys_data` between meta
+//! nodes, and the legacy `KvApi` and `KvReadV1` RPCs from clients. See
+//! `databend_meta_types::testing::golden`.
+//!
+//! The payloads between meta nodes are encoded and decoded the way the node
+//! does it, through `databend-meta-raft-types`.
 
 use std::path::PathBuf;
 
@@ -25,6 +29,7 @@ use databend_meta_kvapi::GetKVReq;
 use databend_meta_kvapi::ListKVReq;
 use databend_meta_kvapi::MGetKVReq;
 use databend_meta_kvapi::UpsertKVReply;
+use databend_meta_raft_types as rft;
 use databend_meta_types::ConnectionError;
 use databend_meta_types::GrpcHelper;
 use databend_meta_types::InvalidArgument;
@@ -35,15 +40,18 @@ use databend_meta_types::MetaDataReadError;
 use databend_meta_types::MetaNetworkError;
 use databend_meta_types::protobuf::RaftReply;
 use databend_meta_types::protobuf::RaftRequest;
+use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::ChangeMembershipError;
 use databend_meta_types::raft_types::ClientWriteError;
 use databend_meta_types::raft_types::Fatal;
 use databend_meta_types::raft_types::ForwardToLeader;
+use databend_meta_types::raft_types::new_log_id;
 use databend_meta_types::sys_data::SysData;
 use databend_meta_types::testing::corpus;
 use databend_meta_types::testing::corpus::Cases;
 use databend_meta_types::testing::corpus::node;
 use databend_meta_types::testing::golden;
+use tonic::IntoRequest;
 
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
@@ -131,8 +139,16 @@ fn test_golden_forward_request() {
     golden::check(
         path("raft_forward_request.txt"),
         &cases,
-        |r| GrpcHelper::encode_raft_request(r).unwrap().data,
-        |s| GrpcHelper::parse::<ForwardRequest<ForwardRequestBody>>(s).map_err(err),
+        |r| {
+            let req: tonic::Request<RaftRequest> = r.clone().into_request();
+            req.into_inner().data
+        },
+        |s| {
+            let req = RaftRequest {
+                data: s.to_string(),
+            };
+            ForwardRequest::<ForwardRequestBody>::try_from(req).map_err(err)
+        },
     );
 }
 
@@ -182,13 +198,13 @@ fn test_golden_forward_response() {
     golden::check(
         path("raft_forward_response.txt"),
         &cases,
-        |r| RaftReply::new(r).data,
+        |r| RaftReply::from(r.clone()).data,
         |s| {
             let reply = RaftReply {
                 data: s.to_string(),
                 error: String::new(),
             };
-            reply_to_api_result::<ForwardResponse>(reply).map_err(err)
+            ForwardResponse::from_raft_reply(reply).map_err(err)
         },
     );
 }
@@ -276,7 +292,7 @@ fn test_golden_forward_error() {
                 data: String::new(),
                 error: s.to_string(),
             };
-            match reply_to_api_result::<ForwardResponse>(reply) {
+            match ForwardResponse::from_raft_reply(reply) {
                 Ok(r) => Err(format!("expected an error, got: {r:?}")),
                 Err(e) => Ok(e),
             }
@@ -291,8 +307,45 @@ fn test_golden_install_snapshot_v004_commit_sys_data() {
     golden::check(
         path("raft_install_snapshot_v004_commit_sys_data.txt"),
         &corpus::sys_data(),
-        |d| serde_json::to_string(d).unwrap(),
-        |s| serde_json::from_str::<SysData>(s).map_err(err),
+        |d| serde_json::to_string(&rft::SysData::from(d.clone())).unwrap(),
+        |s| {
+            let d = serde_json::from_str::<rft::SysData>(s).map_err(err)?;
+            Ok(SysData::from(d))
+        },
+    );
+}
+
+/// The legacy `AppendEntries` request: `RaftRequest.data` holds its JSON.
+#[test]
+fn test_golden_legacy_append_entries_request() {
+    let vote = corpus::votes().pop().unwrap().1;
+
+    let mut cases: Cases<AppendEntriesRequest> = vec![(s("heartbeat"), AppendEntriesRequest {
+        vote,
+        prev_log_id: None,
+        entries: vec![],
+        leader_commit: None,
+    })];
+    for (name, entry) in corpus::entries() {
+        cases.push((format!("entry/{name}"), AppendEntriesRequest {
+            vote,
+            prev_log_id: Some(new_log_id(1, 2, 0)),
+            entries: vec![entry],
+            leader_commit: Some(new_log_id(1, 2, 0)),
+        }));
+    }
+
+    golden::check(
+        path("raft_legacy_append_entries_request.txt"),
+        &cases,
+        |r| {
+            let r = rft::AppendEntriesRequest::from(r.clone());
+            GrpcHelper::encode_raft_request(&r).unwrap().data
+        },
+        |s| {
+            let r = GrpcHelper::parse::<rft::AppendEntriesRequest>(s).map_err(err)?;
+            Ok(AppendEntriesRequest::from(r))
+        },
     );
 }
 

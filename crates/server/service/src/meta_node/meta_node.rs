@@ -134,7 +134,6 @@ use crate::raft_transport::RaftPeerTarget;
 use crate::request_handling::Forwarder;
 use crate::request_handling::Handler;
 use crate::store::RaftStore;
-use crate::util::reply_to_api_result;
 
 pub type LogStore = RaftLogStore;
 pub type SMStore<SP> = RaftStateMachineStore<SP>;
@@ -917,7 +916,7 @@ impl<SP: SpawnApi> MetaNode<SP> {
             Ok(r) => {
                 let reply = r.into_inner();
 
-                let res: Result<ForwardResponse, MetaAPIError> = reply_to_api_result(reply);
+                let res = ForwardResponse::from_raft_reply(reply);
                 match res {
                     Ok(v) => {
                         info!("join cluster via {} success: {:?}", addr, v);

@@ -24,6 +24,7 @@ use backon::ExponentialBuilder;
 use databend_base::counter::Counter;
 use databend_base::futures::ElapsedFutureExt;
 use databend_meta_leveled_store::persisted_codec::PersistedCodec;
+use databend_meta_raft_types as rft;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::Snapshot;
@@ -546,7 +547,8 @@ impl<SP: SpawnApi> Network<SP> {
         info!("V004 snapshot streaming: completed {} KV entries", kv_count);
 
         // Send commit entry
-        let sys_data_json = serde_json::to_string(db.sys_data()).map_err(|e| {
+        let sys_data = rft::SysData::from(db.sys_data().clone());
+        let sys_data_json = serde_json::to_string(&sys_data).map_err(|e| {
             StorageError::read_snapshot(Some(snapshot_meta.signature()), (&e).into())
         })?;
 
@@ -688,8 +690,12 @@ impl<SP: SpawnApi> NetAppend<TypeConfig> for Network<SP> {
 
         loop {
             let partial_rpc = Self::build_partial_append_request(&rpc, entries_to_send);
+            // The reply is read against the log ids of the sent prefix.
+            let prev_log_id = partial_rpc.prev_log_id;
+            let last_log_id = partial_rpc.last_log_id();
+            let wire_rpc = rft::AppendEntriesRequest::from(partial_rpc);
             let raft_req =
-                GrpcHelper::encode_raft_request(&partial_rpc).map_err(|e| Unreachable::new(&e))?;
+                GrpcHelper::encode_raft_request(&wire_rpc).map_err(|e| Unreachable::new(&e))?;
             let payload_size = raft_req.data.len();
 
             // Check size before sending
@@ -733,8 +739,7 @@ impl<SP: SpawnApi> NetAppend<TypeConfig> for Network<SP> {
                     let response: AppendEntriesResponse =
                         self.parse_grpc_resp::<_, openraft::error::Infallible>(grpc_res)?;
                     // Use the actual sent prefix, but never turn a rejection into success.
-                    return Ok(response
-                        .into_append_result(partial_rpc.prev_log_id, partial_rpc.last_log_id()));
+                    return Ok(response.into_append_result(prev_log_id, last_log_id));
                 }
                 Err(status) if status.code() == tonic::Code::ResourceExhausted => {
                     match self.try_reduce_entries(entries_to_send, "ResourceExhausted") {
@@ -749,17 +754,12 @@ impl<SP: SpawnApi> NetAppend<TypeConfig> for Network<SP> {
                     }
                 }
                 Err(e) => {
-                    warn!(target = self.target, rpc = partial_rpc.summary(); "append_entries failed: {}", e);
+                    warn!(target = self.target, rpc = rpc.summary(), sent_entries = entries_to_send; "append_entries failed: {}", e);
                     return self
                         .parse_grpc_resp::<AppendEntriesResponse, openraft::error::Infallible>(
                             grpc_res,
                         )
-                        .map(|response| {
-                            response.into_append_result(
-                                partial_rpc.prev_log_id,
-                                partial_rpc.last_log_id(),
-                            )
-                        });
+                        .map(|response| response.into_append_result(prev_log_id, last_log_id));
                 }
             }
         }
