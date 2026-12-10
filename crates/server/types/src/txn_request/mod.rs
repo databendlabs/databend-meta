@@ -17,9 +17,11 @@
 //!
 //! The types mirror the protobuf `TxnRequest` family field by field: a client
 //! sends one as `MetaService.Transaction`, and older nodes still propose
-//! `Cmd::Transaction`. Enum fields stay `i32`, read as the protobuf enums they
-//! name, so that a value a client sends is kept as is, even one this version
-//! does not know.
+//! `Cmd::Transaction`. Enum fields stay `i32`, read as the enums they name,
+//! [`boolean_expression::CombiningOperator`] and
+//! [`txn_condition::ConditionResult`], so that a value a client sends is kept
+//! as is, even one this version does not know. The enums copy the values of
+//! the protobuf ones.
 //!
 //! No format encodes these types through serde: the WAL, `Forward`, export
 //! lines and `AppendV002` each go through their own copies. Their serde
@@ -31,8 +33,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde::Serialize;
-
-use crate::protobuf::txn_condition::ConditionResult;
+use txn_condition::ConditionResult;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, deepsize::DeepSizeOf)]
 pub struct TxnRequest {
@@ -60,7 +61,7 @@ pub struct ConditionalOperation {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
 pub struct BooleanExpression {
-    /// A `pb::boolean_expression::CombiningOperator`.
+    /// A [`boolean_expression::CombiningOperator`].
     pub operator: i32,
     pub sub_expressions: Vec<BooleanExpression>,
     pub conditions: Vec<TxnCondition>,
@@ -69,9 +70,33 @@ pub struct BooleanExpression {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
 pub struct TxnCondition {
     pub key: String,
-    /// A `pb::txn_condition::ConditionResult`.
+    /// A [`txn_condition::ConditionResult`].
     pub expected: i32,
     pub target: Option<txn_condition::Target>,
+}
+
+pub mod boolean_expression {
+    /// How a `BooleanExpression` combines its sub-expressions and conditions.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    #[repr(i32)]
+    pub enum CombiningOperator {
+        #[default]
+        And = 0,
+        Or = 1,
+    }
+
+    impl TryFrom<i32> for CombiningOperator {
+        /// The value, which names no operator.
+        type Error = i32;
+
+        fn try_from(v: i32) -> Result<Self, Self::Error> {
+            match v {
+                0 => Ok(Self::And),
+                1 => Ok(Self::Or),
+                _ => Err(v),
+            }
+        }
+    }
 }
 
 pub mod txn_condition {
@@ -83,6 +108,36 @@ pub mod txn_condition {
         Value(Vec<u8>),
         Seq(u64),
         KeysWithPrefix(u64),
+    }
+
+    /// How a `TxnCondition` compares the key's attribute with its target.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    #[repr(i32)]
+    pub enum ConditionResult {
+        #[default]
+        Eq = 0,
+        Gt = 1,
+        Ge = 2,
+        Lt = 3,
+        Le = 4,
+        Ne = 5,
+    }
+
+    impl TryFrom<i32> for ConditionResult {
+        /// The value, which names no comparison.
+        type Error = i32;
+
+        fn try_from(v: i32) -> Result<Self, Self::Error> {
+            match v {
+                0 => Ok(Self::Eq),
+                1 => Ok(Self::Gt),
+                2 => Ok(Self::Ge),
+                3 => Ok(Self::Lt),
+                4 => Ok(Self::Le),
+                5 => Ok(Self::Ne),
+                _ => Err(v),
+            }
+        }
     }
 }
 

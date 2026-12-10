@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use databend_meta_proto::protobuf::Empty;
+use databend_meta_proto::protobuf::meta_service_client::MetaServiceClient;
 use databend_meta_runtime_api::TokioRuntime;
-use databend_meta_types::protobuf::Empty;
-use databend_meta_types::protobuf::meta_service_client::MetaServiceClient;
 use pretty_assertions::assert_eq;
 use regex::Regex;
 use test_harness::test;

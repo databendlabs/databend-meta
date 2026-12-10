@@ -20,7 +20,7 @@
 //! protobuf ones field by field, and keep an enum value as the `i32` the
 //! client sent.
 
-use databend_meta_types::protobuf as pb;
+use databend_meta_proto::protobuf as pb;
 use databend_meta_types::txn_request as tr;
 
 /// Convert a client's `TxnRequest` to the one the server proposes.

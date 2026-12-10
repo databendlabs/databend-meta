@@ -1,6 +1,6 @@
 CARGO_TARGET_DIR ?= $(CURDIR)/target
 
-.PHONY: all setup fmt lint build build-release check test unit-test miri coverage coverage-html clean doc doc-open compat-history raft-protocol-compat-lint raft-protocol-compat-build test-raft-protocol-compat
+.PHONY: all setup fmt lint build build-release check test unit-test miri coverage coverage-html clean doc doc-open compat-history raft-protocol-compat-lint raft-protocol-compat-build test-raft-protocol-compat proto-deps-lint
 
 all: lint test
 
@@ -19,11 +19,19 @@ fmt:
 	taplo fmt
 
 # Linting
-lint: fmt compat-history raft-protocol-compat-lint
+lint: fmt compat-history raft-protocol-compat-lint proto-deps-lint
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo machete
 	cargo doc --workspace --no-deps
 	typos
+
+# The in-memory and storage types must not depend on a protobuf crate, so
+# that no protobuf type gets embedded in them again.
+proto-deps-lint:
+	@set -e; for p in databend-meta-types databend-meta-storage-types; do \
+		found=$$(cargo tree -e normal -p $$p --prefix none | grep -E '^databend-meta-(proto|raft-types) ' | sort -u); \
+		if [ -n "$$found" ]; then echo "$$p depends on a protobuf crate:"; echo "$$found"; exit 1; fi; \
+	done
 
 # Type checking
 check:

@@ -21,7 +21,6 @@ mod fetch_increase_u64_response_ext;
 mod keys_count_ext;
 mod kv_transaction_reply_ext;
 mod put_sequential_ext;
-mod raft_reply_ext;
 mod seq_v_ext;
 mod stream_item_ext;
 mod txn_condition_ext;

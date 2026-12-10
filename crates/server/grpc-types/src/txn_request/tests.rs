@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use databend_meta_proto::protobuf as pb;
+use databend_meta_proto::protobuf::boolean_expression::CombiningOperator;
+use databend_meta_proto::protobuf::txn_condition;
+use databend_meta_proto::protobuf::txn_condition::ConditionResult;
+use databend_meta_proto::protobuf::txn_op;
 use databend_meta_raft_types::protobuf as rpb;
-use databend_meta_types::protobuf as pb;
-use databend_meta_types::protobuf::boolean_expression::CombiningOperator;
-use databend_meta_types::protobuf::txn_condition;
-use databend_meta_types::protobuf::txn_condition::ConditionResult;
-use databend_meta_types::protobuf::txn_op;
 use databend_meta_types::txn_request as tr;
 use prost::Message;
 
@@ -174,4 +174,30 @@ fn test_display_as_the_client_request() {
         let rust = txn_request_from_pb(txn.clone());
         assert_eq!(rust.to_string(), txn.to_string());
     }
+}
+
+/// The in-memory `TxnRequest` reads its enum fields as copies of the
+/// protobuf enums; each copy must keep every value and the text it prints.
+#[test]
+fn test_enum_copies_keep_the_protobuf_values() {
+    use tr::boolean_expression::CombiningOperator as TrOp;
+    use tr::txn_condition::ConditionResult as TrCr;
+
+    for v in -1..=3 {
+        let want = CombiningOperator::try_from(v).ok().map(|x| x as i32);
+        assert_eq!(TrOp::try_from(v).ok().map(|x| x as i32), want, "{v}");
+    }
+    assert_eq!(TrOp::default() as i32, CombiningOperator::default() as i32);
+
+    for v in -1..=7 {
+        let want = ConditionResult::try_from(v).ok();
+        let got = TrCr::try_from(v).ok();
+        assert_eq!(got.map(|x| x as i32), want.map(|x| x as i32), "{v}");
+        assert_eq!(
+            got.map(|x| x.to_string()),
+            want.map(|x| x.to_string()),
+            "{v}"
+        );
+    }
+    assert_eq!(TrCr::default() as i32, ConditionResult::default() as i32);
 }

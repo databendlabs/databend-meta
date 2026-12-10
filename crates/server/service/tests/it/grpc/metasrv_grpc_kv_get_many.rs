@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use databend_meta::grpc_helper::GrpcHelper;
 use databend_meta_kvapi::KvApiExt;
+use databend_meta_proto::protobuf::KvGetManyRequest;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_types::UpsertKV;
-use databend_meta_types::protobuf::KvGetManyRequest;
 use futures::StreamExt;
 use test_harness::test;
 

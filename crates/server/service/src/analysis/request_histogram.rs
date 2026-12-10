@@ -24,7 +24,7 @@ use base2histogram::Histogram;
 use base2histogram::PercentileStats;
 use chrono::DateTime;
 use chrono::Utc;
-use databend_meta_types::TxnRequest;
+use databend_meta_proto::protobuf::TxnRequest;
 use databend_meta_types::UpsertKV;
 
 use crate::message::ReadRequest;

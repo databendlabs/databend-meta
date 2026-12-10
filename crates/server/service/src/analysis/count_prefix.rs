@@ -14,8 +14,8 @@
 
 use std::io;
 
-use databend_meta_types::protobuf::KeysCount;
-use databend_meta_types::protobuf::KeysLayoutRequest;
+use databend_meta_proto::protobuf::KeysCount;
+use databend_meta_proto::protobuf::KeysLayoutRequest;
 use futures::Stream;
 use futures::StreamExt;
 
@@ -119,8 +119,8 @@ pub async fn count_prefix(
 mod tests {
     use std::io;
 
-    use databend_meta_types::protobuf::KeysCount;
-    use databend_meta_types::protobuf::KeysLayoutRequest;
+    use databend_meta_proto::protobuf::KeysCount;
+    use databend_meta_proto::protobuf::KeysLayoutRequest;
     use futures::StreamExt;
     use futures::stream::BoxStream;
     use futures::stream::{self};

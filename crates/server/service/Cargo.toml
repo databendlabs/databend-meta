@@ -22,6 +22,7 @@ databend-meta-grpc-types = { workspace = true }
 databend-meta-kvapi = { workspace = true }
 databend-meta-leveled-store = { workspace = true }
 databend-meta-metrics = { workspace = true }
+databend-meta-proto = { workspace = true }
 databend-meta-raft-config = { workspace = true }
 databend-meta-raft-log = { workspace = true }
 databend-meta-raft-types = { workspace = true }

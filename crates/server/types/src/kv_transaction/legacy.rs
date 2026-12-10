@@ -28,8 +28,8 @@ use super::Operation;
 use super::Predicate;
 use super::Transaction;
 use super::operation;
-use crate::protobuf::boolean_expression::CombiningOperator;
 use crate::txn_request;
+use crate::txn_request::boolean_expression::CombiningOperator;
 use crate::txn_request::txn_condition;
 use crate::txn_request::txn_op;
 
@@ -163,12 +163,12 @@ impl From<txn_request::TxnOp> for Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protobuf::boolean_expression::CombiningOperator;
     use crate::txn_request::BooleanExpression;
     use crate::txn_request::ConditionalOperation;
     use crate::txn_request::TxnCondition;
     use crate::txn_request::TxnOp;
     use crate::txn_request::TxnRequest;
+    use crate::txn_request::boolean_expression::CombiningOperator;
 
     fn b(s: &str) -> Vec<u8> {
         s.as_bytes().to_vec()

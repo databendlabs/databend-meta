@@ -1,0 +1,477 @@
+// Copyright 2021 Datafuse Labs
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! The client's `KvTransactionRequest` of `MetaService.KvTransaction`, as
+//! the in-memory `kv_transaction::Transaction` the server proposes, and back.
+//!
+//! Both sides are foreign to this crate, so the conversions are functions
+//! rather than `From`s.
+
+use databend_meta_proto::protobuf as pb;
+use databend_meta_proto::protobuf::boolean_expression::CombiningOperator;
+use databend_meta_proto::protobuf::txn_condition;
+use databend_meta_proto::protobuf::txn_op;
+use databend_meta_types::kv_transaction::Branch;
+use databend_meta_types::kv_transaction::CompareOperator;
+use databend_meta_types::kv_transaction::Condition;
+use databend_meta_types::kv_transaction::Operand;
+use databend_meta_types::kv_transaction::Operation;
+use databend_meta_types::kv_transaction::Predicate;
+use databend_meta_types::kv_transaction::Transaction;
+use databend_meta_types::kv_transaction::operation;
+use log::warn;
+
+// === KvTransactionRequest → Transaction ===
+
+/// Convert a client's `KvTransactionRequest` to the transaction the server
+/// proposes.
+pub fn kv_transaction_from_pb(req: pb::KvTransactionRequest) -> Transaction {
+    Transaction {
+        branches: req.branches.into_iter().map(branch_from_pb).collect(),
+    }
+}
+
+fn branch_from_pb(co: pb::ConditionalOperation) -> Branch {
+    Branch {
+        predicate: co
+            .predicate
+            .map(predicate_from_pb)
+            .unwrap_or_else(Predicate::always_true),
+        operations: co.operations.into_iter().map(operation_from_pb).collect(),
+    }
+}
+
+fn predicate_from_pb(expr: pb::BooleanExpression) -> Predicate {
+    let op = expr.operator();
+    let mut children: Vec<Predicate> = expr
+        .sub_expressions
+        .into_iter()
+        .map(predicate_from_pb)
+        .collect();
+    children.extend(
+        expr.conditions
+            .into_iter()
+            .map(|c| Predicate::Leaf(condition_from_pb(c))),
+    );
+
+    if children.len() == 1 {
+        return children.pop().unwrap();
+    }
+
+    match op {
+        CombiningOperator::And => Predicate::And(children),
+        CombiningOperator::Or => Predicate::Or(children),
+    }
+}
+
+fn condition_from_pb(cond: pb::TxnCondition) -> Condition {
+    // No target: always-false (seq < 0 is impossible for u64).
+    // Matches old evaluator which returned false for missing target.
+    let (target, op) = if let Some(t) = cond.target {
+        let target = match t {
+            txn_condition::Target::Seq(s) => Operand::Seq(s),
+            txn_condition::Target::Value(v) => Operand::Value(v),
+            txn_condition::Target::KeysWithPrefix(n) => Operand::KeysWithPrefix(n),
+        };
+        (
+            target,
+            CompareOperator::from_condition_result(cond.expected),
+        )
+    } else {
+        (Operand::Seq(0), CompareOperator::Lt)
+    };
+
+    Condition {
+        key: cond.key,
+        target,
+        op,
+    }
+}
+
+fn operation_from_pb(op: pb::TxnOp) -> Operation {
+    match op.request {
+        Some(txn_op::Request::Get(g)) => Operation::get(g.key),
+        Some(txn_op::Request::Put(p)) => Operation::Put(operation::Put {
+            target: operation::KeyLookup::new(p.key, p.match_seq),
+            payload: operation::Payload::new(p.value, p.expire_at, p.ttl_ms),
+        }),
+        Some(txn_op::Request::Delete(d)) => Operation::Delete(operation::Delete {
+            target: operation::KeyLookup::new(d.key, d.match_seq),
+        }),
+        Some(txn_op::Request::DeleteByPrefix(d)) => Operation::delete_by_prefix(d.prefix),
+        Some(txn_op::Request::FetchIncreaseU64(f)) => {
+            Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
+                target: operation::KeyLookup::new(f.key, f.match_seq),
+                delta: f.delta,
+                floor: f.max_value,
+            })
+        }
+        Some(txn_op::Request::PutSequential(p)) => {
+            Operation::PutSequential(operation::PutSequential {
+                prefix: p.prefix,
+                sequence_key: p.sequence_key,
+                payload: operation::Payload::new(p.value, p.expires_at_ms, p.ttl_ms),
+            })
+        }
+
+        None => {
+            warn!("TxnOp has no request; defaulting to get(\"\")");
+            Operation::get("")
+        }
+    }
+}
+
+// === Transaction → KvTransactionRequest ===
+
+/// Convert a transaction to the `KvTransactionRequest` a client sends for it.
+pub fn kv_transaction_to_pb(txn: Transaction) -> pb::KvTransactionRequest {
+    pb::KvTransactionRequest {
+        branches: txn.branches.into_iter().map(branch_to_pb).collect(),
+    }
+}
+
+fn branch_to_pb(b: Branch) -> pb::ConditionalOperation {
+    let predicate = if b.predicate.is_always_true() {
+        None
+    } else {
+        Some(predicate_to_pb(b.predicate))
+    };
+    pb::ConditionalOperation {
+        predicate,
+        operations: b.operations.into_iter().map(operation_to_pb).collect(),
+    }
+}
+
+fn predicate_to_pb(p: Predicate) -> pb::BooleanExpression {
+    match p {
+        Predicate::And(children) => {
+            let (sub_expressions, conditions) = split_children(children);
+            pb::BooleanExpression {
+                operator: CombiningOperator::And as i32,
+                sub_expressions,
+                conditions,
+            }
+        }
+        Predicate::Or(children) => {
+            let (sub_expressions, conditions) = split_children(children);
+            pb::BooleanExpression {
+                operator: CombiningOperator::Or as i32,
+                sub_expressions,
+                conditions,
+            }
+        }
+        Predicate::Leaf(cond) => pb::BooleanExpression {
+            operator: CombiningOperator::And as i32,
+            sub_expressions: vec![],
+            conditions: vec![condition_to_pb(cond)],
+        },
+    }
+}
+
+fn split_children(children: Vec<Predicate>) -> (Vec<pb::BooleanExpression>, Vec<pb::TxnCondition>) {
+    let mut sub_expressions = vec![];
+    let mut conditions = vec![];
+    for child in children {
+        match child {
+            Predicate::Leaf(c) => conditions.push(condition_to_pb(c)),
+            other => sub_expressions.push(predicate_to_pb(other)),
+        }
+    }
+    (sub_expressions, conditions)
+}
+
+fn condition_to_pb(c: Condition) -> pb::TxnCondition {
+    let target = match c.target {
+        Operand::Seq(s) => txn_condition::Target::Seq(s),
+        Operand::Value(v) => txn_condition::Target::Value(v),
+        Operand::KeysWithPrefix(n) => txn_condition::Target::KeysWithPrefix(n),
+    };
+    pb::TxnCondition {
+        key: c.key,
+        target: Some(target),
+        expected: c.op.to_condition_result(),
+    }
+}
+
+fn operation_to_pb(op: Operation) -> pb::TxnOp {
+    let request = match op {
+        Operation::Get(g) => txn_op::Request::Get(pb::TxnGetRequest { key: g.key }),
+        Operation::Put(p) => txn_op::Request::Put(pb::TxnPutRequest {
+            key: p.target.key,
+            value: p.payload.value,
+            prev_value: true,
+            expire_at: p.payload.expire_at_ms,
+            ttl_ms: p.payload.ttl_ms,
+            match_seq: p.target.match_seq,
+        }),
+        Operation::Delete(d) => txn_op::Request::Delete(pb::TxnDeleteRequest {
+            key: d.target.key,
+            prev_value: true,
+            match_seq: d.target.match_seq,
+        }),
+        Operation::DeleteByPrefix(d) => {
+            txn_op::Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix: d.prefix })
+        }
+        Operation::FetchIncreaseU64(f) => txn_op::Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
+            key: f.target.key,
+            match_seq: f.target.match_seq,
+            delta: f.delta,
+            max_value: f.floor,
+        }),
+        Operation::PutSequential(p) => txn_op::Request::PutSequential(pb::PutSequential {
+            prefix: p.prefix,
+            sequence_key: p.sequence_key,
+            value: p.payload.value,
+            expires_at_ms: p.payload.expire_at_ms,
+            ttl_ms: p.payload.ttl_ms,
+        }),
+    };
+    pb::TxnOp {
+        request: Some(request),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use databend_meta_proto::protobuf::TxnCondition;
+    use databend_meta_proto::protobuf::TxnOp;
+    use databend_meta_proto::protobuf::txn_condition::ConditionResult;
+
+    use super::*;
+
+    fn b(s: &str) -> Vec<u8> {
+        s.as_bytes().to_vec()
+    }
+
+    #[test]
+    fn test_condition_from_proto() {
+        assert_eq!(condition_from_pb(TxnCondition::eq_seq("k", 5)), Condition {
+            key: "k".into(),
+            target: Operand::Seq(5),
+            op: CompareOperator::Eq,
+        });
+        assert_eq!(
+            condition_from_pb(pb::TxnCondition {
+                key: "k".into(),
+                expected: ConditionResult::Gt as i32,
+                target: Some(txn_condition::Target::Value(b("v"))),
+            }),
+            Condition {
+                key: "k".into(),
+                target: Operand::Value(b("v")),
+                op: CompareOperator::Gt,
+            }
+        );
+        assert_eq!(
+            condition_from_pb(pb::TxnCondition {
+                key: "p/".into(),
+                expected: ConditionResult::Ge as i32,
+                target: Some(txn_condition::Target::KeysWithPrefix(3)),
+            }),
+            Condition {
+                key: "p/".into(),
+                target: Operand::KeysWithPrefix(3),
+                op: CompareOperator::Ge,
+            }
+        );
+        // None target → always-false condition (seq < 0 is impossible for u64)
+        assert_eq!(
+            condition_from_pb(pb::TxnCondition {
+                key: "k".into(),
+                expected: 0,
+                target: None,
+            }),
+            Condition {
+                key: "k".into(),
+                target: Operand::Seq(0),
+                op: CompareOperator::Lt,
+            }
+        );
+    }
+
+    #[test]
+    fn test_operation_from_proto() {
+        assert_eq!(operation_from_pb(TxnOp::get("k")), Operation::get("k"));
+        assert_eq!(
+            operation_from_pb(TxnOp::put("k", b("v"))),
+            Operation::put("k", b("v"))
+        );
+        assert_eq!(
+            operation_from_pb(TxnOp::delete("k")),
+            Operation::delete("k")
+        );
+        assert_eq!(
+            operation_from_pb(TxnOp::delete_by_prefix("p/")),
+            Operation::delete_by_prefix("p/")
+        );
+        assert_eq!(
+            operation_from_pb(pb::TxnOp { request: None }),
+            Operation::get("")
+        );
+    }
+
+    #[test]
+    fn test_predicate_from_proto() {
+        // Single condition unwraps to Leaf
+        let expr = pb::BooleanExpression::from_conditions_and([TxnCondition::eq_seq("k", 5)]);
+        assert_eq!(predicate_from_pb(expr), Predicate::eq_seq("k", 5));
+
+        // Multiple conditions → And
+        let expr = pb::BooleanExpression::from_conditions_and([
+            TxnCondition::eq_seq("a", 1),
+            TxnCondition::eq_seq("b", 2),
+        ]);
+        assert_eq!(
+            predicate_from_pb(expr),
+            Predicate::and([Predicate::eq_seq("a", 1), Predicate::eq_seq("b", 2)]),
+        );
+
+        // Or
+        let mut expr = pb::BooleanExpression::from_conditions_and([
+            TxnCondition::eq_seq("a", 1),
+            TxnCondition::eq_seq("b", 2),
+        ]);
+        expr.operator = CombiningOperator::Or as i32;
+        assert_eq!(
+            predicate_from_pb(expr),
+            Predicate::or([Predicate::eq_seq("a", 1), Predicate::eq_seq("b", 2)]),
+        );
+    }
+
+    #[test]
+    fn test_branch_from_proto() {
+        let co = pb::ConditionalOperation {
+            predicate: Some(pb::BooleanExpression::from_conditions_and([
+                TxnCondition::eq_seq("k", 0),
+            ])),
+            operations: vec![TxnOp::get("k")],
+        };
+        let branch = branch_from_pb(co);
+        assert_eq!(branch.predicate, Predicate::eq_seq("k", 0));
+        assert_eq!(branch.operations, vec![Operation::get("k")]);
+
+        // No predicate → always true
+        let co = pb::ConditionalOperation {
+            predicate: None,
+            operations: vec![TxnOp::get("k")],
+        };
+        assert!(branch_from_pb(co).predicate.is_always_true());
+    }
+
+    #[test]
+    fn test_transaction_from_kv_request() {
+        let req = pb::KvTransactionRequest {
+            branches: vec![
+                pb::ConditionalOperation {
+                    predicate: Some(pb::BooleanExpression::from_conditions_and([
+                        TxnCondition::eq_seq("k", 0),
+                    ])),
+                    operations: vec![TxnOp::put("k", b("v"))],
+                },
+                pb::ConditionalOperation {
+                    predicate: None,
+                    operations: vec![TxnOp::get("k")],
+                },
+            ],
+        };
+        let txn = kv_transaction_from_pb(req);
+        assert_eq!(txn.branches.len(), 2);
+        assert!(!txn.branches[0].predicate.is_always_true());
+        assert!(txn.branches[1].predicate.is_always_true());
+    }
+}
+
+#[cfg(test)]
+mod raft_log_tests {
+    use databend_meta_raft_types::protobuf as rpb;
+    use databend_meta_types::testing::corpus;
+    use prost::Message;
+
+    use super::*;
+
+    /// Nodes of older versions put `KvTransactionRequest` in
+    /// `LogEntry.kv_transaction`, so the raft log form must encode a
+    /// transaction to the bytes of the client message.
+    ///
+    /// Neither form round-trips every transaction: both put the leaf
+    /// conditions of a predicate after its sub-expressions, and an empty `Or`
+    /// reads back as an empty `And`. So decoding is compared with the client
+    /// path, not with the original.
+    #[test]
+    fn test_raft_log_form_encodes_as_the_client_request() {
+        for (name, txn) in corpus::kv_transactions() {
+            let client = kv_transaction_to_pb(txn.clone());
+            let log = rpb::RaftLogKvTransactionRequest::from(txn);
+            assert_eq!(
+                log.encode_to_vec(),
+                client.encode_to_vec(),
+                "{name}: encoding"
+            );
+
+            assert_eq!(
+                Transaction::from(log),
+                kv_transaction_from_pb(client),
+                "{name}: decoding"
+            );
+        }
+    }
+
+    /// Whatever the bytes hold, including values this version does not
+    /// know, the raft log form reads them as the client message does.
+    #[test]
+    fn test_raft_log_form_decodes_as_the_client_request() {
+        let unknown = pb::KvTransactionRequest {
+            branches: vec![
+                pb::ConditionalOperation {
+                    predicate: Some(pb::BooleanExpression {
+                        operator: 7,
+                        sub_expressions: vec![],
+                        conditions: vec![
+                            pb::TxnCondition {
+                                key: "a".to_string(),
+                                expected: 99,
+                                target: Some(txn_condition::Target::Seq(1)),
+                            },
+                            pb::TxnCondition {
+                                key: "b".to_string(),
+                                expected: 0,
+                                target: None,
+                            },
+                        ],
+                    }),
+                    operations: vec![pb::TxnOp { request: None }],
+                },
+                pb::ConditionalOperation {
+                    predicate: None,
+                    operations: vec![],
+                },
+            ],
+        };
+
+        let mut cases: Vec<_> = corpus::kv_transactions()
+            .into_iter()
+            .map(|(name, txn)| (name, kv_transaction_to_pb(txn)))
+            .collect();
+        cases.push(("unknown_values".to_string(), unknown));
+
+        for (name, req) in cases {
+            let bytes = req.encode_to_vec();
+
+            let want =
+                kv_transaction_from_pb(pb::KvTransactionRequest::decode(bytes.as_slice()).unwrap());
+            let log = rpb::RaftLogKvTransactionRequest::decode(bytes.as_slice()).unwrap();
+            assert_eq!(Transaction::from(log), want, "{name}");
+        }
+    }
+}

@@ -33,10 +33,10 @@ use super::TxnGetRequest;
 use super::TxnOp;
 use super::TxnPutRequest;
 use super::TxnRequest;
+use super::boolean_expression::CombiningOperator;
+use super::txn_condition::ConditionResult;
 use super::txn_condition::Target;
 use super::txn_op::Request;
-use crate::protobuf::boolean_expression::CombiningOperator;
-use crate::protobuf::txn_condition::ConditionResult;
 
 impl fmt::Display for TxnRequest {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -107,6 +107,20 @@ impl fmt::Display for TxnCondition {
                 self.target.display()
             ),
         }
+    }
+}
+
+impl fmt::Display for ConditionResult {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let x = match self {
+            ConditionResult::Eq => "==",
+            ConditionResult::Gt => ">",
+            ConditionResult::Ge => ">=",
+            ConditionResult::Lt => "<",
+            ConditionResult::Le => "<=",
+            ConditionResult::Ne => "!=",
+        };
+        write!(f, "{}", x)
     }
 }
 

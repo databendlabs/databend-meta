@@ -9,13 +9,11 @@ edition = { workspace = true }
 [dependencies]
 anyerror = { workspace = true }
 databend-meta-base = { workspace = true }
-databend-meta-proto = { workspace = true }
 deepsize = { workspace = true }
 derive_more = { workspace = true }
 display-more = { workspace = true }
 log = { workspace = true }
 map-api = { workspace = true }
-num-traits = { workspace = true }
 num_cpus = { workspace = true }
 openraft = { workspace = true }
 serde = { workspace = true }

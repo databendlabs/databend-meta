@@ -66,7 +66,7 @@ impl From<pb::RaftSnapshotSeqV> for SeqV {
 
 #[cfg(test)]
 mod tests {
-    use databend_meta_types::protobuf::StreamItem;
+    use databend_meta_proto::protobuf::StreamItem;
     use prost::Message;
 
     use super::*;

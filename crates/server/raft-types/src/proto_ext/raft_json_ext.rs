@@ -71,9 +71,9 @@ impl pb::RaftJsonReply {
 
 #[cfg(test)]
 mod tests {
-    use databend_meta_types::protobuf::Empty;
-    use databend_meta_types::protobuf::RaftReply;
-    use databend_meta_types::protobuf::RaftRequest;
+    use databend_meta_proto::protobuf::Empty;
+    use databend_meta_proto::protobuf::RaftReply;
+    use databend_meta_proto::protobuf::RaftRequest;
     use prost::Message;
 
     use super::*;

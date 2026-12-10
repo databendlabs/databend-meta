@@ -21,11 +21,11 @@
 
 #[cfg(test)]
 mod tests {
-    use databend_meta_types::protobuf as pb;
-    use databend_meta_types::protobuf::boolean_expression::CombiningOperator;
-    use databend_meta_types::protobuf::txn_condition;
-    use databend_meta_types::protobuf::txn_condition::ConditionResult;
-    use databend_meta_types::protobuf::txn_op;
+    use databend_meta_proto::protobuf as pb;
+    use databend_meta_proto::protobuf::boolean_expression::CombiningOperator;
+    use databend_meta_proto::protobuf::txn_condition;
+    use databend_meta_proto::protobuf::txn_condition::ConditionResult;
+    use databend_meta_proto::protobuf::txn_op;
     use prost::Message;
 
     use crate::protobuf as rpb;

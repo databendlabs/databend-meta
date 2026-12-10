@@ -42,6 +42,8 @@ pub extern crate databend_meta_types as types;
 pub extern crate databend_meta_version as version;
 pub extern crate openraft;
 
+/// The protobuf messages of `MetaService`.
+pub use databend_meta_proto::protobuf;
 /// A redacted configuration value, including the password in the Meta RPC client config.
 pub use raft_config::Secret;
 

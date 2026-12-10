@@ -18,11 +18,11 @@ use std::time::Duration;
 
 use anyerror::AnyError;
 use databend_base::shutdown::Graceful;
+use databend_meta_proto::protobuf::FILE_DESCRIPTOR_SET;
+use databend_meta_proto::protobuf::meta_service_server::MetaServiceServer;
 use databend_meta_runtime_api::JoinHandle;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::MetaNetworkError;
-use databend_meta_types::protobuf::FILE_DESCRIPTOR_SET;
-use databend_meta_types::protobuf::meta_service_server::MetaServiceServer;
 use databend_meta_version::Version;
 use databend_meta_version::version;
 use fastrace::prelude::*;

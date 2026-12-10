@@ -32,6 +32,7 @@
 
 mod change;
 mod kv_meta;
+mod kv_transaction;
 mod match_seq;
 mod meta_spec;
 mod request;
@@ -42,6 +43,8 @@ mod upsert_kv;
 
 pub use change::Change;
 pub use kv_meta::KVMeta;
+pub use kv_transaction::kv_transaction_from_pb;
+pub use kv_transaction::kv_transaction_to_pb;
 pub use match_seq::MatchSeq;
 pub use meta_spec::Interval;
 pub use meta_spec::MetaSpec;

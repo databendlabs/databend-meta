@@ -20,6 +20,7 @@ tonic = { workspace = true }
 tonic-prost = { workspace = true }
 
 [dev-dependencies]
+databend-meta-proto = { workspace = true }
 databend-meta-types = { workspace = true, features = ["testing"] }
 
 [build-dependencies]

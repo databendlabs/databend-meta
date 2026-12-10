@@ -863,6 +863,7 @@ dependencies = [
  "databend-meta-kvapi",
  "databend-meta-leveled-store",
  "databend-meta-metrics",
+ "databend-meta-proto",
  "databend-meta-raft-config",
  "databend-meta-raft-log",
  "databend-meta-raft-types",
@@ -997,7 +998,9 @@ dependencies = [
 name = "databend-meta-grpc-types"
 version = "261129.0.0"
 dependencies = [
+ "databend-meta-proto",
  "databend-meta-types",
+ "log",
  "serde",
 ]
 
@@ -1058,6 +1061,7 @@ name = "databend-meta-metrics"
 version = "261129.0.0"
 dependencies = [
  "databend-base",
+ "databend-meta-proto",
  "databend-meta-raft-log",
  "databend-meta-types",
  "log",
@@ -1077,8 +1081,6 @@ dependencies = [
  "num-traits",
  "prost 0.14.4",
  "prost-build 0.14.4",
- "serde",
- "serde_json",
  "state-machine-api",
  "tonic",
  "tonic-prost",
@@ -1282,13 +1284,11 @@ version = "261129.0.0"
 dependencies = [
  "anyerror",
  "databend-meta-base",
- "databend-meta-proto",
  "deepsize",
  "derive_more 2.1.1",
  "display-more 0.2.7",
  "log",
  "map-api",
- "num-traits",
  "num_cpus",
  "openraft",
  "serde",
