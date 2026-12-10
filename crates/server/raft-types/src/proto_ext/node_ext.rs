@@ -12,18 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_base::Endpoint;
-use databend_meta_base::Node;
+use databend_meta_types::Endpoint;
+use databend_meta_types::Node;
 
 use crate::protobuf as pb;
 
-pub trait PbNodeExt {
-    fn from_node(n: Node) -> pb::Node;
-    fn to_node(self) -> Node;
-}
-
-impl PbNodeExt for pb::Node {
-    fn from_node(n: Node) -> pb::Node {
+impl pb::Node {
+    pub fn from_node(n: Node) -> pb::Node {
         pb::Node {
             name: n.name,
             addr: n.endpoint.addr().to_string(),
@@ -33,7 +28,7 @@ impl PbNodeExt for pb::Node {
         }
     }
 
-    fn to_node(self) -> Node {
+    pub fn to_node(self) -> Node {
         Node::new(self.name, Endpoint::new(self.addr, self.port as u16))
             .with_grpc_advertise_address(self.grpc_api_advertise_address)
             .with_raft_tls_advertise_address(self.raft_tls_advertise_address)

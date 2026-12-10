@@ -28,10 +28,8 @@ fn build_proto() {
 
     let proto_dir = Path::new(&manifest_dir).join("proto");
     let protos = [
-        &Path::new(&proto_dir).join(Path::new("raft.proto")),
         &Path::new(&proto_dir).join(Path::new("meta.proto")),
         &Path::new(&proto_dir).join(Path::new("request.proto")),
-        &Path::new(&proto_dir).join(Path::new("log_entry.proto")),
     ];
 
     for proto in protos.iter() {
@@ -84,56 +82,6 @@ fn build_proto() {
             "FetchIncreaseU64Response",
             "#[derive(deepsize::DeepSizeOf)]",
         )
-        // raft.proto base types (needed for DeepSizeOf on new types)
-        .type_attribute("Vote", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("LogId", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("LeaderId", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("VoteRequest", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("VoteResponse", "#[derive(deepsize::DeepSizeOf)]")
-        // log_entry.proto types
-        .type_attribute("Node", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("CmdAddNode", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("CmdRemoveNode", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("CmdSetFeature", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("MatchSeq", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("CmdUpsertKV", "#[derive(deepsize::DeepSizeOf)]")
-        // log_entry.proto transaction types of `LogEntry`
-        .type_attribute("RaftLogTxnRequest", "#[derive(Eq, deepsize::DeepSizeOf)]")
-        .type_attribute(
-            "RaftLogKvTransactionRequest",
-            "#[derive(Eq, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "RaftLogConditionalOperation",
-            "#[derive(Eq, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute(
-            "RaftLogBooleanExpression",
-            "#[derive(Eq, deepsize::DeepSizeOf)]",
-        )
-        .type_attribute("RaftLogTxnCondition", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute(
-            "RaftLogTxnCondition.target",
-            "#[derive(deepsize::DeepSizeOf)]",
-        )
-        .type_attribute("RaftLogTxnOp", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("RaftLogTxnOp.request", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("RaftLogTxnGetRequest", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("RaftLogTxnPutRequest", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("RaftLogTxnDeleteRequest", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute(
-            "RaftLogTxnDeleteByPrefixRequest",
-            "#[derive(deepsize::DeepSizeOf)]",
-        )
-        .type_attribute("RaftLogFetchIncreaseU64", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("RaftLogPutSequential", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("LogEntry", "#[derive(Eq, deepsize::DeepSizeOf)]")
-        .type_attribute("LogEntry.cmd", "#[derive(Eq, deepsize::DeepSizeOf)]")
-        .type_attribute("Membership", "#[derive(Eq, deepsize::DeepSizeOf)]")
-        .type_attribute("VoterGroup", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("AppendRequest", "#[derive(Eq, deepsize::DeepSizeOf)]")
-        .type_attribute("AppendResponse", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("ConflictHint", "#[derive(deepsize::DeepSizeOf)]")
         .compile_with_config(config, &protos, &[&proto_dir])
         .unwrap();
 }

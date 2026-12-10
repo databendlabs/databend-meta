@@ -23,6 +23,15 @@ use databend_meta_leveled_store::persisted_codec::PersistedCodec;
 use databend_meta_raft_config::data_version::DATA_VERSION;
 use databend_meta_raft_config::snapshot_config::SnapshotConfig;
 use databend_meta_raft_types as rft;
+use databend_meta_raft_types::protobuf as rpb;
+use databend_meta_raft_types::protobuf::InstallEntryV004;
+use databend_meta_raft_types::protobuf::InstallSnapshotResponseV004;
+use databend_meta_raft_types::protobuf::RaftJsonReply;
+use databend_meta_raft_types::protobuf::RaftJsonRequest;
+use databend_meta_raft_types::protobuf::RaftStreamItem;
+use databend_meta_raft_types::protobuf::SnapshotChunkRequestV003;
+use databend_meta_raft_types::protobuf::SnapshotResponseV003;
+use databend_meta_raft_types::protobuf::raft_service_server::RaftService;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::Snapshot;
@@ -31,20 +40,7 @@ use databend_meta_snapshot_store::SnapshotWriter;
 use databend_meta_snapshot_store::open_snapshot::OpenSnapshot;
 use databend_meta_snapshot_store::received::Received;
 use databend_meta_snapshot_store::write_entry::WriteEntry;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::MetaAPIError;
-use databend_meta_types::PbAppendRequestExt;
-use databend_meta_types::PbAppendResponseExt;
-use databend_meta_types::protobuf as pb;
-use databend_meta_types::protobuf::Empty;
-use databend_meta_types::protobuf::InstallEntryV004;
-use databend_meta_types::protobuf::InstallSnapshotResponseV004;
-use databend_meta_types::protobuf::RaftReply;
-use databend_meta_types::protobuf::RaftRequest;
-use databend_meta_types::protobuf::SnapshotChunkRequestV003;
-use databend_meta_types::protobuf::SnapshotResponseV003;
-use databend_meta_types::protobuf::StreamItem;
-use databend_meta_types::protobuf::raft_service_server::RaftService;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::SnapshotMeta;
 use databend_meta_types::raft_types::TransferLeaderRequest;
@@ -69,6 +65,7 @@ use tonic::Status;
 use tonic::Streaming;
 use tonic::codegen::BoxStream;
 
+use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ReadRequest;
@@ -84,9 +81,9 @@ impl<SP: SpawnApi> RaftServiceImpl<SP> {
         Self { meta_node }
     }
 
-    fn incr_meta_metrics_recv_bytes_from_peer(&self, request: &Request<RaftRequest>) {
+    fn incr_meta_metrics_recv_bytes_from_peer(&self, request: &Request<RaftJsonRequest>) {
         if let Some(addr) = request.remote_addr() {
-            let message: &RaftRequest = request.get_ref();
+            let message: &RaftJsonRequest = request.get_ref();
             let bytes = message.data.len() as u64;
             raft_metrics::network::incr_recvfrom_bytes(addr.to_string(), bytes);
         }
@@ -255,7 +252,7 @@ impl<SP: SpawnApi> RaftServiceImpl<SP> {
 
         // Use the response vote from raft instead of the request vote
         let resp = InstallSnapshotResponseV004 {
-            vote: Some(pb::Vote::from(snapshot_response.vote)),
+            vote: Some(rpb::Vote::from(snapshot_response.vote)),
         };
         Ok(Response::new(resp))
     }
@@ -314,7 +311,7 @@ impl<SP: SpawnApi> RaftServiceImpl<SP> {
 
     async fn handle_transfer_leader_request(
         &self,
-        request: Request<pb::TransferLeaderRequest>,
+        request: Request<rpb::TransferLeaderRequest>,
         rpc_name: &str,
     ) -> Result<TransferLeaderResponse, Status> {
         let remote_addr = remote_addr(&request);
@@ -339,7 +336,10 @@ impl<SP: SpawnApi> RaftServiceImpl<SP> {
 
 #[async_trait::async_trait]
 impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
-    async fn forward(&self, request: Request<RaftRequest>) -> Result<Response<RaftReply>, Status> {
+    async fn forward(
+        &self,
+        request: Request<RaftJsonRequest>,
+    ) -> Result<Response<RaftJsonReply>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let forward_req = ForwardRequest::<ForwardRequestBody>::try_from(request.into_inner())?;
 
@@ -350,10 +350,10 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
                 .map(|(_ep, resp)| resp);
 
             let reply = match res {
-                Ok(resp) => RaftReply::from(resp),
+                Ok(resp) => RaftJsonReply::from(resp),
                 Err(e) => {
                     let api_err: MetaAPIError = e.into();
-                    RaftReply::err(&api_err)
+                    RaftJsonReply::err(&api_err)
                 }
             };
 
@@ -362,11 +362,11 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
         .await
     }
 
-    type KvReadV1Stream = BoxStream<StreamItem>;
+    type KvReadV1Stream = BoxStream<RaftStreamItem>;
 
     async fn kv_read_v1(
         &self,
-        request: Request<RaftRequest>,
+        request: Request<RaftJsonRequest>,
     ) -> Result<Response<Self::KvReadV1Stream>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let forward_req = ForwardRequest::<ReadRequest>::try_from(request.into_inner())?;
@@ -377,7 +377,9 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
                 .await
                 .map_err(GrpcHelper::internal_err)?;
 
-            let mut resp = Response::new(strm);
+            let strm = strm.map_ok(|item| RaftStreamItem::from(item.into_option_pair()));
+
+            let mut resp = Response::new(strm.boxed() as Self::KvReadV1Stream);
             GrpcHelper::add_response_meta_leader(&mut resp, endpoint.as_ref());
 
             Ok(resp)
@@ -387,13 +389,13 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
 
     async fn append_entries(
         &self,
-        request: Request<RaftRequest>,
-    ) -> Result<Response<RaftReply>, Status> {
+        request: Request<RaftJsonRequest>,
+    ) -> Result<Response<RaftJsonReply>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let remote_addr = remote_addr(&request);
             self.incr_meta_metrics_recv_bytes_from_peer(&request);
 
-            let ae_req: rft::AppendEntriesRequest = GrpcHelper::parse_req(request)?;
+            let ae_req: rft::AppendEntriesRequest = GrpcHelper::parse(&request.into_inner().data)?;
             let ae_req = AppendEntriesRequest::from(ae_req);
             let req_summary = ae_req.summary();
             let raft = &self.meta_node.raft;
@@ -440,12 +442,15 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
         .await
     }
 
-    async fn vote(&self, request: Request<RaftRequest>) -> Result<Response<RaftReply>, Status> {
+    async fn vote(
+        &self,
+        request: Request<RaftJsonRequest>,
+    ) -> Result<Response<RaftJsonReply>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let remote_addr = remote_addr(&request);
             self.incr_meta_metrics_recv_bytes_from_peer(&request);
 
-            let v_req: VoteRequest = GrpcHelper::parse_req(request)?;
+            let v_req: VoteRequest = GrpcHelper::parse(&request.into_inner().data)?;
 
             let v_req_summary = v_req.summary();
 
@@ -470,8 +475,8 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
 
     async fn vote_v001(
         &self,
-        request: Request<pb::VoteRequest>,
-    ) -> Result<Response<pb::VoteResponse>, Status> {
+        request: Request<rpb::VoteRequest>,
+    ) -> Result<Response<rpb::VoteResponse>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let remote_addr = remote_addr(&request);
             let v_req_pb = request.into_inner();
@@ -494,17 +499,17 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
                 v_req_summary
             );
 
-            let resp_pb = pb::VoteResponse::from(resp);
+            let resp_pb = rpb::VoteResponse::from(resp);
             Ok(Response::new(resp_pb))
         })
         .await
     }
 
-    type AppendV002Stream = BoxStream<pb::AppendResponse>;
+    type AppendV002Stream = BoxStream<rpb::AppendResponse>;
 
     async fn append_v002(
         &self,
-        request: Request<Streaming<pb::AppendRequest>>,
+        request: Request<Streaming<rpb::AppendRequest>>,
     ) -> Result<Response<Self::AppendV002Stream>, Status> {
         let remote_addr = remote_addr(&request);
         info!("RaftServiceImpl::append_v002: from:{remote_addr}");
@@ -542,7 +547,7 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
         let output = raft.stream_append(input_stream);
 
         let output_stream = output.map(|result| match result {
-            Ok(append_result) => Ok(pb::AppendResponse::from_append_result(append_result)),
+            Ok(append_result) => Ok(rpb::AppendResponse::from_append_result(append_result)),
             Err(fatal) => Err(Status::internal(fatal.to_string())),
         });
 
@@ -551,28 +556,28 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
 
     async fn transfer_leader(
         &self,
-        request: Request<pb::TransferLeaderRequest>,
-    ) -> Result<Response<Empty>, Status> {
+        request: Request<rpb::TransferLeaderRequest>,
+    ) -> Result<Response<rpb::RaftEmpty>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let _ = self
                 .handle_transfer_leader_request(request, func_name!())
                 .await?;
 
-            Ok(Response::new(pb::Empty {}))
+            Ok(Response::new(rpb::RaftEmpty {}))
         })
         .await
     }
 
     async fn transfer_leader_v001(
         &self,
-        request: Request<pb::TransferLeaderRequest>,
-    ) -> Result<Response<pb::TransferLeaderResponse>, Status> {
+        request: Request<rpb::TransferLeaderRequest>,
+    ) -> Result<Response<rpb::TransferLeaderResponse>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let resp = self
                 .handle_transfer_leader_request(request, func_name!())
                 .await?;
 
-            Ok(Response::new(pb::TransferLeaderResponse::from(resp)))
+            Ok(Response::new(rpb::TransferLeaderResponse::from(resp)))
         })
         .await
     }

@@ -18,6 +18,7 @@ use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::MetaNetworkError;
 use databend_meta_types::protobuf::StreamItem;
 use databend_meta_types::raft_types::NodeId;
+use futures::TryStreamExt;
 use log::debug;
 use tonic::codegen::BoxStream;
 
@@ -115,7 +116,11 @@ impl<SP: SpawnApi> Forwarder<ReadRequest> for MetaForwarder<'_, SP> {
             MetaNetworkError::from(e).add_context(format!("target: {}, endpoint: {}", target, peer))
         })?;
 
-        let strm = strm.into_inner();
+        // The leader sends `RaftStreamItem`; the client of `MetaService`
+        // receives `StreamItem`, with the same encoding.
+        let strm = strm
+            .into_inner()
+            .map_ok(|item| StreamItem::from(item.into_option_pair()));
         Ok(Box::pin(strm))
     }
 }

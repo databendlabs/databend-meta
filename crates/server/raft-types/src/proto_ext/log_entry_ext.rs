@@ -15,29 +15,23 @@
 //! Bidirectional conversions between native types and protobuf transport types
 //! for LogEntry, AppendEntries request/response, and supporting types.
 
+use databend_meta_types::Cmd;
+use databend_meta_types::LogEntry;
+use databend_meta_types::MatchSeq;
+use databend_meta_types::MetaSpec;
+use databend_meta_types::Operation;
+use databend_meta_types::UpsertKV;
+use databend_meta_types::raft_types;
+use databend_meta_types::time::Interval;
 use openraft::EntryPayload;
 use openraft::entry::RaftEntry;
 
-use crate::Cmd;
-use crate::LogEntry;
-use crate::MatchSeq;
-use crate::MetaSpec;
-use crate::Operation;
-use crate::UpsertKV;
-use crate::proto_ext::PbNodeExt;
 use crate::protobuf as pb;
-use crate::raft_types;
-use crate::time::Interval;
 
-// === Entry ↔ pb::LogEntry (extension traits) ===
+// === Entry ↔ pb::LogEntry ===
 
-pub trait PbLogEntryExt {
-    fn from_raft(entry: raft_types::Entry) -> pb::LogEntry;
-    fn try_into_raft(self) -> Result<raft_types::Entry, String>;
-}
-
-impl PbLogEntryExt for pb::LogEntry {
-    fn from_raft(entry: raft_types::Entry) -> pb::LogEntry {
+impl pb::LogEntry {
+    pub fn from_raft(entry: raft_types::Entry) -> pb::LogEntry {
         let log_id = Some(pb::LogId::from(entry.log_id));
 
         match entry.payload {
@@ -81,7 +75,7 @@ impl PbLogEntryExt for pb::LogEntry {
         }
     }
 
-    fn try_into_raft(self) -> Result<raft_types::Entry, String> {
+    pub fn try_into_raft(self) -> Result<raft_types::Entry, String> {
         let log_id = self
             .log_id
             .map(Into::into)
@@ -188,15 +182,10 @@ fn upsert_kv_from_pb(p: pb::CmdUpsertKv) -> Result<UpsertKV, String> {
     })
 }
 
-// === AppendEntriesRequest ↔ pb::AppendRequest (extension traits) ===
+// === AppendEntriesRequest ↔ pb::AppendRequest ===
 
-pub trait PbAppendRequestExt {
-    fn from_raft(req: raft_types::AppendEntriesRequest) -> pb::AppendRequest;
-    fn try_into_raft(self) -> Result<raft_types::AppendEntriesRequest, String>;
-}
-
-impl PbAppendRequestExt for pb::AppendRequest {
-    fn from_raft(req: raft_types::AppendEntriesRequest) -> pb::AppendRequest {
+impl pb::AppendRequest {
+    pub fn from_raft(req: raft_types::AppendEntriesRequest) -> pb::AppendRequest {
         pb::AppendRequest {
             vote: Some(pb::Vote::from(req.vote)),
             prev_log_id: req.prev_log_id.map(pb::LogId::from),
@@ -209,7 +198,7 @@ impl PbAppendRequestExt for pb::AppendRequest {
         }
     }
 
-    fn try_into_raft(self) -> Result<raft_types::AppendEntriesRequest, String> {
+    pub fn try_into_raft(self) -> Result<raft_types::AppendEntriesRequest, String> {
         let vote = self
             .vote
             .map(Into::into)
@@ -230,17 +219,11 @@ impl PbAppendRequestExt for pb::AppendRequest {
     }
 }
 
-// === AppendResult ↔ pb::AppendResponse (extension traits) ===
+// === AppendResult ↔ pb::AppendResponse ===
 
-pub trait PbAppendResponseExt {
+impl pb::AppendResponse {
     /// Encode a follower's result, including the conflict hint.
-    fn from_append_result(r: raft_types::AppendResult) -> pb::AppendResponse;
-    /// Decode a follower's result; a peer that predates `conflict_hint` yields no hint.
-    fn into_append_result(self) -> raft_types::AppendResult;
-}
-
-impl PbAppendResponseExt for pb::AppendResponse {
-    fn from_append_result(r: raft_types::AppendResult) -> pb::AppendResponse {
+    pub fn from_append_result(r: raft_types::AppendResult) -> pb::AppendResponse {
         match r {
             Ok(log_id) => pb::AppendResponse {
                 rejected_by: None,
@@ -265,7 +248,8 @@ impl PbAppendResponseExt for pb::AppendResponse {
         }
     }
 
-    fn into_append_result(self) -> raft_types::AppendResult {
+    /// Decode a follower's result; a peer that predates `conflict_hint` yields no hint.
+    pub fn into_append_result(self) -> raft_types::AppendResult {
         if let Some(vote) = self.rejected_by {
             return Err(raft_types::AppendError::HigherVote(vote.into()));
         }
@@ -284,19 +268,18 @@ impl PbAppendResponseExt for pb::AppendResponse {
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::Cmd;
+    use databend_meta_types::Endpoint;
+    use databend_meta_types::LogEntry;
+    use databend_meta_types::kv_transaction::Branch;
+    use databend_meta_types::kv_transaction::Operation;
+    use databend_meta_types::kv_transaction::Predicate;
+    use databend_meta_types::kv_transaction::Transaction;
+    use databend_meta_types::node::Node;
+    use databend_meta_types::raft_types;
     use openraft::entry::RaftEntry;
 
     use super::*;
-    use crate::Cmd;
-    use crate::Endpoint;
-    use crate::LogEntry;
-    use crate::kv_transaction::Branch;
-    use crate::kv_transaction::Operation;
-    use crate::kv_transaction::Predicate;
-    use crate::kv_transaction::Transaction;
-    use crate::node::Node;
-    use crate::protobuf as pb;
-    use crate::raft_types;
 
     fn round_trip_log_entry(entry: LogEntry) {
         let raft_entry = raft_types::Entry::new(
@@ -362,8 +345,8 @@ mod tests {
     fn test_log_payload_upsert_kv() {
         use std::time::Duration;
 
-        use crate::MatchSeq;
-        use crate::UpsertKV;
+        use databend_meta_types::MatchSeq;
+        use databend_meta_types::UpsertKV;
 
         // Update + Exact(0) (insert), no meta.
         round_trip_log_entry(LogEntry::new(Cmd::UpsertKV(UpsertKV::insert("k", b"v"))));
@@ -378,8 +361,8 @@ mod tests {
         round_trip_log_entry(LogEntry::new(Cmd::UpsertKV(UpsertKV::new(
             "k",
             MatchSeq::Exact(5),
-            crate::Operation::Update(b"v".to_vec()),
-            Some(crate::MetaSpec::new_expire(1700000000)),
+            databend_meta_types::Operation::Update(b"v".to_vec()),
+            Some(databend_meta_types::MetaSpec::new_expire(1700000000)),
         ))));
 
         // Update + GE(0) + ttl-only meta.
@@ -391,7 +374,7 @@ mod tests {
         round_trip_log_entry(LogEntry::new(Cmd::UpsertKV(UpsertKV::new(
             "k",
             MatchSeq::GE(7),
-            crate::Operation::Update(b"v".to_vec()),
+            databend_meta_types::Operation::Update(b"v".to_vec()),
             Some(MetaSpec::new(
                 Some(1700000000),
                 Some(Interval::from_millis(5000)),
@@ -405,13 +388,13 @@ mod tests {
         // the wire. The reverse direction always rebuilds `GE(0)`, so this round
         // trip is intentionally asymmetric — assert the normalized result rather
         // than byte-equality.
-        use crate::MatchSeq;
-        use crate::UpsertKV;
+        use databend_meta_types::MatchSeq;
+        use databend_meta_types::UpsertKV;
 
         let any_kv = UpsertKV::new(
             "k",
             MatchSeq::Any,
-            crate::Operation::Update(b"v".to_vec()),
+            databend_meta_types::Operation::Update(b"v".to_vec()),
             None,
         );
         let pb_entry = pb::LogEntry::from_raft(raft_types::Entry::new(
@@ -431,9 +414,9 @@ mod tests {
 
     #[test]
     fn test_log_payload_transaction() {
-        use crate::txn_request::TxnCondition;
-        use crate::txn_request::TxnOp;
-        use crate::txn_request::TxnRequest;
+        use databend_meta_types::txn_request::TxnCondition;
+        use databend_meta_types::txn_request::TxnOp;
+        use databend_meta_types::txn_request::TxnRequest;
 
         // Empty TxnRequest (default): all four lists empty.
         round_trip_log_entry(LogEntry::new(Cmd::Transaction(TxnRequest::default())));
@@ -478,8 +461,6 @@ mod tests {
 
     #[test]
     fn test_node_round_trip() {
-        use crate::proto_ext::PbNodeExt;
-
         let n = Node::new("node1", Endpoint::new("10.0.0.1", 9191))
             .with_grpc_advertise_address(Some("grpc.example.com:443"));
         let pb_n = pb::Node::from_node(n.clone());

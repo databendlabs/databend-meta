@@ -19,10 +19,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyerror::AnyError;
+use databend_meta_raft_types::protobuf::raft_service_server::RaftServiceServer;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::Endpoint;
 use databend_meta_types::MetaNetworkError;
-use databend_meta_types::protobuf::raft_service_server::RaftServiceServer;
 use log::info;
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::ServerTlsConfig;

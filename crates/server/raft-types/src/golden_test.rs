@@ -12,41 +12,38 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Golden tests for the Raft encodings that this crate produces: the
-//! protobuf form of `AppendV002` and `InstallSnapshotV004`, and the JSON of
-//! the legacy `AppendEntries` reply and `Vote` RPC. See
-//! [`crate::testing::golden`].
+//! Golden tests for the raft protobuf encodings: `AppendV002` and
+//! `InstallSnapshotV004`, and the JSON in the `RaftJsonRequest` and
+//! `RaftJsonReply` of the legacy `AppendEntries` reply and `Vote` RPC. See
+//! `databend_meta_types::testing::golden`.
 //!
-//! The legacy `AppendEntries` request goes through
-//! `databend-meta-raft-types`, so `databend-meta` tests it.
+//! `databend-meta` tests the legacy `AppendEntries` request, with the other
+//! JSON of `Forward`, since it builds them from the raft JSON types.
 
 use std::path::PathBuf;
 
+use databend_meta_types::Cmd;
+use databend_meta_types::LogEntry;
+use databend_meta_types::Operation;
+use databend_meta_types::SeqV;
+use databend_meta_types::raft_types::AppendEntriesRequest;
+use databend_meta_types::raft_types::AppendEntriesResponse;
+use databend_meta_types::raft_types::Entry;
+use databend_meta_types::raft_types::EntryPayload;
+use databend_meta_types::raft_types::Fatal;
+use databend_meta_types::raft_types::RaftError;
+use databend_meta_types::raft_types::VoteRequest;
+use databend_meta_types::raft_types::VoteResponse;
+use databend_meta_types::raft_types::new_log_id;
+use databend_meta_types::testing::corpus;
+use databend_meta_types::testing::corpus::Cases;
+use databend_meta_types::testing::golden;
+use databend_meta_types::testing::golden::from_hex;
+use databend_meta_types::testing::golden::to_hex;
 use openraft::error::Infallible;
 use prost::Message;
 
-use crate::Cmd;
-use crate::GrpcHelper;
-use crate::LogEntry;
-use crate::Operation;
-use crate::PbAppendRequestExt;
-use crate::PbLogEntryExt;
-use crate::SeqV;
 use crate::protobuf as pb;
-use crate::raft_types::AppendEntriesRequest;
-use crate::raft_types::AppendEntriesResponse;
-use crate::raft_types::Entry;
-use crate::raft_types::EntryPayload;
-use crate::raft_types::Fatal;
-use crate::raft_types::RaftError;
-use crate::raft_types::VoteRequest;
-use crate::raft_types::VoteResponse;
-use crate::raft_types::new_log_id;
-use crate::testing::corpus;
-use crate::testing::corpus::Cases;
-use crate::testing::golden;
-use crate::testing::golden::from_hex;
-use crate::testing::golden::to_hex;
 
 fn path(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -154,18 +151,18 @@ fn test_golden_install_snapshot_v004_kv() {
     );
 }
 
-/// `RaftReply.data` as the legacy RPC handlers write it.
+/// `RaftJsonReply.data` as the legacy RPC handlers write it.
 fn reply_data<T: serde::Serialize + 'static>(v: &T) -> String {
-    GrpcHelper::ok_response(v).unwrap().into_inner().data
+    pb::RaftJsonReply::new(v).data
 }
 
-/// Parse `RaftReply.data` as the raft network does.
+/// Parse `RaftJsonReply.data` as the raft network does.
 fn parse_reply_data<T: serde::de::DeserializeOwned>(data: &str) -> Result<T, String> {
-    let reply = pb::RaftReply {
+    let reply = pb::RaftJsonReply {
         data: data.to_string(),
         error: String::new(),
     };
-    let res = GrpcHelper::parse_raft_reply::<T, Infallible>(tonic::Response::new(reply));
+    let res = reply.parse::<T, RaftError<Infallible>>();
     res.map_err(err)?.map_err(err)
 }
 
@@ -217,8 +214,8 @@ fn test_golden_legacy_vote() {
     golden::check(
         path("raft_legacy_vote_request.txt"),
         &requests,
-        |r| GrpcHelper::encode_raft_request(r).unwrap().data,
-        |s| GrpcHelper::parse::<VoteRequest>(s).map_err(err),
+        |r| pb::RaftJsonRequest::new(r).unwrap().data,
+        |s| serde_json::from_str::<VoteRequest>(s).map_err(err),
     );
 
     let responses = vec![
@@ -242,7 +239,7 @@ fn test_golden_legacy_vote() {
     );
 }
 
-/// The `RaftReply.error` that the raft network decodes from older peers.
+/// The `RaftJsonReply.error` that the raft network decodes from older peers.
 #[test]
 fn test_golden_legacy_raft_error() {
     let cases: Cases<RaftError> = vec![
@@ -253,13 +250,13 @@ fn test_golden_legacy_raft_error() {
     golden::check(
         path("raft_legacy_raft_error.txt"),
         &cases,
-        |e| GrpcHelper::err_response(e).unwrap().into_inner().error,
+        |e| pb::RaftJsonReply::err(e).error,
         |s| {
-            let reply = pb::RaftReply {
+            let reply = pb::RaftJsonReply {
                 data: String::new(),
                 error: s.to_string(),
             };
-            let res = GrpcHelper::parse_raft_reply::<(), Infallible>(tonic::Response::new(reply));
+            let res = reply.parse::<(), RaftError<Infallible>>();
             match res.map_err(err)? {
                 Ok(()) => Err(s.to_string()),
                 Err(e) => Ok(e),

@@ -50,6 +50,7 @@ pub(crate) mod analysis;
 pub mod api;
 pub mod configs;
 pub(crate) mod credential;
+pub mod grpc_helper;
 pub mod message;
 pub mod meta_node;
 pub mod meta_service;

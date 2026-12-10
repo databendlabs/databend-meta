@@ -25,17 +25,14 @@ use databend_base::counter::Counter;
 use databend_base::futures::ElapsedFutureExt;
 use databend_meta_leveled_store::persisted_codec::PersistedCodec;
 use databend_meta_raft_types as rft;
+use databend_meta_raft_types::protobuf as rpb;
+use databend_meta_raft_types::protobuf::InstallEntryV004;
+use databend_meta_raft_types::protobuf::RaftJsonReply;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::Snapshot;
 use databend_meta_types::ConnectionError;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::MetaNetworkError;
-use databend_meta_types::PbAppendRequestExt;
-use databend_meta_types::PbAppendResponseExt;
-use databend_meta_types::protobuf as pb;
-use databend_meta_types::protobuf::InstallEntryV004;
-use databend_meta_types::protobuf::RaftReply;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::AppendEntriesResponse;
 use databend_meta_types::raft_types::AppendResult;
@@ -84,6 +81,7 @@ use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
+use crate::grpc_helper::GrpcHelper;
 use crate::metrics::raft_metrics;
 use crate::raft_client::RaftClient;
 use crate::raft_client::RaftClientApi;
@@ -95,8 +93,8 @@ const APPEND_V002_CHANNEL_SIZE: usize = 64;
 fn split_append_request_v002(
     req: AppendEntriesRequest,
     advisory_message_size: usize,
-) -> Vec<pb::AppendRequest> {
-    let full = pb::AppendRequest::from_raft(req.clone());
+) -> Vec<rpb::AppendRequest> {
+    let full = rpb::AppendRequest::from_raft(req.clone());
 
     let should_split = !req.entries.is_empty() && full.encoded_len() > advisory_message_size;
     if !should_split {
@@ -111,7 +109,7 @@ fn split_append_request_v002(
                 Some(req.entries[i - 1].log_id)
             };
 
-            pb::AppendRequest::from_raft(AppendEntriesRequest {
+            rpb::AppendRequest::from_raft(AppendEntriesRequest {
                 vote: req.vote,
                 prev_log_id,
                 entries: vec![req.entries[i].clone()],
@@ -372,7 +370,7 @@ impl<SP: SpawnApi> Network<SP> {
 
     fn parse_grpc_resp<R, E>(
         &self,
-        grpc_res: Result<tonic::Response<RaftReply>, tonic::Status>,
+        grpc_res: Result<tonic::Response<RaftJsonReply>, tonic::Status>,
     ) -> Result<R, RPCError>
     where
         R: serde::de::DeserializeOwned + 'static,
@@ -382,7 +380,7 @@ impl<SP: SpawnApi> Network<SP> {
         // Return status error
         let resp = grpc_res.map_err(|e| RPCError::Unreachable(self.status_to_unreachable(e)))?;
 
-        // Parse serialized response into `Result<RaftReply.data, RaftReply.error>`
+        // Parse serialized response into `Result<RaftJsonReply.data, RaftJsonReply.error>`
         let raft_res = GrpcHelper::parse_raft_reply::<R, E>(resp).map_err(|serde_err| {
             new_net_err(&serde_err, || {
                 let t = std::any::type_name::<R>();
@@ -421,7 +419,7 @@ impl<SP: SpawnApi> Network<SP> {
     async fn send_append_requests_v002<S>(
         target: NodeId,
         mut input: S,
-        tx: mpsc::Sender<pb::AppendRequest>,
+        tx: mpsc::Sender<rpb::AppendRequest>,
         advisory_message_size: usize,
     ) where
         S: Stream<Item = AppendEntriesRequest> + Send + Unpin + 'static,
@@ -498,8 +496,8 @@ impl<SP: SpawnApi> Network<SP> {
 
             let seq_data = SeqData::<MetaValue>::decode_from(seq_data)?;
             let seq_v = SeqV::from(seq_data);
-            let pb_seq_v = pb::RaftSnapshotSeqV::from(seq_v);
-            let item = pb::RaftSnapshotKv::new(k, Some(pb_seq_v));
+            let pb_seq_v = rpb::RaftSnapshotSeqV::from(seq_v);
+            let item = rpb::RaftSnapshotKv::new(k, Some(pb_seq_v));
             Ok(Some(item))
         });
 
@@ -553,9 +551,9 @@ impl<SP: SpawnApi> Network<SP> {
         })?;
 
         // Convert Vote to protobuf Vote using existing conversion
-        let pb_vote = pb::Vote::from(vote);
+        let pb_vote = rpb::Vote::from(vote);
 
-        let commit = pb::Commit {
+        let commit = rpb::Commit {
             snapshot_id: db.snapshot_id.clone(),
             sys_data: sys_data_json,
             vote: Some(pb_vote),
@@ -883,7 +881,7 @@ impl<SP: SpawnApi> NetVote<TypeConfig> for Network<SP> {
             .await?;
 
         // First, try VoteV001 with native protobuf types
-        let vote_req_pb = pb::VoteRequest::from(rpc.clone());
+        let vote_req_pb = rpb::VoteRequest::from(rpc.clone());
         let req_v001 = SP::prepare_request(tonic::Request::new(vote_req_pb));
 
         let grpc_res_v001 = client.vote_v001(req_v001).await;
@@ -942,7 +940,7 @@ impl<SP: SpawnApi> NetTransferLeader<TypeConfig> for Network<SP> {
     ) -> Result<TransferLeaderResponse, RPCError> {
         info!(id = self.id, target = self.target, req :? = req; "{}", func_name!());
 
-        let pb_req = pb::TransferLeaderRequest::from(req);
+        let pb_req = rpb::TransferLeaderRequest::from(req);
 
         let mut client = self
             .take_client()
@@ -1093,7 +1091,7 @@ mod tests {
             entries: (10..=13).map(blank_entry).collect(),
             leader_commit: Some(new_log_id(1, 1, 13)),
         };
-        let advisory_message_size = pb::AppendRequest::from_raft(AppendEntriesRequest {
+        let advisory_message_size = rpb::AppendRequest::from_raft(AppendEntriesRequest {
             vote: req.vote,
             prev_log_id: req.prev_log_id,
             entries: vec![req.entries[0].clone()],

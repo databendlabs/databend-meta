@@ -14,6 +14,7 @@ test = false
 [dependencies]
 anyhow = { workspace = true }
 databend-meta = { workspace = true }
+databend-meta-raft-types = { workspace = true }
 databend-meta-runtime-api = { workspace = true }
 databend-meta-types = { workspace = true }
 fastrace = { workspace = true }

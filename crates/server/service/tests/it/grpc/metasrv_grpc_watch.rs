@@ -22,18 +22,19 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use databend_base::string_util::prefix_to_range;
+use databend_meta::grpc_helper::GrpcHelper;
 use databend_meta::meta_service::MetaNode;
 use databend_meta_client::ClientHandle;
 use databend_meta_client::DEFAULT_GRPC_MESSAGE_SIZE;
 use databend_meta_client::MetaGrpcClient;
 use databend_meta_kvapi::KvApiExt;
+use databend_meta_raft_types::protobuf as rpb;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_snapshot_store::MetaSnapshotId;
 use databend_meta_snapshot_store::SnapshotStore;
 use databend_meta_types::ConditionResult;
 use databend_meta_types::Endpoint;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::MatchSeq;
 use databend_meta_types::Operation;
 use databend_meta_types::TxnCondition;
@@ -41,7 +42,6 @@ use databend_meta_types::TxnDeleteByPrefixRequest;
 use databend_meta_types::TxnOp;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::normalize_meta::NormalizeMeta;
-use databend_meta_types::protobuf as pb;
 use databend_meta_types::protobuf::Event;
 use databend_meta_types::protobuf::KvMeta;
 use databend_meta_types::protobuf::SeqV;
@@ -713,18 +713,18 @@ async fn test_watch_ends_when_a_snapshot_is_installed() -> anyhow::Result<()> {
     sys_data.update_seq(1);
     let foo = databend_meta_types::SeqV::new(1, b("foo"));
     let entries = vec![
-        pb::InstallEntryV004 {
+        rpb::InstallEntryV004 {
             version: 1,
-            key_values: vec![pb::RaftSnapshotKv::new(s("kv--/a"), Some(foo.into()))],
+            key_values: vec![rpb::RaftSnapshotKv::new(s("kv--/a"), Some(foo.into()))],
             commit: None,
         },
-        pb::InstallEntryV004 {
+        rpb::InstallEntryV004 {
             version: 1,
             key_values: vec![],
-            commit: Some(pb::Commit {
+            commit: Some(rpb::Commit {
                 snapshot_id: snapshot_id.to_string(),
                 sys_data: serde_json::to_string(&sys_data)?,
-                vote: Some(pb::Vote::from(Vote::new_committed(10, 2))),
+                vote: Some(rpb::Vote::from(Vote::new_committed(10, 2))),
             }),
         },
     ];

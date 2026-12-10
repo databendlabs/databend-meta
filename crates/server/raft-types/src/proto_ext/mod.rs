@@ -12,6 +12,22 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod node_ext;
+//! Extensions of the raft protobuf types: conversions to and from the
+//! in-memory types of `databend-meta-types`, and helpers.
 
-pub use node_ext::PbNodeExt;
+mod log_entry_ext;
+mod log_id_ext;
+mod membership_ext;
+mod node_ext;
+mod raft_json_ext;
+mod raft_log_kv_transaction_ext;
+mod raft_log_txn_ext;
+mod raft_log_txn_request_ext;
+mod raft_snapshot_kv_ext;
+mod raft_stream_item_ext;
+mod snapshot_chunk_request_ext;
+mod snapshot_v004_ext;
+mod transfer_leader_request_ext;
+mod vote_ext;
+mod vote_request_ext;
+mod vote_response_ext;

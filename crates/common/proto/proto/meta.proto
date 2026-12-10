@@ -16,9 +16,7 @@ syntax = "proto3";
 
 package meta;
 
-import "raft.proto";
 import "request.proto";
-import "log_entry.proto";
 
 message Empty {}
 
@@ -29,31 +27,6 @@ message RaftRequest {
 message RaftReply {
   string data = 1;
   string error = 2;
-}
-
-message TransferLeaderRequest {
-  Vote from = 1;
-  uint64 to = 2;
-  LogId last_log_id = 3;
-}
-
-message TransferLeaderResponse {
-  TransferLeaderError error = 1;
-}
-
-message TransferLeaderError {
-  TransferLeaderVoteChanged vote_changed = 1;
-  TransferLeaderLogNotFlushed log_not_flushed = 2;
-}
-
-message TransferLeaderVoteChanged {
-  Vote expected = 1;
-  Vote actual = 2;
-}
-
-message TransferLeaderLogNotFlushed {
-  LogId expected = 1;
-  LogId actual = 2;
 }
 
 message MemberListRequest {string data = 1;}
@@ -306,80 +279,6 @@ message KvTransactionReply {
   repeated TxnOpResponse responses = 2;
 }
 
-// Raft log entry for transport.
-//
-// Payload semantics:
-// - `cmd` absent → Blank entry
-// - `cmd` is Membership → Membership entry
-// - Any other `cmd` → Normal(LogEntry)
-message LogEntry {
-  LogId log_id = 1;
-
-  // Leader clock time (ms since epoch) when this log entry was proposed.
-  optional uint64 proposed_at_ms = 2;
-
-  oneof cmd {
-    CmdAddNode add_node = 10;
-    CmdRemoveNode remove_node = 11;
-    CmdSetFeature set_feature = 12;
-    CmdUpsertKV upsert_kv = 13;
-
-    // Older versions declare this as `TxnRequest`; the encoding is the same.
-    RaftLogTxnRequest transaction = 14;
-
-    // Older versions declare this as `KvTransactionRequest`; the encoding is the same.
-    RaftLogKvTransactionRequest kv_transaction = 15;
-
-    Membership membership = 21;
-  }
-}
-
-// AppendEntries request with typed protobuf fields.
-message AppendRequest {
-  Vote vote = 1;
-  optional LogId prev_log_id = 2;
-  repeated LogEntry entries = 3;
-  optional LogId leader_commit = 4;
-}
-
-// AppendEntries response with typed protobuf fields.
-// Following openraft's grpc example design:
-// - rejected_by present → HigherVote(vote)
-// - conflict_log_id present → Conflict, with conflict_hint if the follower sent one
-// - last_log_id present → last matching log_id from this batch
-message AppendResponse {
-  // If present, the follower rejected due to having a higher vote.
-  // All other fields are only valid when this is absent.
-  optional Vote rejected_by = 1;
-
-  // If present, the prev_log_id conflicts with the follower's log.
-  optional LogId conflict_log_id = 2;
-
-  // The last log_id that matches the leader after handling this request.
-  // Always set on success; it is one of the log IDs present in this batch request.
-  // absent + no conflict → no entries were in the request (heartbeat)
-  optional LogId last_log_id = 3;
-
-  // Only valid with conflict_log_id: the follower's log after it truncated
-  // the conflicting entries, so the leader can pick the next probe without a
-  // binary search.
-  //
-  // Added for openraft 0.10.0. Older peers ignore it and never send it; the
-  // leader then falls back to binary search.
-  optional ConflictHint conflict_hint = 4;
-}
-
-// Follower log IDs that guide the leader's next AppendEntries probe after a
-// conflict. See `openraft::raft::ConflictHint`.
-//
-// A wrapper message keeps presence: an absent hint means the follower sent
-// none, while an empty `log_ids` means the follower has no log.
-message ConflictHint {
-  // Ordered by index and deduplicated; the last one is the follower's tail.
-  // These entries may not be flushed, so they acknowledge no replication.
-  repeated LogId log_ids = 1;
-}
-
 message ClusterStatus {
   uint64 id = 1;
   string binary_version = 2;
@@ -430,95 +329,6 @@ message ClientInfo {
 message StreamItem {
   string key = 1;
   optional SeqV value = 2;
-}
-
-// The item of snapshot chunk stream.
-//
-// The first item contains `rpc_meta`,
-// including the application defined format of this snapshot data,
-// the leader vote and snapshot-meta.
-//
-// Since the second item, the `rpc_meta` should be empty and will be ignored by the receiving end.
-message SnapshotChunkRequestV003 {
-
-  // json serialized meta data, including vote and snapshot_meta.
-  // ```text
-  // (SnapshotFormat, Vote, SnapshotMeta)
-  // ```
-  optional string rpc_meta = 10;
-
-  // Snapshot data chunk
-  bytes chunk = 20;
-}
-
-// V003 snapshot response
-message SnapshotResponseV003 {
-  // json serialized remote vote
-  string vote = 10;
-}
-
-// Entry for InstallSnapshotV004 stream.
-// Can contain key-value data, commit signal, or both in the final message.
-message InstallEntryV004 {
-  // Protocol version to ensure compatibility
-  uint32 version = 1;
-
-  // Snapshot KV entries.
-  //
-  // Older versions declare this as `repeated StreamItem`; the encoding is the same.
-  repeated RaftSnapshotKV key_values = 2;
-
-  // Commit signal with metadata (optional)
-  optional Commit commit = 3;
-}
-
-// Commit signal with snapshot metadata
-message Commit {
-  // Snapshot ID as plain string
-  string snapshot_id = 1;
-
-  // JSON serialized system data
-  string sys_data = 2;
-
-  // Vote from raft.proto
-  Vote vote = 3;
-
-}
-
-// V004 snapshot response
-message InstallSnapshotResponseV004 {
-  // remote vote
-  Vote vote = 10;
-}
-
-service RaftService {
-
-  // Forward a request to another node.
-  rpc Forward(RaftRequest) returns (RaftReply);
-
-  // Handling internally redirected KvReadV1 request.
-  // Without checking token.
-  rpc KvReadV1(RaftRequest) returns (stream StreamItem);
-
-  // raft RPC
-
-  rpc AppendEntries(RaftRequest) returns (RaftReply);
-
-  // Added in 1.2.547, 2024-06-27
-  rpc InstallSnapshotV003(stream SnapshotChunkRequestV003) returns (SnapshotResponseV003);
-
-  // Stream-based snapshot installation with entry-by-entry transmission
-  rpc InstallSnapshotV004(stream InstallEntryV004) returns (InstallSnapshotResponseV004);
-
-  rpc Vote(RaftRequest) returns (RaftReply);
-
-  rpc VoteV001(VoteRequest) returns (VoteResponse);
-
-  rpc AppendV002(stream AppendRequest) returns (stream AppendResponse);
-
-  rpc TransferLeader(TransferLeaderRequest) returns (Empty);
-
-  rpc TransferLeaderV001(TransferLeaderRequest) returns (TransferLeaderResponse);
 }
 
 // Request to retrieve key distribution layout information from a snapshot.

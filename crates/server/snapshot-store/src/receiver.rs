@@ -20,9 +20,9 @@ use std::io::BufWriter;
 use std::io::Write;
 use std::marker::PhantomData;
 
+use databend_meta_raft_types::protobuf::SnapshotChunkRequestV003;
 use databend_meta_runtime_api::JoinHandle;
 use databend_meta_runtime_api::SpawnApi;
-use databend_meta_types::protobuf::SnapshotChunkRequestV003;
 use databend_meta_types::raft_types::SnapshotMeta;
 use databend_meta_types::raft_types::Vote;
 use log::debug;

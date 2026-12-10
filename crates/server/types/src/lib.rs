@@ -20,14 +20,11 @@
 
 mod applied_state;
 mod cluster;
-mod grpc_helper;
 mod log_entry;
-mod message;
 
 pub mod cmd;
 pub mod errors;
 pub mod kv_transaction;
-pub mod proto_ext;
 pub mod raft_types;
 
 pub mod sys_data;
@@ -35,9 +32,6 @@ pub mod txn_request;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
-
-#[cfg(test)]
-mod golden_test;
 
 // Re-export foundational types from base crate
 // reexport
@@ -77,9 +71,6 @@ pub mod match_seq {
     pub use map_api::match_seq::MatchSeqExt;
     pub use map_api::match_seq::errors::ConflictSeq;
 }
-pub use log_entry::PbAppendRequestExt;
-pub use log_entry::PbAppendResponseExt;
-pub use log_entry::PbLogEntryExt;
 pub use match_seq::ConflictSeq;
 pub use match_seq::MatchSeq;
 pub use match_seq::MatchSeqExt;
@@ -106,5 +97,3 @@ pub use state_machine_api::SeqValue;
 
 pub use crate::cmd::Cmd;
 pub use crate::cmd::CmdContext;
-pub use crate::grpc_helper::GrpcHelper;
-pub use crate::proto_ext::PbNodeExt;

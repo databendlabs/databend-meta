@@ -12,8 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The types meta nodes send each other as JSON over `RaftService`, and their
-//! conversions to and from the in-memory types of `databend-meta-types`:
+//! The types meta nodes send each other over `RaftService`, and their
+//! conversions to and from the in-memory types of `databend-meta-types`.
+//!
+//! [`protobuf`] holds the raft protobuf messages and `RaftService`, in package
+//! `meta`, so the RPC paths stay `/meta.RaftService/*`. Use them through a
+//! module alias, such as `rpb::LogEntry`.
+//!
+//! The rest are the types meta nodes send each other as JSON:
 //! the `Forward` request and reply, the forwarded `KvReadV1` request, the
 //! legacy `AppendEntries` request, and `Commit.sys_data` of
 //! `InstallSnapshotV004`.
@@ -43,6 +49,7 @@ mod match_seq;
 mod membership;
 mod meta_spec;
 mod node;
+mod proto_ext;
 mod seq_v;
 mod sys_data;
 pub mod txn_reply;
@@ -98,5 +105,12 @@ fn convert_all<T, U: From<T>>(v: Vec<T>) -> Vec<U> {
     v.into_iter().map(U::from).collect()
 }
 
+#[allow(clippy::all)]
+pub mod protobuf {
+    tonic::include_proto!("meta");
+}
+
+#[cfg(test)]
+mod golden_test;
 #[cfg(test)]
 mod same_encoding_test;

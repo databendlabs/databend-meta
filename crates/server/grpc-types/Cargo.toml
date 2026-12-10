@@ -13,6 +13,7 @@ serde = { workspace = true }
 
 [dev-dependencies]
 databend-meta-client = { workspace = true }
+databend-meta-raft-types = { workspace = true }
 databend-meta-types = { workspace = true, features = ["testing"] }
 prost = { workspace = true }
 serde_json = { workspace = true }

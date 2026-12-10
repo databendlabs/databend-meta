@@ -22,7 +22,6 @@ mod display;
 mod legacy;
 pub mod op_response;
 pub mod operation;
-mod raft_log;
 mod reply;
 
 pub use reply::OpResponse;

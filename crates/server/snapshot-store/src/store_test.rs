@@ -24,9 +24,9 @@ use std::sync::atomic::Ordering;
 
 use databend_meta_raft_config::config::RaftConfig;
 use databend_meta_raft_config::data_version::DataVersion;
+use databend_meta_raft_types::protobuf::SnapshotChunkRequestV003;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_snapshot_db::DB;
-use databend_meta_types::protobuf::SnapshotChunkRequestV003;
 use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::SnapshotMeta;
 use databend_meta_types::raft_types::StoredMembership;

@@ -1,6 +1,6 @@
 [package]
 name = "databend-meta-raft-types"
-description = "Types that meta nodes send each other as raft JSON, separate from the in-memory types"
+description = "Types that meta nodes send each other, as raft protobuf and JSON, separate from the in-memory types"
 version = { workspace = true }
 authors = { workspace = true }
 license = { workspace = true }
@@ -10,12 +10,25 @@ edition = { workspace = true }
 [dependencies]
 anyerror = { workspace = true }
 databend-meta-types = { workspace = true }
+deepsize = { workspace = true }
+log = { workspace = true }
 openraft = { workspace = true }
+prost = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
+tonic = { workspace = true }
+tonic-prost = { workspace = true }
 
 [dev-dependencies]
 databend-meta-types = { workspace = true, features = ["testing"] }
-serde_json = { workspace = true }
+
+[build-dependencies]
+prost-build = { workspace = true }
+tonic-prost-build = { workspace = true }
+
+[package.metadata.cargo-machete]
+# Referenced only by build.rs-generated code, so no source-level reference exists.
+ignored = ["deepsize", "prost", "tonic-prost"]
 
 [lints]
 workspace = true

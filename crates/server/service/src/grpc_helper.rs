@@ -17,13 +17,12 @@
 use std::error::Error;
 use std::str::FromStr;
 
+use databend_meta_raft_types::protobuf as rpb;
+use databend_meta_types::Endpoint;
+use databend_meta_types::protobuf::RaftRequest;
+use databend_meta_types::raft_types::RaftError;
 use log::error;
 use tonic::metadata::MetadataValue;
-
-use crate::Endpoint;
-use crate::protobuf::RaftReply;
-use crate::protobuf::RaftRequest;
-use crate::raft_types::RaftError;
 
 const HEADER_LEADER: &str = "x-databend-meta-leader-grpc-endpoint";
 // const HEADER_LEADER_BIN: &str = "x-databend-meta-leader-grpc-endpoint-bin";
@@ -107,94 +106,34 @@ impl GrpcHelper {
         }
     }
 
-    pub fn encode_raft_request<T>(v: &T) -> Result<RaftRequest, serde_json::Error>
+    /// Encode a request of a `RaftService` RPC that carries JSON.
+    pub fn encode_raft_request<T>(v: &T) -> Result<rpb::RaftJsonRequest, serde_json::Error>
     where T: serde::Serialize + 'static {
-        let data = serde_json::to_string(&v)?;
-        Ok(RaftRequest { data })
+        rpb::RaftJsonRequest::new(v)
     }
 
+    /// Decode the reply of a `RaftService` RPC that carries JSON.
     pub fn parse_raft_reply<T, E>(
-        reply: tonic::Response<RaftReply>,
+        reply: tonic::Response<rpb::RaftJsonReply>,
     ) -> Result<Result<T, RaftError<E>>, serde_json::Error>
     where
         T: serde::de::DeserializeOwned,
         E: serde::de::DeserializeOwned,
     {
-        let raft_reply = reply.into_inner();
-
-        if !raft_reply.error.is_empty() {
-            let e: RaftError<E> = serde_json::from_str(&raft_reply.error)?;
-            Ok(Err(e))
-        } else {
-            let d: T = serde_json::from_str(&raft_reply.data)?;
-            Ok(Ok(d))
-        }
+        reply.into_inner().parse()
     }
 
-    /// Parse RaftReply to `Result<T,E>`
-    pub fn parse_raft_reply_generic<T, E>(
-        reply: RaftReply,
-    ) -> Result<Result<T, E>, serde_json::Error>
-    where
-        T: serde::de::DeserializeOwned,
-        E: serde::Serialize + serde::de::DeserializeOwned,
-    {
-        if !reply.error.is_empty() {
-            let e: E = serde_json::from_str(&reply.error)?;
-            Ok(Err(e))
-        } else {
-            let d: T = serde_json::from_str(&reply.data)?;
-            Ok(Ok(d))
-        }
-    }
-
-    /// Parse tonic::Request and decode it into required type.
+    /// Decode the JSON of a `MetaService` request.
     pub fn parse_req<T>(request: tonic::Request<RaftRequest>) -> Result<T, tonic::Status>
     where T: serde::de::DeserializeOwned {
         let raft_req = request.into_inner();
         Self::parse(&raft_req.data)
     }
 
-    /// Make a gRPC response result with Ok, ApiError or internal error.
-    pub fn make_grpc_result<D, E>(
-        res: Result<D, RaftError<E>>,
-    ) -> Result<tonic::Response<RaftReply>, tonic::Status>
-    where
-        D: serde::Serialize + 'static,
-        E: serde::Serialize + Error + 'static,
-    {
-        match res {
-            Ok(resp) => GrpcHelper::ok_response(&resp),
-            Err(e) => {
-                if e.api_error().is_some() {
-                    GrpcHelper::err_response(&e)
-                } else {
-                    Err(GrpcHelper::internal_err(e))
-                }
-            }
-        }
-    }
-
-    /// Create an Ok response for raft API.
-    pub fn ok_response<D>(d: &D) -> Result<tonic::Response<RaftReply>, tonic::Status>
+    /// Create an Ok response of a `RaftService` RPC that carries JSON.
+    pub fn ok_response<D>(d: &D) -> Result<tonic::Response<rpb::RaftJsonReply>, tonic::Status>
     where D: serde::Serialize + 'static {
-        let data = serde_json::to_string(d).expect("fail to serialize resp");
-        let reply = RaftReply {
-            data,
-            error: "".to_string(),
-        };
-        Ok(tonic::Response::new(reply))
-    }
-
-    /// Create an Ok response contains API error.
-    pub fn err_response<E>(e: &E) -> Result<tonic::Response<RaftReply>, tonic::Status>
-    where E: serde::Serialize + 'static {
-        let error = serde_json::to_string(e).expect("fail to serialize response error");
-        let reply = RaftReply {
-            data: "".to_string(),
-            error,
-        };
-        Ok(tonic::Response::new(reply))
+        Ok(tonic::Response::new(rpb::RaftJsonReply::new(d)))
     }
 
     /// Parse string and decode it into required type.
