@@ -16,6 +16,7 @@ Standalone meta-service for [Databend](https://github.com/databendlabs/databend)
 ## Docs
 
 - [Compatibility](docs/README.md) — client-server, server-server and on-disk data compatibility.
+- [Formats and their crates](docs/format-crates.md) — which crate defines the gRPC, raft, in-memory and storage formats.
 - [Raft secret rollout](docs/raft-secret-rollout.md) — authenticating the raft port without downtime.
 - [Admin API authentication rollout](docs/admin-auth-rollout.md) — authenticating the admin HTTP port without downtime.
 
