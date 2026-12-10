@@ -1,0 +1,90 @@
+# Formats and their crates
+
+databend-meta defines each format it reads or writes in crates apart from the
+in-memory types, so a change to an in-memory type changes no format: only an
+edit to the crate that defines a format does.
+
+## gRPC wire format (client ↔ server, `MetaService`)
+
+`databend-meta-proto` (`crates/common/proto`) holds the protobuf messages and
+the service definition of `MetaService`; `databend-meta-grpc-types`
+(`crates/server/grpc-types`) holds the JSON carried inside them and the
+conversions to the in-memory types.
+
+- **Protobuf files:** `crates/common/proto/proto/meta.proto` holds
+  `MetaService` and its messages, such as `TxnRequest`,
+  `KvTransactionRequest`/`Reply`, `StreamItem`, `Watch*` and
+  `RaftRequest`/`RaftReply`. `request.proto` holds `SeqV`, `KVMeta` and the
+  `Txn*Request`/`Response` messages. Package `meta`.
+- **Who uses the protobuf crate:** the client reaches it through
+  `client/types`, and the server re-exports it as `databend_meta::protobuf`.
+- **JSON in `grpc-types` (`gt::`):** the legacy `KvApi` request and reply, and
+  the `KvReadV1` request.
+- **Conversions in `grpc-types`:** `txn_request_from_pb`,
+  `kv_transaction_from_pb`/`to_pb`, `kv_transaction_reply_to_pb` and
+  `txn_reply_to_pb`.
+- **Pinned by:** the JSON is pinned by
+  `crates/server/service/testdata/golden/grpc_*.txt`. No golden file pins the
+  protobuf bytes of `MetaService`; only the field numbers in the `.proto` files
+  define them.
+
+## Raft format (node ↔ node, `RaftService`)
+
+`databend-meta-raft-types` (`crates/server/raft-types`) holds both forms that
+meta nodes send each other: the raft protobuf messages with `RaftService`, and
+the raft JSON types.
+
+- **Protobuf files:** `crates/server/raft-types/proto/raft.proto`,
+  `log_entry.proto` and `raft_service.proto`. They define `RaftService`,
+  `AppendV002`, `InstallSnapshotV004`, `VoteV001` and `TransferLeader`, plus
+  `RaftJsonRequest`, `RaftJsonReply`, `RaftEmpty` and `RaftStreamItem`, the
+  raft copies of the messages `RaftService` used to share with `MetaService`.
+  Package `meta`, so the RPC paths stay `/meta.RaftService/*`.
+- **Protobuf in code:** `databend_meta_raft_types::protobuf`, used as `rpb::`.
+  Its conversions are in `src/proto_ext/`.
+- **JSON (`rft::`):** the `Forward` request and reply, the forwarded
+  `KvReadV1`, the legacy `AppendEntries` request, and `Commit.sys_data` of
+  `InstallSnapshotV004`.
+- **Glue code:** `crates/server/service/src/` in `message.rs`, `network.rs`,
+  `meta_service/raft_service_impl.rs` and `grpc_helper.rs`.
+- **Pinned by:**
+  - `crates/server/raft-types/testdata/golden/raft_*.txt` (protobuf bytes and
+    legacy JSON)
+  - `crates/server/service/testdata/golden/raft_*.txt` (`Forward` JSON)
+  - `make test-raft-protocol-compat`, which runs current nodes against older
+    releases.
+
+## In-memory types
+
+`databend-meta-types` (`crates/server/types`) holds the types the server works
+with in memory, and depends on no protobuf crate.
+
+- **Types:**
+  - `Cmd`, `LogEntry`, `AppliedState` and `SysData`
+  - `kv_transaction::{Transaction, Reply, OpResponse}`
+  - the legacy `txn_request::TxnRequest`, with its own copies of the
+    `CombiningOperator` and `ConditionResult` enums
+  - `raft_types`, the openraft type aliases.
+- **Basic records:** `UpsertKV`, `Change`, `Node` and `MetaSpec` come from
+  `databend-meta-base`. `SeqV` and `KVMeta` come from `state-machine-api`.
+  `databend-meta-types` re-exports all of them.
+- **No protobuf dependency:** `make proto-deps-lint` checks it.
+- **Shared test cases:** `crates/server/types/src/testing/corpus.rs` provides
+  the cases that every golden test uses.
+
+## Storage format (disk)
+
+`databend-meta-storage-types` (`crates/server/storage-types`) holds the types
+databend-meta writes to disk, and depends on no protobuf crate.
+
+- **Used as:** `st::`. `make proto-deps-lint` checks it too.
+- **Users:**
+  - **WAL:** `crates/server/raft-log/src/codec_wrapper.rs`
+  - **Snapshot:** `crates/server/snapshot-db/src/rotbl_meta_value_impl.rs` and
+    `rotbl_sys_data_impl.rs`
+  - **Export, import and sled compatibility:** `crates/server/store-compat/`,
+    and `crates/server/sled-store/src/sled_serde_impl.rs`.
+- **Pinned by:**
+  - `crates/server/raft-log/testdata/golden/wal_*.txt`
+  - `crates/server/snapshot-db/testdata/golden/snapshot_*.txt`
+  - `crates/server/store-compat/testdata/golden/export_*.txt` and `sled_*.txt`
