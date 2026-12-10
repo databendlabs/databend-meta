@@ -12,15 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-pub mod convert;
-
 use std::fmt::Display;
 use std::fmt::Formatter;
 use std::time::Duration;
 
-pub use convert::PbAppendRequestExt;
-pub use convert::PbAppendResponseExt;
-pub use convert::PbLogEntryExt;
 use display_more::DisplayUnixTimeStampExt;
 use serde::Deserialize;
 use serde::Serialize;

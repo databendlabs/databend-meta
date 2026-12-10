@@ -19,21 +19,22 @@
 //! with every field, so a field added on either side fails to compile here
 //! until someone decides whether the raft log carries it.
 
-use super::BooleanExpression;
-use super::ConditionalOperation;
-use super::FetchIncreaseU64;
-use super::PutSequential;
-use super::TxnCondition;
-use super::TxnDeleteByPrefixRequest;
-use super::TxnDeleteRequest;
-use super::TxnGetRequest;
-use super::TxnOp;
-use super::TxnPutRequest;
-use super::TxnRequest;
-use super::txn_condition;
-use super::txn_op;
+use databend_meta_types::protobuf::boolean_expression;
+use databend_meta_types::txn_request::BooleanExpression;
+use databend_meta_types::txn_request::ConditionalOperation;
+use databend_meta_types::txn_request::FetchIncreaseU64;
+use databend_meta_types::txn_request::PutSequential;
+use databend_meta_types::txn_request::TxnCondition;
+use databend_meta_types::txn_request::TxnDeleteByPrefixRequest;
+use databend_meta_types::txn_request::TxnDeleteRequest;
+use databend_meta_types::txn_request::TxnGetRequest;
+use databend_meta_types::txn_request::TxnOp;
+use databend_meta_types::txn_request::TxnPutRequest;
+use databend_meta_types::txn_request::TxnRequest;
+use databend_meta_types::txn_request::txn_condition;
+use databend_meta_types::txn_request::txn_op;
+
 use crate::protobuf as pb;
-use crate::protobuf::boolean_expression;
 use crate::protobuf::raft_log_boolean_expression;
 use crate::protobuf::raft_log_txn_condition;
 use crate::protobuf::raft_log_txn_op;
@@ -208,7 +209,7 @@ impl From<pb::RaftLogTxnCondition> for TxnCondition {
 ///
 /// An unknown value is kept as is, the same as decoding the bytes would.
 fn log_condition_result(v: i32) -> i32 {
-    use pb::txn_condition::ConditionResult as C;
+    use databend_meta_types::protobuf::txn_condition::ConditionResult as C;
     use raft_log_txn_condition::ConditionResult as L;
 
     match C::try_from(v) {
@@ -226,7 +227,7 @@ fn log_condition_result(v: i32) -> i32 {
 ///
 /// An unknown value is kept as is, the same as decoding the bytes would.
 fn condition_result(v: i32) -> i32 {
-    use pb::txn_condition::ConditionResult as C;
+    use databend_meta_types::protobuf::txn_condition::ConditionResult as C;
     use raft_log_txn_condition::ConditionResult as L;
 
     match L::try_from(v) {

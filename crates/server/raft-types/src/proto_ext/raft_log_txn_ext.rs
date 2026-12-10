@@ -21,13 +21,14 @@
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::protobuf as pb;
+    use databend_meta_types::protobuf::boolean_expression::CombiningOperator;
+    use databend_meta_types::protobuf::txn_condition;
+    use databend_meta_types::protobuf::txn_condition::ConditionResult;
+    use databend_meta_types::protobuf::txn_op;
     use prost::Message;
 
-    use crate::protobuf as pb;
-    use crate::protobuf::boolean_expression::CombiningOperator;
-    use crate::protobuf::txn_condition;
-    use crate::protobuf::txn_condition::ConditionResult;
-    use crate::protobuf::txn_op;
+    use crate::protobuf as rpb;
 
     fn s(x: &str) -> String {
         x.to_string()
@@ -153,7 +154,7 @@ mod tests {
         };
         let bytes = txn.encode_to_vec();
 
-        let log = pb::RaftLogTxnRequest::decode(bytes.as_slice()).unwrap();
+        let log = rpb::RaftLogTxnRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(log.encode_to_vec(), bytes);
     }
 
@@ -167,7 +168,7 @@ mod tests {
         };
         let bytes = txn.encode_to_vec();
 
-        let log = pb::RaftLogKvTransactionRequest::decode(bytes.as_slice()).unwrap();
+        let log = rpb::RaftLogKvTransactionRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(log.encode_to_vec(), bytes);
     }
 }

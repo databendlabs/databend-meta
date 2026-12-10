@@ -17,18 +17,18 @@
 use std::fs;
 use std::io::Read;
 
+use databend_meta::grpc_helper::GrpcHelper;
 use databend_meta::meta_service::MetaNode;
+use databend_meta_raft_types::protobuf as rpb;
+use databend_meta_raft_types::protobuf::SnapshotChunkRequestV003;
+use databend_meta_raft_types::protobuf::raft_service_client::RaftServiceClient;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_snapshot_store::MetaSnapshotId;
 use databend_meta_snapshot_store::SnapshotStore;
 use databend_meta_types::Cmd;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::LogEntry;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
-use databend_meta_types::protobuf as pb;
-use databend_meta_types::protobuf::SnapshotChunkRequestV003;
-use databend_meta_types::protobuf::raft_service_client::RaftServiceClient;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::AppendEntriesResponse;
 use databend_meta_types::raft_types::SnapshotMeta;
@@ -354,24 +354,24 @@ async fn test_raft_service_install_snapshot_v004() -> anyhow::Result<()> {
 
     let strm_data = vec![
         //
-        pb::InstallEntryV004 {
+        rpb::InstallEntryV004 {
             version: 1,
             key_values: vec![
                 //
-                pb::RaftSnapshotKv::new(
+                rpb::RaftSnapshotKv::new(
                     "kv--/a".to_string(),
                     Some(SeqV::new(1, b"foo".to_vec()).into()),
                 ),
             ],
             commit: None,
         },
-        pb::InstallEntryV004 {
+        rpb::InstallEntryV004 {
             version: 1,
             key_values: vec![],
-            commit: Some(pb::Commit {
+            commit: Some(rpb::Commit {
                 snapshot_id: snapshot_id.to_string(),
                 sys_data: sys_data_str,
-                vote: Some(pb::Vote::from(Vote::new_committed(10, 2))),
+                vote: Some(rpb::Vote::from(Vote::new_committed(10, 2))),
             }),
         },
     ];
@@ -404,11 +404,11 @@ async fn test_raft_service_install_snapshot_v004() -> anyhow::Result<()> {
 
     let strm_data = [
         //
-        pb::InstallEntryV004 {
+        rpb::InstallEntryV004 {
             version: 1,
             key_values: vec![
                 //
-                pb::RaftSnapshotKv::new(
+                rpb::RaftSnapshotKv::new(
                     "kv--/a".to_string(),
                     Some(SeqV::new(1, b"foo".to_vec()).into()),
                 ),
@@ -449,14 +449,14 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
 
     // Use a higher vote from a different node to make the leader step down.
     // node_id=1 ensures node 0 recognizes it's following another leader.
-    let higher_vote = pb::Vote {
+    let higher_vote = rpb::Vote {
         term: 2,
         node_id: 1,
         committed: true,
     };
 
     // After startup, the leader has log entries at indexes 1..=3 (term=1, node=0).
-    let prev_log_id_3 = pb::LogId {
+    let prev_log_id_3 = rpb::LogId {
         term: 1,
         node_id: 0,
         index: 3,
@@ -464,7 +464,7 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
 
     info!("--- heartbeat: no entries, should succeed");
     {
-        let heartbeat = pb::AppendRequest {
+        let heartbeat = rpb::AppendRequest {
             vote: Some(higher_vote),
             prev_log_id: Some(prev_log_id_3),
             entries: vec![],
@@ -482,7 +482,7 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
         let first = first.unwrap()?;
 
         // Heartbeat success: returns the matching prev_log_id as last_log_id
-        assert_eq!(first, pb::AppendResponse {
+        assert_eq!(first, rpb::AppendResponse {
             rejected_by: None,
             conflict_log_id: None,
             last_log_id: Some(prev_log_id_3),
@@ -497,20 +497,20 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
     info!("--- append with entries: should succeed and return last_log_id");
     {
         // Build a log entry at index 4 with a SetFeature command
-        let entry = pb::LogEntry {
-            log_id: Some(pb::LogId {
+        let entry = rpb::LogEntry {
+            log_id: Some(rpb::LogId {
                 term: 2,
                 node_id: 1,
                 index: 4,
             }),
             proposed_at_ms: None,
-            cmd: Some(pb::log_entry::Cmd::SetFeature(pb::CmdSetFeature {
+            cmd: Some(rpb::log_entry::Cmd::SetFeature(rpb::CmdSetFeature {
                 feature: "test-feature".to_string(),
                 enable: true,
             })),
         };
 
-        let append_req = pb::AppendRequest {
+        let append_req = rpb::AppendRequest {
             vote: Some(higher_vote),
             prev_log_id: Some(prev_log_id_3),
             entries: vec![entry],
@@ -523,10 +523,10 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
         let first = output.next().await.unwrap()?;
 
         // Success with entries: last_log_id points to the last appended entry
-        assert_eq!(first, pb::AppendResponse {
+        assert_eq!(first, rpb::AppendResponse {
             rejected_by: None,
             conflict_log_id: None,
-            last_log_id: Some(pb::LogId {
+            last_log_id: Some(rpb::LogId {
                 term: 2,
                 node_id: 1,
                 index: 4,
@@ -537,13 +537,13 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
 
     info!("--- stale vote: should be rejected with higher vote");
     {
-        let stale_vote = pb::Vote {
+        let stale_vote = rpb::Vote {
             term: 1,
             node_id: 0,
             committed: false,
         };
 
-        let stale_req = pb::AppendRequest {
+        let stale_req = rpb::AppendRequest {
             vote: Some(stale_vote),
             prev_log_id: None,
             entries: vec![],
@@ -556,7 +556,7 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
         let first = output.next().await.unwrap()?;
 
         // Rejected: the node's current vote (term=2) is returned
-        assert_eq!(first, pb::AppendResponse {
+        assert_eq!(first, rpb::AppendResponse {
             rejected_by: Some(higher_vote),
             conflict_log_id: None,
             last_log_id: None,
@@ -566,12 +566,12 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
 
     info!("--- missing prev_log_id: should conflict and carry the follower's log hint");
     {
-        let missing = pb::LogId {
+        let missing = rpb::LogId {
             term: 2,
             node_id: 1,
             index: 10,
         };
-        let conflict_req = pb::AppendRequest {
+        let conflict_req = rpb::AppendRequest {
             vote: Some(higher_vote),
             prev_log_id: Some(missing),
             entries: vec![],
@@ -586,12 +586,12 @@ async fn test_raft_service_append_v002() -> anyhow::Result<()> {
         let first = output.next().await.unwrap()?;
 
         // The hint is the committed log id, then the tail appended above.
-        assert_eq!(first, pb::AppendResponse {
+        assert_eq!(first, rpb::AppendResponse {
             rejected_by: None,
             conflict_log_id: Some(missing),
             last_log_id: None,
-            conflict_hint: Some(pb::ConflictHint {
-                log_ids: vec![prev_log_id_3, pb::LogId {
+            conflict_hint: Some(rpb::ConflictHint {
+                log_ids: vec![prev_log_id_3, rpb::LogId {
                     term: 2,
                     node_id: 1,
                     index: 4,
@@ -616,36 +616,36 @@ async fn test_raft_service_append_v002_multi_item_stream() -> anyhow::Result<()>
     let tc0 = tcs.remove(0);
     let mut client0 = tc0.raft_client().await?;
 
-    let vote = pb::Vote {
+    let vote = rpb::Vote {
         term: 2,
         node_id: 1,
         committed: true,
     };
 
-    let make_log_id = |index: u64| pb::LogId {
+    let make_log_id = |index: u64| rpb::LogId {
         term: 2,
         node_id: 1,
         index,
     };
 
-    let make_entry = |index: u64, key: &str| pb::LogEntry {
+    let make_entry = |index: u64, key: &str| rpb::LogEntry {
         log_id: Some(make_log_id(index)),
         proposed_at_ms: None,
-        cmd: Some(pb::log_entry::Cmd::SetFeature(pb::CmdSetFeature {
+        cmd: Some(rpb::log_entry::Cmd::SetFeature(rpb::CmdSetFeature {
             feature: key.to_string(),
             enable: true,
         })),
     };
 
     // After startup: log indexes 1..=3 (term=1, node=0)
-    let prev_3 = pb::LogId {
+    let prev_3 = rpb::LogId {
         term: 1,
         node_id: 0,
         index: 3,
     };
 
     // Request 1: prev=3, entries at 4,5
-    let req1 = pb::AppendRequest {
+    let req1 = rpb::AppendRequest {
         vote: Some(vote),
         prev_log_id: Some(prev_3),
         entries: vec![make_entry(4, "feat-a"), make_entry(5, "feat-b")],
@@ -653,7 +653,7 @@ async fn test_raft_service_append_v002_multi_item_stream() -> anyhow::Result<()>
     };
 
     // Request 2: prev=5, entries at 6,7,8
-    let req2 = pb::AppendRequest {
+    let req2 = rpb::AppendRequest {
         vote: Some(vote),
         prev_log_id: Some(make_log_id(5)),
         entries: vec![
@@ -665,16 +665,16 @@ async fn test_raft_service_append_v002_multi_item_stream() -> anyhow::Result<()>
     };
 
     let resp = client0.append_v002(stream::iter(vec![req1, req2])).await?;
-    let results: Vec<pb::AppendResponse> = resp.into_inner().try_collect().await?;
+    let results: Vec<rpb::AppendResponse> = resp.into_inner().try_collect().await?;
 
     assert_eq!(results, vec![
-        pb::AppendResponse {
+        rpb::AppendResponse {
             rejected_by: None,
             conflict_log_id: None,
             last_log_id: Some(make_log_id(5)),
             conflict_hint: None,
         },
-        pb::AppendResponse {
+        rpb::AppendResponse {
             rejected_by: None,
             conflict_log_id: None,
             last_log_id: Some(make_log_id(8)),
@@ -719,17 +719,17 @@ async fn test_raft_service_append_v002_upsert_kv() -> anyhow::Result<()> {
     // Bootstrap leaves the cluster's last log id at (term=1, node=0, index=5).
     // We extend the log with one new entry at index 6 written under the same
     // vote, and commit through that index so the learner applies it.
-    let leader_vote = pb::Vote {
+    let leader_vote = rpb::Vote {
         term: 1,
         node_id: 0,
         committed: true,
     };
-    let prev_log_id = pb::LogId {
+    let prev_log_id = rpb::LogId {
         term: 1,
         node_id: 0,
         index: 5,
     };
-    let new_log_id = pb::LogId {
+    let new_log_id = rpb::LogId {
         term: 1,
         node_id: 0,
         index: 6,
@@ -738,19 +738,19 @@ async fn test_raft_service_append_v002_upsert_kv() -> anyhow::Result<()> {
     let key = "v002-upsert-apply";
     let value = b"applied-value".to_vec();
 
-    let entry = pb::LogEntry {
+    let entry = rpb::LogEntry {
         log_id: Some(new_log_id),
         proposed_at_ms: None,
-        cmd: Some(pb::log_entry::Cmd::UpsertKv(pb::CmdUpsertKv {
+        cmd: Some(rpb::log_entry::Cmd::UpsertKv(rpb::CmdUpsertKv {
             key: key.to_string(),
-            seq: Some(pb::MatchSeq { ge: true, value: 0 }),
+            seq: Some(rpb::MatchSeq { ge: true, value: 0 }),
             value: Some(value.clone()),
             expire_at: None,
             ttl_ms: None,
         })),
     };
 
-    let append_req = pb::AppendRequest {
+    let append_req = rpb::AppendRequest {
         vote: Some(leader_vote),
         prev_log_id: Some(prev_log_id),
         entries: vec![entry],
@@ -759,7 +759,7 @@ async fn test_raft_service_append_v002_upsert_kv() -> anyhow::Result<()> {
 
     let resp = client.append_v002(stream::iter(vec![append_req])).await?;
     let first = resp.into_inner().next().await.unwrap()?;
-    assert_eq!(first, pb::AppendResponse {
+    assert_eq!(first, rpb::AppendResponse {
         rejected_by: None,
         conflict_log_id: None,
         last_log_id: Some(new_log_id),
@@ -803,17 +803,17 @@ async fn test_raft_service_append_v002_transaction() -> anyhow::Result<()> {
     let follower = tcs[1].meta_node();
     let mut client = tcs[1].raft_client().await?;
 
-    let leader_vote = pb::Vote {
+    let leader_vote = rpb::Vote {
         term: 1,
         node_id: 0,
         committed: true,
     };
-    let prev_log_id = pb::LogId {
+    let prev_log_id = rpb::LogId {
         term: 1,
         node_id: 0,
         index: 5,
     };
-    let new_log_id = pb::LogId {
+    let new_log_id = rpb::LogId {
         term: 1,
         node_id: 0,
         index: 6,
@@ -825,13 +825,13 @@ async fn test_raft_service_append_v002_transaction() -> anyhow::Result<()> {
     // Empty conditions => trivially-true branch => `if_then` runs.
     let txn = TxnRequest::new(vec![], vec![TxnOp::put(key, value.clone())]);
 
-    let entry = pb::LogEntry {
+    let entry = rpb::LogEntry {
         log_id: Some(new_log_id),
         proposed_at_ms: None,
-        cmd: Some(pb::log_entry::Cmd::Transaction(txn.into())),
+        cmd: Some(rpb::log_entry::Cmd::Transaction(txn.into())),
     };
 
-    let append_req = pb::AppendRequest {
+    let append_req = rpb::AppendRequest {
         vote: Some(leader_vote),
         prev_log_id: Some(prev_log_id),
         entries: vec![entry],
@@ -840,7 +840,7 @@ async fn test_raft_service_append_v002_transaction() -> anyhow::Result<()> {
 
     let resp = client.append_v002(stream::iter(vec![append_req])).await?;
     let first = resp.into_inner().next().await.unwrap()?;
-    assert_eq!(first, pb::AppendResponse {
+    assert_eq!(first, rpb::AppendResponse {
         rejected_by: None,
         conflict_log_id: None,
         last_log_id: Some(new_log_id),
@@ -864,7 +864,7 @@ async fn test_raft_service_append_v002_transaction() -> anyhow::Result<()> {
 /// Send one AppendV002 request and expect it to be accepted.
 async fn append_v002_ok(
     client: &mut RaftServiceClient<Channel>,
-    req: pb::AppendRequest,
+    req: rpb::AppendRequest,
 ) -> anyhow::Result<()> {
     let resp = client.append_v002(stream::iter(vec![req])).await?;
     let first = resp.into_inner().next().await.unwrap()?;
@@ -889,29 +889,29 @@ async fn test_raft_service_vote_v001_leadership_transfer() -> anyhow::Result<()>
 
     // A heartbeat from node-1 at term 2 makes node-0 follow it and starts the
     // lease; node-0 holds logs up to index 3.
-    let leader_vote = pb::Vote {
+    let leader_vote = rpb::Vote {
         term: 2,
         node_id: 1,
         committed: true,
     };
-    let last_log_id = pb::LogId {
+    let last_log_id = rpb::LogId {
         term: 1,
         node_id: 0,
         index: 3,
     };
-    let heartbeat = pb::AppendRequest {
+    let heartbeat = rpb::AppendRequest {
         vote: Some(leader_vote),
         prev_log_id: Some(last_log_id),
         entries: vec![],
         leader_commit: Some(last_log_id),
     };
 
-    let candidate_vote = pb::Vote {
+    let candidate_vote = rpb::Vote {
         term: 3,
         node_id: 2,
         committed: false,
     };
-    let vote_request = |leadership_transfer_from| pb::VoteRequest {
+    let vote_request = |leadership_transfer_from| rpb::VoteRequest {
         vote: Some(candidate_vote),
         last_log_id: Some(last_log_id),
         leadership_transfer_from,

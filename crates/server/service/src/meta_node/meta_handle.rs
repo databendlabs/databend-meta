@@ -28,7 +28,6 @@ use databend_meta_store_compat::db_exporter::DBExporter;
 use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::InvalidReply;
 use databend_meta_types::LogEntry;
 use databend_meta_types::Node;
@@ -59,6 +58,7 @@ use tonic::Status;
 
 use crate::analysis::count_prefix::count_prefix;
 use crate::analysis::request_histogram;
+use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ReadRequest;

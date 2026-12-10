@@ -15,8 +15,8 @@
 //! Conversions between the snapshot KV protobuf types of `InstallSnapshotV004`
 //! and the native [`SeqV`].
 
-use state_machine_api::KVMeta;
-use state_machine_api::SeqV;
+use databend_meta_types::KVMeta;
+use databend_meta_types::SeqV;
 
 use crate::protobuf as pb;
 
@@ -66,6 +66,7 @@ impl From<pb::RaftSnapshotSeqV> for SeqV {
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::protobuf::StreamItem;
     use prost::Message;
 
     use super::*;
@@ -99,7 +100,7 @@ mod tests {
         ];
 
         for (key, value) in cases {
-            let item = pb::StreamItem::new(key.clone(), value.clone().map(pb::SeqV::from));
+            let item = StreamItem::from((key.clone(), value.clone()));
             let snapshot_kv = pb::RaftSnapshotKv::new(key, value.map(pb::RaftSnapshotSeqV::from));
 
             let item_bytes = item.encode_to_vec();
@@ -109,7 +110,7 @@ mod tests {
                 snapshot_kv
             );
             assert_eq!(
-                pb::StreamItem::decode(snapshot_kv.encode_to_vec().as_slice()).unwrap(),
+                StreamItem::decode(snapshot_kv.encode_to_vec().as_slice()).unwrap(),
                 item
             );
         }

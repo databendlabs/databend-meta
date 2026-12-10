@@ -26,7 +26,6 @@
 //! derives exist because `LogEntry` must implement serde.
 
 mod display;
-mod raft_log;
 
 use std::time::Duration;
 

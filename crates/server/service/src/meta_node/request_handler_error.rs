@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use anyerror::AnyError;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::InvalidReply;
 use databend_meta_types::MetaAPIError;
 use databend_meta_types::MetaDataError;
@@ -21,6 +20,7 @@ use databend_meta_types::MetaNetworkError;
 use databend_meta_types::raft_types::ClientWriteError;
 use tonic::Status;
 
+use crate::grpc_helper::GrpcHelper;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
 
 /// The forwarding quota is exhausted or no leader is known.

@@ -1068,7 +1068,6 @@ dependencies = [
 name = "databend-meta-proto"
 version = "261129.0.0"
 dependencies = [
- "anyerror",
  "databend-meta-base",
  "deepsize",
  "derive_more 2.1.1",
@@ -1076,7 +1075,6 @@ dependencies = [
  "map-api",
  "num-derive",
  "num-traits",
- "openraft",
  "prost 0.14.4",
  "prost-build 0.14.4",
  "serde",
@@ -1134,8 +1132,16 @@ version = "261129.0.0"
 dependencies = [
  "anyerror",
  "databend-meta-types",
+ "deepsize",
+ "log",
  "openraft",
+ "prost 0.14.4",
+ "prost-build 0.14.4",
  "serde",
+ "serde_json",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
 ]
 
 [[package]]
@@ -1188,6 +1194,7 @@ version = "261129.0.0"
 dependencies = [
  "databend-meta-leveled-store",
  "databend-meta-raft-config",
+ "databend-meta-raft-types",
  "databend-meta-runtime-api",
  "databend-meta-snapshot-db",
  "databend-meta-types",

@@ -28,8 +28,9 @@ use databend_meta_client::MetaGrpcReq;
 use databend_meta_grpc_types as gt;
 use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_raft_types as rft;
+use databend_meta_raft_types::protobuf::RaftJsonReply;
+use databend_meta_raft_types::protobuf::RaftJsonRequest;
 use databend_meta_types::ConnectionError;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::InvalidArgument;
 use databend_meta_types::InvalidReply;
 use databend_meta_types::MetaAPIError;
@@ -53,6 +54,7 @@ use tonic::IntoRequest;
 
 use crate::api::grpc::grpc_service::kv_api_reply;
 use crate::api::grpc::grpc_service::parse_kv_api_request;
+use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
@@ -100,7 +102,7 @@ fn forward<T>(body: T) -> ForwardRequest<T> {
     ForwardRequest::new(1, body)
 }
 
-/// A follower forwards a request to the leader as `RaftRequest.data`.
+/// A follower forwards a request to the leader as `RaftJsonRequest.data`.
 #[test]
 fn test_golden_forward_request() {
     let mut cases: Cases<ForwardRequest<ForwardRequestBody>> = vec![
@@ -143,11 +145,11 @@ fn test_golden_forward_request() {
         path("raft_forward_request.txt"),
         &cases,
         |r| {
-            let req: tonic::Request<RaftRequest> = r.clone().into_request();
+            let req: tonic::Request<RaftJsonRequest> = r.clone().into_request();
             req.into_inner().data
         },
         |s| {
-            let req = RaftRequest {
+            let req = RaftJsonRequest {
                 data: s.to_string(),
             };
             ForwardRequest::<ForwardRequestBody>::try_from(req).map_err(err)
@@ -174,11 +176,11 @@ fn test_golden_forward_read_request() {
         path("raft_forward_read_request.txt"),
         &cases,
         |r| {
-            let req: tonic::Request<RaftRequest> = r.clone().into_request();
+            let req: tonic::Request<RaftJsonRequest> = r.clone().into_request();
             req.into_inner().data
         },
         |s| {
-            let req = RaftRequest {
+            let req = RaftJsonRequest {
                 data: s.to_string(),
             };
             ForwardRequest::<ReadRequest>::try_from(req).map_err(err)
@@ -186,7 +188,7 @@ fn test_golden_forward_read_request() {
     );
 }
 
-/// The leader's `Forward` reply as `RaftReply.data`, read by `reply_to_api_result()`.
+/// The leader's `Forward` reply as `RaftJsonReply.data`, read by `reply_to_api_result()`.
 #[test]
 fn test_golden_forward_response() {
     let seq_v = corpus::seq_vs().pop().unwrap().1;
@@ -216,9 +218,9 @@ fn test_golden_forward_response() {
     golden::check(
         path("raft_forward_response.txt"),
         &cases,
-        |r| RaftReply::from(r.clone()).data,
+        |r| RaftJsonReply::from(r.clone()).data,
         |s| {
-            let reply = RaftReply {
+            let reply = RaftJsonReply {
                 data: s.to_string(),
                 error: String::new(),
             };
@@ -298,15 +300,15 @@ fn meta_api_errors() -> Cases<MetaAPIError> {
     cases
 }
 
-/// The leader's `Forward` error as `RaftReply.error`.
+/// The leader's `Forward` error as `RaftJsonReply.error`.
 #[test]
 fn test_golden_forward_error() {
     golden::check(
         path("raft_forward_error.txt"),
         &meta_api_errors(),
-        |e| RaftReply::err(e).error,
+        |e| RaftJsonReply::err(e).error,
         |s| {
-            let reply = RaftReply {
+            let reply = RaftJsonReply {
                 data: String::new(),
                 error: s.to_string(),
             };
@@ -333,7 +335,7 @@ fn test_golden_install_snapshot_v004_commit_sys_data() {
     );
 }
 
-/// The legacy `AppendEntries` request: `RaftRequest.data` holds its JSON.
+/// The legacy `AppendEntries` request: `RaftJsonRequest.data` holds its JSON.
 #[test]
 fn test_golden_legacy_append_entries_request() {
     let vote = corpus::votes().pop().unwrap().1;
@@ -403,7 +405,7 @@ fn test_golden_kv_api_reply() {
                 data: s.to_string(),
                 error: String::new(),
             };
-            reply_to_api_result::<UpsertKVReply>(reply).map_err(err)
+            reply_to_api_result::<UpsertKVReply>(&reply.data, &reply.error).map_err(err)
         },
     );
 }

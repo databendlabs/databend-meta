@@ -19,16 +19,16 @@
 //! and from the client's `KvTransactionRequest` in `convert` does, so the raft
 //! log keeps the bytes it had when it went through that message.
 
+use databend_meta_types::kv_transaction::Branch;
+use databend_meta_types::kv_transaction::CompareOperator;
+use databend_meta_types::kv_transaction::Condition;
+use databend_meta_types::kv_transaction::Operand;
+use databend_meta_types::kv_transaction::Operation;
+use databend_meta_types::kv_transaction::Predicate;
+use databend_meta_types::kv_transaction::Transaction;
+use databend_meta_types::kv_transaction::operation;
 use log::warn;
 
-use super::Branch;
-use super::CompareOperator;
-use super::Condition;
-use super::Operand;
-use super::Operation;
-use super::Predicate;
-use super::Transaction;
-use super::operation;
 use crate::protobuf as pb;
 use crate::protobuf::raft_log_boolean_expression::CombiningOperator;
 use crate::protobuf::raft_log_txn_condition;
@@ -304,10 +304,13 @@ impl From<pb::RaftLogTxnOp> for Operation {
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::protobuf as pb;
+    use databend_meta_types::testing::corpus;
+    use databend_meta_types::txn_condition;
     use prost::Message;
 
     use super::*;
-    use crate::testing::corpus;
+    use crate::protobuf as rpb;
 
     /// Nodes of older versions put `KvTransactionRequest` in
     /// `LogEntry.kv_transaction`, so the raft log form must encode a
@@ -321,7 +324,7 @@ mod tests {
     fn test_raft_log_form_encodes_as_the_client_request() {
         for (name, txn) in corpus::kv_transactions() {
             let client = pb::KvTransactionRequest::from(txn.clone());
-            let log = pb::RaftLogKvTransactionRequest::from(txn);
+            let log = rpb::RaftLogKvTransactionRequest::from(txn);
             assert_eq!(
                 log.encode_to_vec(),
                 client.encode_to_vec(),
@@ -350,7 +353,7 @@ mod tests {
                             pb::TxnCondition {
                                 key: "a".to_string(),
                                 expected: 99,
-                                target: Some(crate::txn_condition::Target::Seq(1)),
+                                target: Some(txn_condition::Target::Seq(1)),
                             },
                             pb::TxnCondition {
                                 key: "b".to_string(),
@@ -379,7 +382,7 @@ mod tests {
 
             let want =
                 Transaction::from(pb::KvTransactionRequest::decode(bytes.as_slice()).unwrap());
-            let log = pb::RaftLogKvTransactionRequest::decode(bytes.as_slice()).unwrap();
+            let log = rpb::RaftLogKvTransactionRequest::decode(bytes.as_slice()).unwrap();
             assert_eq!(Transaction::from(log), want, "{name}");
         }
     }

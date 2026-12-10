@@ -26,16 +26,16 @@ use databend_meta_kvapi::GetKVReply;
 use databend_meta_kvapi::ListKVReply;
 use databend_meta_kvapi::MGetKVReply;
 use databend_meta_raft_types as rft;
+use databend_meta_raft_types::protobuf::RaftJsonReply;
+use databend_meta_raft_types::protobuf::RaftJsonRequest;
 use databend_meta_types::AppliedState;
 use databend_meta_types::Endpoint;
-use databend_meta_types::GrpcHelper;
 use databend_meta_types::LogEntry;
 use databend_meta_types::MetaAPIError;
 use databend_meta_types::node::Node;
-use databend_meta_types::protobuf::RaftReply;
-use databend_meta_types::protobuf::RaftRequest;
 use databend_meta_types::raft_types::NodeId;
 
+use crate::grpc_helper::GrpcHelper;
 use crate::meta_node::request_handler_error::CanNotForwardError;
 use crate::util::reply_to_api_result;
 
@@ -257,48 +257,48 @@ pub enum ForwardResponse {
 
 impl ForwardResponse {
     /// Decode the leader's reply to `RaftService.Forward`.
-    pub fn from_raft_reply(reply: RaftReply) -> Result<Self, MetaAPIError> {
-        let resp: rft::ForwardResponse = reply_to_api_result(reply)?;
+    pub fn from_raft_reply(reply: RaftJsonReply) -> Result<Self, MetaAPIError> {
+        let resp: rft::ForwardResponse = reply_to_api_result(&reply.data, &reply.error)?;
         Ok(resp.into())
     }
 }
 
-impl From<ForwardResponse> for RaftReply {
+impl From<ForwardResponse> for RaftJsonReply {
     fn from(v: ForwardResponse) -> Self {
-        RaftReply::new(&rft::ForwardResponse::from(v))
+        RaftJsonReply::new(&rft::ForwardResponse::from(v))
     }
 }
 
-impl tonic::IntoRequest<RaftRequest> for ForwardRequest<ForwardRequestBody> {
-    fn into_request(self) -> tonic::Request<RaftRequest> {
+impl tonic::IntoRequest<RaftJsonRequest> for ForwardRequest<ForwardRequestBody> {
+    fn into_request(self) -> tonic::Request<RaftJsonRequest> {
         let req = rft::ForwardRequest::<rft::ForwardRequestBody>::from(self);
         let mes = GrpcHelper::encode_raft_request(&req).expect("fail to serialize");
         tonic::Request::new(mes)
     }
 }
 
-impl tonic::IntoRequest<RaftRequest> for ForwardRequest<ReadRequest> {
-    fn into_request(self) -> tonic::Request<RaftRequest> {
+impl tonic::IntoRequest<RaftJsonRequest> for ForwardRequest<ReadRequest> {
+    fn into_request(self) -> tonic::Request<RaftJsonRequest> {
         let req = rft::ForwardRequest::<rft::ReadRequest>::from(self);
         let mes = GrpcHelper::encode_raft_request(&req).expect("fail to serialize");
         tonic::Request::new(mes)
     }
 }
 
-impl TryFrom<RaftRequest> for ForwardRequest<ForwardRequestBody> {
+impl TryFrom<RaftJsonRequest> for ForwardRequest<ForwardRequestBody> {
     type Error = tonic::Status;
 
-    fn try_from(mes: RaftRequest) -> Result<Self, Self::Error> {
+    fn try_from(mes: RaftJsonRequest) -> Result<Self, Self::Error> {
         let req: rft::ForwardRequest = serde_json::from_str(&mes.data)
             .map_err(|e| tonic::Status::invalid_argument(e.to_string()))?;
         Ok(req.into())
     }
 }
 
-impl TryFrom<RaftRequest> for ForwardRequest<ReadRequest> {
+impl TryFrom<RaftJsonRequest> for ForwardRequest<ReadRequest> {
     type Error = tonic::Status;
 
-    fn try_from(mes: RaftRequest) -> Result<Self, Self::Error> {
+    fn try_from(mes: RaftJsonRequest) -> Result<Self, Self::Error> {
         let req: rft::ForwardRequest<rft::ReadRequest> = serde_json::from_str(&mes.data)
             .map_err(|e| tonic::Status::invalid_argument(e.to_string()))?;
         Ok(req.into())

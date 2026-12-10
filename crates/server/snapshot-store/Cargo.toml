@@ -10,6 +10,7 @@ edition = { workspace = true }
 [dependencies]
 databend-meta-leveled-store = { workspace = true }
 databend-meta-raft-config = { workspace = true }
+databend-meta-raft-types = { workspace = true }
 databend-meta-runtime-api = { workspace = true }
 databend-meta-snapshot-db = { workspace = true }
 databend-meta-types = { workspace = true }

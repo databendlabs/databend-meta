@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use databend_meta_raft_types::protobuf as rpb;
 use databend_meta_types::protobuf as pb;
 use databend_meta_types::protobuf::boolean_expression::CombiningOperator;
 use databend_meta_types::protobuf::txn_condition;
@@ -160,7 +161,7 @@ fn test_raft_log_form_encodes_as_the_client_request() {
     for txn in txn_requests() {
         let rust = txn_request_from_pb(txn.clone());
 
-        let log = pb::RaftLogTxnRequest::from(rust.clone());
+        let log = rpb::RaftLogTxnRequest::from(rust.clone());
         assert_eq!(log.encode_to_vec(), txn.encode_to_vec(), "{txn}");
 
         assert_eq!(tr::TxnRequest::from(log), rust);
