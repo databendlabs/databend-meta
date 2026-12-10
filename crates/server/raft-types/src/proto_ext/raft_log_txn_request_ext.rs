@@ -19,7 +19,6 @@
 //! with every field, so a field added on either side fails to compile here
 //! until someone decides whether the raft log carries it.
 
-use databend_meta_types::protobuf::boolean_expression;
 use databend_meta_types::txn_request::BooleanExpression;
 use databend_meta_types::txn_request::ConditionalOperation;
 use databend_meta_types::txn_request::FetchIncreaseU64;
@@ -31,6 +30,7 @@ use databend_meta_types::txn_request::TxnGetRequest;
 use databend_meta_types::txn_request::TxnOp;
 use databend_meta_types::txn_request::TxnPutRequest;
 use databend_meta_types::txn_request::TxnRequest;
+use databend_meta_types::txn_request::boolean_expression;
 use databend_meta_types::txn_request::txn_condition;
 use databend_meta_types::txn_request::txn_op;
 
@@ -209,8 +209,8 @@ impl From<pb::RaftLogTxnCondition> for TxnCondition {
 ///
 /// An unknown value is kept as is, the same as decoding the bytes would.
 fn log_condition_result(v: i32) -> i32 {
-    use databend_meta_types::protobuf::txn_condition::ConditionResult as C;
     use raft_log_txn_condition::ConditionResult as L;
+    use txn_condition::ConditionResult as C;
 
     match C::try_from(v) {
         Ok(C::Eq) => L::Eq as i32,
@@ -227,8 +227,8 @@ fn log_condition_result(v: i32) -> i32 {
 ///
 /// An unknown value is kept as is, the same as decoding the bytes would.
 fn condition_result(v: i32) -> i32 {
-    use databend_meta_types::protobuf::txn_condition::ConditionResult as C;
     use raft_log_txn_condition::ConditionResult as L;
+    use txn_condition::ConditionResult as C;
 
     match L::try_from(v) {
         Ok(L::Eq) => C::Eq as i32,

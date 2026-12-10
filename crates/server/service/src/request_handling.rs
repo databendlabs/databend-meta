@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use databend_meta_client::RequestFor;
-use databend_meta_types::protobuf::StreamItem;
+use databend_meta_proto::protobuf::StreamItem;
 use databend_meta_types::raft_types::NodeId;
 use tonic::codegen::BoxStream;
 

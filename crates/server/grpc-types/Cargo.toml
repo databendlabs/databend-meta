@@ -8,7 +8,9 @@ publish = { workspace = true }
 edition = { workspace = true }
 
 [dependencies]
+databend-meta-proto = { workspace = true }
 databend-meta-types = { workspace = true }
+log = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]

@@ -17,7 +17,6 @@
 //! These types are stored in the raft log via `Cmd::KvTransaction(Transaction)`.
 //! They are serde-serialized, decoupled from protobuf wire format.
 
-pub mod convert;
 mod display;
 mod legacy;
 pub mod op_response;
@@ -83,6 +82,45 @@ pub enum CompareOperator {
     Le,
     Gt,
     Ge,
+}
+
+impl CompareOperator {
+    /// Read a `TxnCondition.expected` value, a
+    /// [`ConditionResult`](crate::txn_request::txn_condition::ConditionResult).
+    /// An unknown value reads as `Eq`.
+    pub fn from_condition_result(expected: i32) -> Self {
+        use crate::txn_request::txn_condition::ConditionResult;
+
+        match ConditionResult::try_from(expected) {
+            Ok(ConditionResult::Eq) => CompareOperator::Eq,
+            Ok(ConditionResult::Gt) => CompareOperator::Gt,
+            Ok(ConditionResult::Ge) => CompareOperator::Ge,
+            Ok(ConditionResult::Lt) => CompareOperator::Lt,
+            Ok(ConditionResult::Le) => CompareOperator::Le,
+            Ok(ConditionResult::Ne) => CompareOperator::Ne,
+            Err(_) => {
+                log::warn!(
+                    "unknown ConditionResult value {}; defaulting to Eq",
+                    expected
+                );
+                CompareOperator::Eq
+            }
+        }
+    }
+
+    /// The `TxnCondition.expected` value of this operator.
+    pub fn to_condition_result(self) -> i32 {
+        use crate::txn_request::txn_condition::ConditionResult;
+
+        match self {
+            CompareOperator::Eq => ConditionResult::Eq as i32,
+            CompareOperator::Ne => ConditionResult::Ne as i32,
+            CompareOperator::Lt => ConditionResult::Lt as i32,
+            CompareOperator::Le => ConditionResult::Le as i32,
+            CompareOperator::Gt => ConditionResult::Gt as i32,
+            CompareOperator::Ge => ConditionResult::Ge as i32,
+        }
+    }
 }
 
 /// An operation within a transaction branch.

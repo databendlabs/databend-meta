@@ -14,9 +14,9 @@
 
 //! Forward request to another node
 
+use databend_meta_proto::protobuf::StreamItem;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::MetaNetworkError;
-use databend_meta_types::protobuf::StreamItem;
 use databend_meta_types::raft_types::NodeId;
 use futures::TryStreamExt;
 use log::debug;

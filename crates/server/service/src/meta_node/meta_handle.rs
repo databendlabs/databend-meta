@@ -23,6 +23,16 @@ use std::time::Duration;
 use databend_base::futures::ElapsedFutureExt;
 use databend_meta_grpc_types as gt;
 use databend_meta_kvapi::UpsertKVReply;
+use databend_meta_proto::protobuf as pb;
+use databend_meta_proto::protobuf::KeysCount;
+use databend_meta_proto::protobuf::KeysLayoutRequest;
+use databend_meta_proto::protobuf::KvGetManyRequest;
+use databend_meta_proto::protobuf::MemberListRequest;
+use databend_meta_proto::protobuf::StreamItem;
+use databend_meta_proto::protobuf::TxnReply;
+use databend_meta_proto::protobuf::TxnRequest;
+use databend_meta_proto::protobuf::WatchRequest;
+use databend_meta_proto::protobuf::WatchResponse;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_store_compat::db_exporter::DBExporter;
 use databend_meta_types::AppliedState;
@@ -31,18 +41,8 @@ use databend_meta_types::Endpoint;
 use databend_meta_types::InvalidReply;
 use databend_meta_types::LogEntry;
 use databend_meta_types::Node;
-use databend_meta_types::TxnRequest;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::kv_transaction;
-use databend_meta_types::protobuf as pb;
-use databend_meta_types::protobuf::KeysCount;
-use databend_meta_types::protobuf::KeysLayoutRequest;
-use databend_meta_types::protobuf::KvGetManyRequest;
-use databend_meta_types::protobuf::MemberListRequest;
-use databend_meta_types::protobuf::StreamItem;
-use databend_meta_types::protobuf::TxnReply;
-use databend_meta_types::protobuf::WatchRequest;
-use databend_meta_types::protobuf::WatchResponse;
 use databend_meta_types::raft_types::Fatal;
 use databend_meta_types::raft_types::NodeId;
 use databend_meta_types::raft_types::RaftMetrics;
@@ -291,7 +291,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
     ) -> Result<pb::KvTransactionReply, Status> {
         let histogram_label = "KvTransactionRequest";
         let log_msg = format!("KvTransactionRequest: {:?}", txn);
-        let kv_txn: kv_transaction::Transaction = txn.into();
+        let kv_txn: kv_transaction::Transaction = gt::kv_transaction_from_pb(txn);
 
         let res = self
             .request(move |meta_node| {

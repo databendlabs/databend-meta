@@ -40,7 +40,6 @@ use crate::kv_transaction::CompareOperator;
 use crate::kv_transaction::Operand;
 use crate::kv_transaction::Predicate;
 use crate::kv_transaction::operation;
-use crate::protobuf as pb;
 use crate::raft_types::Entry;
 use crate::raft_types::EntryPayload;
 use crate::raft_types::LogId;
@@ -344,7 +343,7 @@ fn txn_ops_minimal() -> Vec<tr::TxnOp> {
 
 fn txn_condition(
     key: &str,
-    expected: pb::txn_condition::ConditionResult,
+    expected: tr::txn_condition::ConditionResult,
     target: Option<tr::txn_condition::Target>,
 ) -> tr::TxnCondition {
     tr::TxnCondition {
@@ -356,7 +355,7 @@ fn txn_condition(
 
 /// Every target, every expected result, and a condition without a target.
 fn txn_conditions() -> Vec<tr::TxnCondition> {
-    use pb::txn_condition::ConditionResult as R;
+    use tr::txn_condition::ConditionResult as R;
     use tr::txn_condition::Target as T;
 
     vec![
@@ -371,7 +370,7 @@ fn txn_conditions() -> Vec<tr::TxnCondition> {
 }
 
 pub fn txn_requests() -> Cases<tr::TxnRequest> {
-    use pb::boolean_expression::CombiningOperator;
+    use tr::boolean_expression::CombiningOperator;
 
     let predicate = tr::BooleanExpression {
         operator: CombiningOperator::Or as i32,
@@ -493,67 +492,6 @@ pub fn kv_transactions() -> Cases<kv_transaction::Transaction> {
                 branch(predicate, kv_operations(true)),
                 branch(Predicate::Or(vec![]), kv_operations(false)),
                 branch(Predicate::And(vec![]), vec![]),
-            ],
-        }),
-    ])
-}
-
-fn pb_seq_v(seq: u64, data: &str, with_meta: bool) -> pb::SeqV {
-    pb::SeqV {
-        seq,
-        data: b(data),
-        meta: with_meta.then_some(pb::KvMeta {
-            expire_at: Some(TIME_MS + 10_000),
-            proposed_at_ms: Some(TIME_MS),
-        }),
-    }
-}
-
-/// The protobuf form of each case of [`kv_transaction_replies()`], by the
-/// same name.
-pub fn pb_kv_transaction_replies() -> Cases<pb::KvTransactionReply> {
-    use pb::txn_op_response::Response;
-
-    let response = |r| pb::TxnOpResponse { response: Some(r) };
-
-    named([
-        ("no_branch", pb::KvTransactionReply {
-            executed_branch: None,
-            responses: vec![],
-        }),
-        ("executed", pb::KvTransactionReply {
-            executed_branch: Some(1),
-            responses: vec![
-                response(Response::Get(pb::TxnGetResponse {
-                    key: s("k1"),
-                    value: Some(pb_seq_v(1, "v1", true)),
-                })),
-                response(Response::Get(pb::TxnGetResponse {
-                    key: s("k0"),
-                    value: None,
-                })),
-                response(Response::Put(pb::TxnPutResponse {
-                    key: s("k2"),
-                    prev_value: Some(pb_seq_v(2, "a", false)),
-                    current: Some(pb_seq_v(3, "b", true)),
-                })),
-                response(Response::Delete(pb::TxnDeleteResponse {
-                    key: s("k3"),
-                    success: true,
-                    prev_value: Some(pb_seq_v(4, "", false)),
-                })),
-                response(Response::DeleteByPrefix(pb::TxnDeleteByPrefixResponse {
-                    prefix: s("p/"),
-                    count: 2,
-                })),
-                response(Response::FetchIncreaseU64(pb::FetchIncreaseU64Response {
-                    key: s("k5"),
-                    before_seq: 5,
-                    before: 7,
-                    after_seq: 6,
-                    after: 10,
-                })),
-                pb::TxnOpResponse { response: None },
             ],
         }),
     ])
@@ -729,14 +667,14 @@ fn covers_every_variant(cmd: &Cmd, payload: &EntryPayload, upsert: &UpsertKV) {
 
 #[allow(dead_code)]
 fn covers_every_txn_variant(
-    op: &pb::txn_op::Request,
-    target: &pb::txn_condition::Target,
-    expected: pb::txn_condition::ConditionResult,
-    operator: pb::boolean_expression::CombiningOperator,
-    response: &pb::txn_op_response::Response,
+    op: &tr::txn_op::Request,
+    target: &tr::txn_condition::Target,
+    expected: tr::txn_condition::ConditionResult,
+    operator: tr::boolean_expression::CombiningOperator,
+    response: &kv_transaction::op_response::Response,
 ) {
-    use pb::txn_op::Request;
-    use pb::txn_op_response::Response;
+    use kv_transaction::op_response::Response;
+    use tr::txn_op::Request;
 
     match op {
         Request::Get(_)
@@ -747,15 +685,15 @@ fn covers_every_txn_variant(
         | Request::PutSequential(_) => {}
     }
     match target {
-        pb::txn_condition::Target::Value(_)
-        | pb::txn_condition::Target::Seq(_)
-        | pb::txn_condition::Target::KeysWithPrefix(_) => {}
+        tr::txn_condition::Target::Value(_)
+        | tr::txn_condition::Target::Seq(_)
+        | tr::txn_condition::Target::KeysWithPrefix(_) => {}
     }
-    use pb::txn_condition::ConditionResult as R;
+    use tr::txn_condition::ConditionResult as R;
     match expected {
         R::Eq | R::Gt | R::Ge | R::Lt | R::Le | R::Ne => {}
     }
-    use pb::boolean_expression::CombiningOperator as O;
+    use tr::boolean_expression::CombiningOperator as O;
     match operator {
         O::And | O::Or => {}
     }

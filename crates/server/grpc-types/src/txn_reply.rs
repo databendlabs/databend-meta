@@ -18,9 +18,9 @@
 //! Both sides are foreign to this crate, so the conversions are functions
 //! rather than `From`s.
 
+use databend_meta_proto::protobuf as pb;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::kv_transaction::op_response;
-use databend_meta_types::protobuf as pb;
 
 /// Convert a reply to the one `MetaService.KvTransaction` returns.
 pub fn kv_transaction_reply_to_pb(v: kv_transaction::Reply) -> pb::KvTransactionReply {

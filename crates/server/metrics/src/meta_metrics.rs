@@ -858,7 +858,7 @@ pub mod network_metrics {
     use std::sync::LazyLock;
     use std::time::Duration;
 
-    use databend_meta_types::protobuf::WatchResponse;
+    use databend_meta_proto::protobuf::WatchResponse;
     use log::error;
     use prometheus_client::encoding::EncodeLabelSet;
     use prometheus_client::metrics::counter::Counter;

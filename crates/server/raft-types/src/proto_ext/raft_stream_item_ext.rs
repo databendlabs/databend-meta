@@ -37,8 +37,8 @@ impl pb::RaftStreamItem {
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_proto::protobuf::StreamItem;
     use databend_meta_types::KVMeta;
-    use databend_meta_types::protobuf::StreamItem;
     use prost::Message;
 
     use super::*;

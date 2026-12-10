@@ -17,9 +17,9 @@
 use std::error::Error;
 use std::str::FromStr;
 
+use databend_meta_proto::protobuf::RaftRequest;
 use databend_meta_raft_types::protobuf as rpb;
 use databend_meta_types::Endpoint;
-use databend_meta_types::protobuf::RaftRequest;
 use databend_meta_types::raft_types::RaftError;
 use log::error;
 use tonic::metadata::MetadataValue;

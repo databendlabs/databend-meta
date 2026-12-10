@@ -16,8 +16,8 @@
 
 use std::collections::BTreeSet;
 
+use databend_meta_proto::protobuf::TxnRequest;
 use databend_meta_runtime_api::TokioRuntime;
-use databend_meta_types::TxnRequest;
 use test_harness::test;
 
 use crate::testing::meta_service_test_harness;

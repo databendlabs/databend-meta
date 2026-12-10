@@ -19,8 +19,8 @@ use std::future::Future;
 use std::io::Error;
 use std::ops::Deref;
 
+use databend_meta_proto::protobuf::WatchResponse;
 use databend_meta_types::SeqV;
-use databend_meta_types::protobuf::WatchResponse;
 use log::debug;
 use log::info;
 use tokio::sync::watch;

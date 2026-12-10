@@ -28,30 +28,30 @@ use databend_base::grpc_token::GrpcClaim;
 use databend_base::grpc_token::GrpcToken;
 use databend_meta_grpc_types as gt;
 use databend_meta_kvapi::UpsertKVReply;
+use databend_meta_proto::protobuf as pb;
+use databend_meta_proto::protobuf::ClientInfo;
+use databend_meta_proto::protobuf::ClusterStatus;
+use databend_meta_proto::protobuf::Empty;
+use databend_meta_proto::protobuf::ExportedChunk;
+use databend_meta_proto::protobuf::HandshakeRequest;
+use databend_meta_proto::protobuf::HandshakeResponse;
+use databend_meta_proto::protobuf::KeysCount;
+use databend_meta_proto::protobuf::KeysLayoutRequest;
+use databend_meta_proto::protobuf::KvGetManyRequest;
+use databend_meta_proto::protobuf::KvListRequest;
+use databend_meta_proto::protobuf::MemberListReply;
+use databend_meta_proto::protobuf::MemberListRequest;
+use databend_meta_proto::protobuf::RaftReply;
+use databend_meta_proto::protobuf::RaftRequest;
+use databend_meta_proto::protobuf::StreamItem;
+use databend_meta_proto::protobuf::TxnReply;
+use databend_meta_proto::protobuf::TxnRequest;
+use databend_meta_proto::protobuf::WatchRequest;
+use databend_meta_proto::protobuf::WatchResponse;
+use databend_meta_proto::protobuf::meta_service_server::MetaService;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TrackingData;
 use databend_meta_types::Endpoint;
-use databend_meta_types::TxnRequest;
-use databend_meta_types::protobuf as pb;
-use databend_meta_types::protobuf::ClientInfo;
-use databend_meta_types::protobuf::ClusterStatus;
-use databend_meta_types::protobuf::Empty;
-use databend_meta_types::protobuf::ExportedChunk;
-use databend_meta_types::protobuf::HandshakeRequest;
-use databend_meta_types::protobuf::HandshakeResponse;
-use databend_meta_types::protobuf::KeysCount;
-use databend_meta_types::protobuf::KeysLayoutRequest;
-use databend_meta_types::protobuf::KvGetManyRequest;
-use databend_meta_types::protobuf::KvListRequest;
-use databend_meta_types::protobuf::MemberListReply;
-use databend_meta_types::protobuf::MemberListRequest;
-use databend_meta_types::protobuf::RaftReply;
-use databend_meta_types::protobuf::RaftRequest;
-use databend_meta_types::protobuf::StreamItem;
-use databend_meta_types::protobuf::TxnReply;
-use databend_meta_types::protobuf::WatchRequest;
-use databend_meta_types::protobuf::WatchResponse;
-use databend_meta_types::protobuf::meta_service_server::MetaService;
 use databend_meta_version::Version;
 use display_more::DisplayOptionExt;
 use fastrace::func_name;
@@ -610,7 +610,7 @@ impl<SP: SpawnApi> MetaService for MetaServiceImpl<SP> {
     /// The exported data is a series of JSON encoded strings of `RaftStoreEntry`.
     async fn export(
         &self,
-        request: Request<databend_meta_types::protobuf::Empty>,
+        request: Request<databend_meta_proto::protobuf::Empty>,
     ) -> Result<Response<Self::ExportStream>, Status> {
         self.check_token(request.metadata())?;
 
@@ -874,5 +874,9 @@ pub(crate) fn parse_kv_api_request(req: RaftRequest) -> Result<gt::KvApiRequest,
 
 /// Encode the reply of the legacy `MetaService.KvApi`.
 pub(crate) fn kv_api_reply(reply: UpsertKVReply) -> RaftReply {
-    RaftReply::new(&gt::Change::from(reply))
+    let data = serde_json::to_string(&gt::Change::from(reply)).expect("fail to serialize");
+    RaftReply {
+        data,
+        error: String::new(),
+    }
 }

@@ -12,18 +12,89 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_types::TxnCondition;
-use databend_meta_types::TxnOp;
-use databend_meta_types::TxnRequest;
+use databend_meta_proto::protobuf as pb;
+use databend_meta_proto::protobuf::TxnCondition;
+use databend_meta_proto::protobuf::TxnOp;
+use databend_meta_proto::protobuf::TxnRequest;
 use databend_meta_types::kv_transaction;
-use databend_meta_types::protobuf as pb;
 use databend_meta_types::testing::corpus;
+use databend_meta_types::testing::corpus::Cases;
+use databend_meta_types::testing::corpus::TIME_MS;
 
 use super::kv_transaction_reply_to_pb;
 use super::txn_reply_to_pb;
 
+fn s(x: &str) -> String {
+    x.to_string()
+}
+
 fn b(x: &str) -> Vec<u8> {
     x.as_bytes().to_vec()
+}
+
+fn corpus_named<T>(cases: impl IntoIterator<Item = (&'static str, T)>) -> Cases<T> {
+    cases.into_iter().map(|(n, v)| (s(n), v)).collect()
+}
+
+fn pb_seq_v(seq: u64, data: &str, with_meta: bool) -> pb::SeqV {
+    pb::SeqV {
+        seq,
+        data: b(data),
+        meta: with_meta.then_some(pb::KvMeta {
+            expire_at: Some(TIME_MS + 10_000),
+            proposed_at_ms: Some(TIME_MS),
+        }),
+    }
+}
+
+/// The protobuf form of each case of `corpus::kv_transaction_replies()`, by
+/// the same name.
+fn pb_kv_transaction_replies() -> Cases<pb::KvTransactionReply> {
+    use pb::txn_op_response::Response;
+
+    let response = |r| pb::TxnOpResponse { response: Some(r) };
+
+    corpus_named([
+        ("no_branch", pb::KvTransactionReply {
+            executed_branch: None,
+            responses: vec![],
+        }),
+        ("executed", pb::KvTransactionReply {
+            executed_branch: Some(1),
+            responses: vec![
+                response(Response::Get(pb::TxnGetResponse {
+                    key: s("k1"),
+                    value: Some(pb_seq_v(1, "v1", true)),
+                })),
+                response(Response::Get(pb::TxnGetResponse {
+                    key: s("k0"),
+                    value: None,
+                })),
+                response(Response::Put(pb::TxnPutResponse {
+                    key: s("k2"),
+                    prev_value: Some(pb_seq_v(2, "a", false)),
+                    current: Some(pb_seq_v(3, "b", true)),
+                })),
+                response(Response::Delete(pb::TxnDeleteResponse {
+                    key: s("k3"),
+                    success: true,
+                    prev_value: Some(pb_seq_v(4, "", false)),
+                })),
+                response(Response::DeleteByPrefix(pb::TxnDeleteByPrefixResponse {
+                    prefix: s("p/"),
+                    count: 2,
+                })),
+                response(Response::FetchIncreaseU64(pb::FetchIncreaseU64Response {
+                    key: s("k5"),
+                    before_seq: 5,
+                    before: 7,
+                    after_seq: 6,
+                    after: 10,
+                })),
+                pb::TxnOpResponse { response: None },
+            ],
+        }),
+    ])
 }
 
 fn reply(executed_branch: Option<u32>) -> kv_transaction::Reply {
@@ -38,7 +109,7 @@ fn reply(executed_branch: Option<u32>) -> kv_transaction::Reply {
 #[test]
 fn test_kv_transaction_reply_to_pb() {
     let replies = corpus::kv_transaction_replies();
-    let want = corpus::pb_kv_transaction_replies();
+    let want = pb_kv_transaction_replies();
     assert_eq!(replies.len(), want.len());
 
     for ((name, reply), (want_name, want)) in replies.into_iter().zip(want) {
