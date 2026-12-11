@@ -22,7 +22,7 @@ conversions to the in-memory types.
 - **JSON in `grpc-types` (`gt::`):** the legacy `KvApi` request and reply, and
   the `KvReadV1` request.
 - **Conversions in `grpc-types`:** `txn_request_from_pb`,
-  `kv_transaction_from_pb`/`to_pb`, `kv_transaction_reply_to_pb` and
+  `kv_transaction_from_pb`, `kv_transaction_reply_to_pb` and
   `txn_reply_to_pb`.
 - **Conversions in `databend-meta-proto` (`src/proto_ext/`):** between the
   protobuf `SeqV`, `KvMeta`, `StreamItem` and `WatchResponse` and the
