@@ -2,7 +2,8 @@
 
 databend-meta defines each format it reads or writes in crates apart from the
 in-memory types, so a change to an in-memory type changes no format, except for
-the parts of the raft JSON listed under "Exceptions" in the raft section.
+the parts of the raft JSON listed under "Exceptions" in the raft section, and
+the JSON of the admin API.
 
 ## gRPC wire format (client ↔ server, `MetaService`)
 
@@ -23,10 +24,10 @@ conversions to the in-memory types.
 - **Conversions in `grpc-types`:** `txn_request_from_pb`,
   `kv_transaction_from_pb`/`to_pb`, `kv_transaction_reply_to_pb` and
   `txn_reply_to_pb`.
-- **Pinned by:** the JSON is pinned by
-  `crates/server/service/testdata/golden/grpc_*.txt`. No golden file pins the
-  protobuf bytes of `MetaService`; only the `.proto` schema defines them: the
-  number, type and label of each field.
+- **Pinned by:** `crates/server/service/testdata/golden/grpc_*.txt`. They
+  pin the JSON, and `grpc_schema.txt` pins the protobuf schema: the number,
+  label and type of each field, each enum value, and each RPC. No golden
+  file pins the protobuf bytes of `MetaService`; the schema defines them.
 
 ## Raft format (node ↔ node, `RaftService`)
 
@@ -57,11 +58,24 @@ the raft JSON types.
 - **Glue code:** `crates/server/service/src/` in `message.rs`, `network.rs`,
   `meta_service/raft_service_impl.rs` and `grpc_helper.rs`.
 - **Pinned by:**
-  - `crates/server/raft-types/testdata/golden/raft_*.txt` (protobuf bytes and
-    legacy JSON)
+  - `crates/server/raft-types/testdata/golden/raft_*.txt` (protobuf bytes,
+    legacy JSON, and in `raft_schema.txt` the protobuf schema)
   - `crates/server/service/testdata/golden/raft_*.txt` (`Forward` JSON)
   - `make test-raft-protocol-compat`, which runs current nodes against older
     releases.
+
+## Admin API JSON
+
+Databend's admin HTTP API (`databend-meta-admin`) returns two values of this
+repository as they serialize. They have no copies of their own.
+
+- **Node list:** `MetaHandle::handle_get_nodes()`, the JSON of the in-memory
+  `Node` of `databend-meta-base`.
+- **Status:** `MetaHandle::handle_get_status()`, the JSON of `MetaNodeStatus`
+  in `crates/server/service/src/meta_node/meta_node_status.rs`, which holds
+  `Node` and openraft's `LogId`.
+- **Pinned by:** `crates/server/service/testdata/golden/admin_*.txt`, so a
+  change to `Node`, or an openraft upgrade that changes `LogId`, shows there.
 
 ## In-memory types
 

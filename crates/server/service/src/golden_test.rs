@@ -19,7 +19,15 @@
 //!
 //! The payloads between meta nodes are encoded and decoded the way the node
 //! does it, through `databend-meta-raft-types`.
+//!
+//! The protobuf schema of `MetaService` is pinned too, field by field, since
+//! no golden file pins the bytes of its messages.
+//!
+//! So is the JSON of the node list and of `MetaNodeStatus`, which Databend's
+//! admin HTTP API (`databend-meta-admin`) returns as they serialize. They are
+//! the serde of the in-memory `Node` and of openraft's `LogId`.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyerror::AnyError;
@@ -27,8 +35,11 @@ use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_client::MetaGrpcReq;
 use databend_meta_grpc_types as gt;
 use databend_meta_kvapi::UpsertKVReply;
+use databend_meta_proto::protobuf::FILE_DESCRIPTOR_SET;
 use databend_meta_proto::protobuf::RaftReply;
 use databend_meta_proto::protobuf::RaftRequest;
+use databend_meta_proto::testing::schema_lines;
+use databend_meta_raft_config::data_version::DataVersion;
 use databend_meta_raft_types as rft;
 use databend_meta_raft_types::protobuf::RaftJsonReply;
 use databend_meta_raft_types::protobuf::RaftJsonRequest;
@@ -39,6 +50,7 @@ use databend_meta_types::MetaAPIError;
 use databend_meta_types::MetaDataError;
 use databend_meta_types::MetaDataReadError;
 use databend_meta_types::MetaNetworkError;
+use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::ChangeMembershipError;
 use databend_meta_types::raft_types::ClientWriteError;
@@ -64,6 +76,8 @@ use crate::message::LeaveRequest;
 use crate::message::ListKVReq;
 use crate::message::MGetKVReq;
 use crate::message::ReadRequest;
+use crate::meta_node::meta_node_status::MetaNodeStatus;
+use crate::meta_node::meta_node_status::RaftLogStatus;
 use crate::util::reply_to_api_result;
 
 fn path(name: &str) -> PathBuf {
@@ -434,5 +448,98 @@ fn test_golden_kv_read_v1_request() {
             };
             Ok(req)
         },
+    );
+}
+
+/// Every field, enum value and RPC of the protobuf schema of `MetaService`.
+#[test]
+fn test_golden_grpc_schema() {
+    let lines = schema_lines(FILE_DESCRIPTOR_SET);
+
+    golden::check(path("grpc_schema.txt"), &lines, String::clone, |s| {
+        Ok(s.to_string())
+    });
+}
+
+/// The admin API's node list, `MetaHandle::handle_get_nodes()`: one line per
+/// node of the JSON array.
+#[test]
+fn test_golden_admin_node() {
+    golden::check(
+        path("admin_node.txt"),
+        &corpus::nodes(),
+        |n| serde_json::to_string(n).unwrap(),
+        |s| serde_json::from_str::<Node>(s).map_err(err),
+    );
+}
+
+/// The admin API's status, `MetaHandle::handle_get_status()`.
+///
+/// `MetaNodeStatus` has no `Deserialize`, so the file pins the encoding only.
+#[test]
+fn test_golden_admin_meta_node_status() {
+    let raft_log = RaftLogStatus {
+        cache_items: 10,
+        cache_used_size: 2048,
+        wal_total_size: 8192,
+        wal_open_chunk_size: 4096,
+        wal_offset: 8192,
+        wal_closed_chunk_count: 1,
+        wal_closed_chunk_total_size: 4096,
+        wal_closed_chunk_sizes: BTreeMap::from([(s("00000000000000000001"), 4096)]),
+    };
+
+    let leader = MetaNodeStatus {
+        id: 1,
+        binary_version: s("v261129.0.0"),
+        data_version: DataVersion::V004,
+        endpoint: Some(s("127.0.0.1:28103")),
+        raft_log: raft_log.clone(),
+        snapshot_key_count: 100,
+        snapshot_key_space_stat: BTreeMap::from([(s("exp-"), 3), (s("kv--"), 97)]),
+        state: s("Leader"),
+        is_leader: true,
+        current_term: 5,
+        last_log_index: 30,
+        last_applied: new_log_id(5, 1, 30),
+        snapshot_last_log_id: Some(new_log_id(4, 1, 20)),
+        purged: Some(new_log_id(3, 1, 10)),
+        leader: Some(corpus::node("full")),
+        replication: Some(BTreeMap::from([(1, Some(new_log_id(5, 1, 30))), (2, None)])),
+        voters: vec![corpus::node("full"), corpus::node("minimal")],
+        non_voters: vec![corpus::node("minimal")],
+        last_seq: 97,
+    };
+
+    let fresh_follower = MetaNodeStatus {
+        id: 2,
+        binary_version: s("v261129.0.0"),
+        data_version: DataVersion::V004,
+        endpoint: None,
+        raft_log,
+        snapshot_key_count: 0,
+        snapshot_key_space_stat: BTreeMap::new(),
+        state: s("Follower"),
+        is_leader: false,
+        current_term: 0,
+        last_log_index: 0,
+        last_applied: new_log_id(0, 0, 0),
+        snapshot_last_log_id: None,
+        purged: None,
+        leader: None,
+        replication: None,
+        voters: vec![],
+        non_voters: vec![],
+        last_seq: 0,
+    };
+
+    let cases = [("leader", leader), ("fresh_follower", fresh_follower)]
+        .map(|(name, status)| (s(name), serde_json::to_string(&status).unwrap()));
+
+    golden::check(
+        path("admin_meta_node_status.txt"),
+        &cases,
+        String::clone,
+        |s| Ok(s.to_string()),
     );
 }

@@ -19,9 +19,14 @@
 //!
 //! `databend-meta` tests the legacy `AppendEntries` request, with the other
 //! JSON of `Forward`, since it builds them from the raft JSON types.
+//!
+//! The schema of every raft protobuf message and of `RaftService` is pinned
+//! too, field by field, which also covers the messages that no golden file
+//! of bytes encodes.
 
 use std::path::PathBuf;
 
+use databend_meta_proto::testing::schema_lines;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
 use databend_meta_types::Operation;
@@ -263,4 +268,14 @@ fn test_golden_legacy_raft_error() {
             }
         },
     );
+}
+
+/// Every field, enum value and RPC of the raft protobuf schema.
+#[test]
+fn test_golden_raft_schema() {
+    let lines = schema_lines(tonic::include_file_descriptor_set!("raft_descriptor"));
+
+    golden::check(path("raft_schema.txt"), &lines, String::clone, |s| {
+        Ok(s.to_string())
+    });
 }
