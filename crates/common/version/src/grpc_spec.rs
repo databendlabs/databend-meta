@@ -267,6 +267,10 @@ impl GrpcSpec {
             // //            use gRPC `Status` instead.
             // remove(&mut srv, F::RaftReplyError, ver(260225, 0, 0));
 
+            // 2026-12-11: since 261129.0.0
+            // 🖥 server: refuse Operation::AsIs, which AppendV002 cannot replicate
+            remove(&mut srv, F::OperationAsIs, ver(261129, 0, 0));
+
             // client not yet using these features
             add(&mut cli, F::ExportV1, Version::max());
             add(&mut cli, F::ProposedAtMs, Version::max());
