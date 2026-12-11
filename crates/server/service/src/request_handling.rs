@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use databend_meta_client::RequestFor;
-use databend_meta_proto::protobuf::StreamItem;
+use databend_meta_types::SeqV;
 use databend_meta_types::raft_types::NodeId;
 use tonic::codegen::BoxStream;
 
@@ -48,6 +48,12 @@ impl RequestFor for ForwardRequestBody {
     type Reply = ForwardResponse;
 }
 
+/// A record that a read streams back: a key, and its value if it has one.
+///
+/// `MetaService` sends it as a `StreamItem`, and `RaftService` as a
+/// `RaftStreamItem`, each converting it itself.
+pub type ReadItem = (String, Option<SeqV>);
+
 impl RequestFor for ReadRequest {
-    type Reply = BoxStream<StreamItem>;
+    type Reply = BoxStream<ReadItem>;
 }
