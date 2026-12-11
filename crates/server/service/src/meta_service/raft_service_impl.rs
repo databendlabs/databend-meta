@@ -41,6 +41,7 @@ use databend_meta_snapshot_store::open_snapshot::OpenSnapshot;
 use databend_meta_snapshot_store::received::Received;
 use databend_meta_snapshot_store::write_entry::WriteEntry;
 use databend_meta_types::MetaAPIError;
+use databend_meta_types::MetaNetworkError;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::SnapshotMeta;
 use databend_meta_types::raft_types::TransferLeaderRequest;
@@ -69,6 +70,7 @@ use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ReadRequest;
+use crate::message::refuse_as_is_entry;
 use crate::meta_service::MetaNode;
 use crate::metrics::raft_metrics;
 
@@ -342,6 +344,15 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
     ) -> Result<Response<RaftJsonReply>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let forward_req = ForwardRequest::<ForwardRequestBody>::try_from(request.into_inner())?;
+
+            // A node of an older version may forward a write this version
+            // refuses to propose.
+            if let ForwardRequestBody::Write(entry) = &forward_req.body {
+                if let Err(e) = refuse_as_is_entry(entry) {
+                    let api_err = MetaAPIError::from(MetaNetworkError::from(e));
+                    return Ok(Response::new(RaftJsonReply::err(&api_err)));
+                }
+            }
 
             let res = self
                 .meta_node

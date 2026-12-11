@@ -52,6 +52,7 @@ use databend_meta_proto::protobuf::meta_service_server::MetaService;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TrackingData;
 use databend_meta_types::Endpoint;
+use databend_meta_types::UpsertKV;
 use databend_meta_version::Version;
 use display_more::DisplayOptionExt;
 use fastrace::func_name;
@@ -79,6 +80,7 @@ use super::grpc_authenticator::unknown_user;
 use crate::configs::GrpcConfig;
 use crate::grpc_helper::GrpcHelper;
 use crate::message::ReadRequest;
+use crate::message::refuse_as_is;
 use crate::meta_node::meta_handle::MetaHandle;
 use crate::meta_node::request_handler_error::ForwardRequestError;
 use crate::meta_service::watcher::DispatcherHandle;
@@ -251,7 +253,10 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
 
         let reply = match &req {
             gt::KvApiRequest::UpsertKV(a) => {
-                let res = meta_handle.handle_upsert_kv(a.clone().into()).await;
+                let upsert = UpsertKV::from(a.clone());
+                refuse_as_is(&upsert).map_err(|e| Status::invalid_argument(e.to_string()))?;
+
+                let res = meta_handle.handle_upsert_kv(upsert).await;
                 debug!(
                     "id={} KvApiRequest UpsertKV: request: {:?} res: {:?}",
                     id, req, res

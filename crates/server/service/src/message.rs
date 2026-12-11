@@ -29,9 +29,13 @@ use databend_meta_raft_types as rft;
 use databend_meta_raft_types::protobuf::RaftJsonReply;
 use databend_meta_raft_types::protobuf::RaftJsonRequest;
 use databend_meta_types::AppliedState;
+use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
+use databend_meta_types::InvalidArgument;
 use databend_meta_types::LogEntry;
 use databend_meta_types::MetaAPIError;
+use databend_meta_types::Operation;
+use databend_meta_types::UpsertKV;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::NodeId;
 
@@ -174,6 +178,30 @@ impl ReadRequest {
             ReadRequest::MGetKV(_) => "mget",
             ReadRequest::ListKV(_) => "list",
         }
+    }
+}
+
+/// Refuse an upsert with the deprecated `Operation::AsIs`.
+///
+/// `AppendV002` has no encoding for it, so a leader that proposed one could
+/// replicate neither it nor any later entry, and would commit no more writes.
+/// No client this version accepts sends it: clients stopped at 1.2.663.
+#[allow(deprecated)]
+pub(crate) fn refuse_as_is(upsert: &UpsertKV) -> Result<(), InvalidArgument> {
+    if matches!(upsert.value, Operation::AsIs) {
+        return Err(InvalidArgument::new(
+            AnyError::error("Operation::AsIs is no longer supported"),
+            format!("upsert of key {:?}", upsert.key),
+        ));
+    }
+    Ok(())
+}
+
+/// [`refuse_as_is()`] for the entry a node forwards to the leader.
+pub(crate) fn refuse_as_is_entry(entry: &LogEntry) -> Result<(), InvalidArgument> {
+    match &entry.cmd {
+        Cmd::UpsertKV(upsert) => refuse_as_is(upsert),
+        _ => Ok(()),
     }
 }
 
