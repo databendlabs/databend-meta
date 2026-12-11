@@ -174,147 +174,155 @@ fn operation_from_pb(op: pb::TxnOp) -> Operation {
     }
 }
 
-// === Transaction → KvTransactionRequest ===
+/// The other way, `Transaction` to the `KvTransactionRequest` a client sends
+/// for it, with which the tests build client requests. The server never
+/// sends one.
+#[cfg(test)]
+mod to_pb {
+    use super::*;
 
-/// Convert a transaction to the `KvTransactionRequest` a client sends for it.
-pub fn kv_transaction_to_pb(txn: Transaction) -> pb::KvTransactionRequest {
-    let Transaction { branches } = txn;
+    /// Convert a transaction to the `KvTransactionRequest` a client sends for it.
+    pub(crate) fn kv_transaction_to_pb(txn: Transaction) -> pb::KvTransactionRequest {
+        let Transaction { branches } = txn;
 
-    pb::KvTransactionRequest {
-        branches: branches.into_iter().map(branch_to_pb).collect(),
+        pb::KvTransactionRequest {
+            branches: branches.into_iter().map(branch_to_pb).collect(),
+        }
     }
-}
 
-fn branch_to_pb(b: Branch) -> pb::ConditionalOperation {
-    let Branch {
-        predicate,
-        operations,
-    } = b;
+    fn branch_to_pb(b: Branch) -> pb::ConditionalOperation {
+        let Branch {
+            predicate,
+            operations,
+        } = b;
 
-    let predicate = if predicate.is_always_true() {
-        None
-    } else {
-        Some(predicate_to_pb(predicate))
-    };
-    pb::ConditionalOperation {
-        predicate,
-        operations: operations.into_iter().map(operation_to_pb).collect(),
+        let predicate = if predicate.is_always_true() {
+            None
+        } else {
+            Some(predicate_to_pb(predicate))
+        };
+        pb::ConditionalOperation {
+            predicate,
+            operations: operations.into_iter().map(operation_to_pb).collect(),
+        }
     }
-}
 
-fn predicate_to_pb(p: Predicate) -> pb::BooleanExpression {
-    match p {
-        Predicate::And(children) => {
-            let (sub_expressions, conditions) = split_children(children);
-            pb::BooleanExpression {
+    fn predicate_to_pb(p: Predicate) -> pb::BooleanExpression {
+        match p {
+            Predicate::And(children) => {
+                let (sub_expressions, conditions) = split_children(children);
+                pb::BooleanExpression {
+                    operator: CombiningOperator::And as i32,
+                    sub_expressions,
+                    conditions,
+                }
+            }
+            Predicate::Or(children) => {
+                let (sub_expressions, conditions) = split_children(children);
+                pb::BooleanExpression {
+                    operator: CombiningOperator::Or as i32,
+                    sub_expressions,
+                    conditions,
+                }
+            }
+            Predicate::Leaf(cond) => pb::BooleanExpression {
                 operator: CombiningOperator::And as i32,
-                sub_expressions,
-                conditions,
+                sub_expressions: vec![],
+                conditions: vec![condition_to_pb(cond)],
+            },
+        }
+    }
+
+    fn split_children(
+        children: Vec<Predicate>,
+    ) -> (Vec<pb::BooleanExpression>, Vec<pb::TxnCondition>) {
+        let mut sub_expressions = vec![];
+        let mut conditions = vec![];
+        for child in children {
+            match child {
+                Predicate::Leaf(c) => conditions.push(condition_to_pb(c)),
+                other => sub_expressions.push(predicate_to_pb(other)),
             }
         }
-        Predicate::Or(children) => {
-            let (sub_expressions, conditions) = split_children(children);
-            pb::BooleanExpression {
-                operator: CombiningOperator::Or as i32,
-                sub_expressions,
-                conditions,
+        (sub_expressions, conditions)
+    }
+
+    fn condition_to_pb(c: Condition) -> pb::TxnCondition {
+        let Condition { key, target, op } = c;
+
+        let target = match target {
+            Operand::Seq(s) => txn_condition::Target::Seq(s),
+            Operand::Value(v) => txn_condition::Target::Value(v),
+            Operand::KeysWithPrefix(n) => txn_condition::Target::KeysWithPrefix(n),
+        };
+        pb::TxnCondition {
+            key,
+            target: Some(target),
+            expected: op.to_condition_result(),
+        }
+    }
+
+    fn operation_to_pb(op: Operation) -> pb::TxnOp {
+        use txn_op::Request;
+
+        let request = match op {
+            Operation::Get(operation::Get { key }) => Request::Get(pb::TxnGetRequest { key }),
+            Operation::Put(operation::Put {
+                target: operation::KeyLookup { key, match_seq },
+                payload:
+                    operation::Payload {
+                        value,
+                        expire_at_ms,
+                        ttl_ms,
+                    },
+            }) => Request::Put(pb::TxnPutRequest {
+                key,
+                value,
+                prev_value: true,
+                expire_at: expire_at_ms,
+                ttl_ms,
+                match_seq,
+            }),
+            Operation::Delete(operation::Delete {
+                target: operation::KeyLookup { key, match_seq },
+            }) => Request::Delete(pb::TxnDeleteRequest {
+                key,
+                prev_value: true,
+                match_seq,
+            }),
+            Operation::DeleteByPrefix(operation::DeleteByPrefix { prefix }) => {
+                Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix })
             }
+            Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
+                target: operation::KeyLookup { key, match_seq },
+                delta,
+                floor,
+            }) => Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
+                key,
+                match_seq,
+                delta,
+                max_value: floor,
+            }),
+            Operation::PutSequential(operation::PutSequential {
+                prefix,
+                sequence_key,
+                payload:
+                    operation::Payload {
+                        value,
+                        expire_at_ms,
+                        ttl_ms,
+                    },
+            }) => Request::PutSequential(pb::PutSequential {
+                prefix,
+                sequence_key,
+                value,
+                expires_at_ms: expire_at_ms,
+                ttl_ms,
+            }),
+        };
+        pb::TxnOp {
+            request: Some(request),
         }
-        Predicate::Leaf(cond) => pb::BooleanExpression {
-            operator: CombiningOperator::And as i32,
-            sub_expressions: vec![],
-            conditions: vec![condition_to_pb(cond)],
-        },
-    }
-}
-
-fn split_children(children: Vec<Predicate>) -> (Vec<pb::BooleanExpression>, Vec<pb::TxnCondition>) {
-    let mut sub_expressions = vec![];
-    let mut conditions = vec![];
-    for child in children {
-        match child {
-            Predicate::Leaf(c) => conditions.push(condition_to_pb(c)),
-            other => sub_expressions.push(predicate_to_pb(other)),
-        }
-    }
-    (sub_expressions, conditions)
-}
-
-fn condition_to_pb(c: Condition) -> pb::TxnCondition {
-    let Condition { key, target, op } = c;
-
-    let target = match target {
-        Operand::Seq(s) => txn_condition::Target::Seq(s),
-        Operand::Value(v) => txn_condition::Target::Value(v),
-        Operand::KeysWithPrefix(n) => txn_condition::Target::KeysWithPrefix(n),
-    };
-    pb::TxnCondition {
-        key,
-        target: Some(target),
-        expected: op.to_condition_result(),
-    }
-}
-
-fn operation_to_pb(op: Operation) -> pb::TxnOp {
-    use txn_op::Request;
-
-    let request = match op {
-        Operation::Get(operation::Get { key }) => Request::Get(pb::TxnGetRequest { key }),
-        Operation::Put(operation::Put {
-            target: operation::KeyLookup { key, match_seq },
-            payload:
-                operation::Payload {
-                    value,
-                    expire_at_ms,
-                    ttl_ms,
-                },
-        }) => Request::Put(pb::TxnPutRequest {
-            key,
-            value,
-            prev_value: true,
-            expire_at: expire_at_ms,
-            ttl_ms,
-            match_seq,
-        }),
-        Operation::Delete(operation::Delete {
-            target: operation::KeyLookup { key, match_seq },
-        }) => Request::Delete(pb::TxnDeleteRequest {
-            key,
-            prev_value: true,
-            match_seq,
-        }),
-        Operation::DeleteByPrefix(operation::DeleteByPrefix { prefix }) => {
-            Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix })
-        }
-        Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
-            target: operation::KeyLookup { key, match_seq },
-            delta,
-            floor,
-        }) => Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
-            key,
-            match_seq,
-            delta,
-            max_value: floor,
-        }),
-        Operation::PutSequential(operation::PutSequential {
-            prefix,
-            sequence_key,
-            payload:
-                operation::Payload {
-                    value,
-                    expire_at_ms,
-                    ttl_ms,
-                },
-        }) => Request::PutSequential(pb::PutSequential {
-            prefix,
-            sequence_key,
-            value,
-            expires_at_ms: expire_at_ms,
-            ttl_ms,
-        }),
-    };
-    pb::TxnOp {
-        request: Some(request),
     }
 }
 
@@ -474,6 +482,7 @@ mod raft_log_tests {
     use databend_meta_types::testing::corpus;
     use prost::Message;
 
+    use super::to_pb::kv_transaction_to_pb;
     use super::*;
 
     /// Nodes of older versions put `KvTransactionRequest` in
