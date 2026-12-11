@@ -14,8 +14,11 @@
 
 //! The types the server reads and writes as JSON on `MetaService`: the
 //! requests of the legacy `KvApi` and of `KvReadV1`, and the `KvApi` reply.
-//! Also the conversion of the protobuf requests the server reads into the
-//! in-memory types: [`txn_request_from_pb`] for `MetaService.Transaction`.
+//! Also the conversions between the protobuf messages of `MetaService` and
+//! the in-memory types: [`txn_request_from_pb`] and [`txn_reply_to_pb`] for
+//! `MetaService.Transaction`, and [`kv_transaction_from_pb`] and
+//! [`kv_transaction_reply_to_pb`] for `MetaService.KvTransaction`.
+//!
 //! The records convert to and from their in-memory types of
 //! `databend-meta-types`. The request enums have no such counterpart: the
 //! server matches on them, and the read requests convert to the types of

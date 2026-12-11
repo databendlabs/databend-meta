@@ -8,10 +8,18 @@ Standalone meta-service for [Databend](https://github.com/databendlabs/databend)
 |-------|-------------|
 | `service` | Meta service server |
 | `client` | Client library for connecting to meta service |
-| `types` | Shared types and data structures |
 | `kvapi` | Key-value API abstraction |
-| `raft-store` | Raft log and state machine storage |
-| `sled-store` | Sled-based persistent storage |
+| `types` | In-memory types of the server |
+| `proto` | Protobuf messages of `MetaService` |
+| `grpc-types` | JSON of `MetaService`, and the conversions of its protobufs |
+| `raft-types` | What meta nodes send each other: raft protobufs and JSON |
+| `storage-types` | What the server writes to disk |
+| `raft-log` | WAL-backed raft log |
+| `state-machine` | Replicated state machine over the leveled store |
+| `sled-store` | Legacy sled storage, read when upgrading older data |
+
+[Formats and their crates](docs/format-crates.md) tells which crate defines
+each format.
 
 ## Docs
 
