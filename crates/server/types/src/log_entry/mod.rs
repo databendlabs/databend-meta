@@ -60,33 +60,3 @@ impl LogEntry {
         Self { time_ms, cmd }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// With txid before 2025-07-19
-    #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
-    pub struct LogEntryWithTxid {
-        pub txid: Option<()>,
-
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub time_ms: Option<u64>,
-
-        /// The action a client want to take.
-        pub cmd: Cmd,
-    }
-
-    #[test]
-    fn test_compat_with_and_without_txid() {
-        let json_with_txid = r#"{"txid":null,"time_ms":1667290824603,"cmd":{"UpsertKV":{"key":"__fd_clusters","seq":{"Exact":0},"value":{"Update":[123]},"value_meta":{"expire_at":1667290884}}}}"#;
-
-        let log_entry: LogEntry = serde_json::from_str(json_with_txid).unwrap();
-        println!("{:?}", log_entry);
-
-        let json_without_txid = r#"{"time_ms":1667290824603,"cmd":{"UpsertKV":{"key":"__fd_clusters","seq":{"Exact":0},"value":{"Update":[123]},"value_meta":{"expire_at":1667290884}}}}"#;
-
-        let log_entry: LogEntryWithTxid = serde_json::from_str(json_without_txid).unwrap();
-        println!("{:?}", log_entry);
-    }
-}

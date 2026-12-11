@@ -111,6 +111,8 @@ pub mod protobuf {
 }
 
 #[cfg(test)]
+mod conversion_test;
+#[cfg(test)]
 mod golden_test;
 #[cfg(test)]
-mod same_encoding_test;
+mod other_versions_test;
