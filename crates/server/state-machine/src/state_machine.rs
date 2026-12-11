@@ -44,7 +44,22 @@ pub type OnSnapshotInstalled = Box<dyn Fn() + Send + Sync>;
 pub struct StateMachine {
     leveled_map: LeveledMap,
 
-    /// Since when to start cleaning expired keys.
+    /// The cleanup cursor: since when to clean expired keys.
+    ///
+    /// The leader writes its clock time into each normal log entry as `time_ms` when it
+    /// appends the entry, and every node applies the entry with this time. Nothing forces
+    /// `time_ms` to increase along the log. Before applying an entry with a `time_ms`,
+    /// `Applier::clean_expired_kvs()` deletes the keys whose `expire_at` is in
+    /// `[cursor, time_ms)`, then sets the cursor to `time_ms`, even when that moves it
+    /// backward.
+    ///
+    /// Applying an entry reads keys without checking `expire_at`: transaction conditions,
+    /// `MatchSeq`, `KeysWithPrefix`, `FetchIncreaseU64` and `DeleteByPrefix`. So before each
+    /// entry, every node must have deleted the same expired keys.
+    ///
+    /// The cursor is kept in memory: it is in neither the log nor a snapshot, and it is zero
+    /// when the process starts. See `install_snapshot()` for why installing a snapshot
+    /// resets it to zero.
     cleanup_start_time: Arc<Mutex<Duration>>,
 
     /// Callback when a change is applied to state machine
@@ -96,12 +111,52 @@ impl StateMachine {
     }
 
     /// Install and replace state machine with the content of a snapshot.
+    ///
+    /// The new state machine starts the cleanup cursor from zero, as a state machine opened
+    /// from the snapshot at startup does, instead of keeping the cursor of `self`.
+    ///
+    /// The cursor of `self` is the last `time_ms` that `self` applied. Suppose the new state
+    /// machine kept it, and the last `time_ms` in the snapshot is smaller. The first entry after
+    /// the snapshot, at `time_ms`, would scan `[cursor, time_ms)` and miss the keys of the
+    /// snapshot whose `expire_at` is in `[last time_ms in the snapshot, min(cursor, time_ms))`.
+    /// The other nodes delete these keys and this node would keep them, so a later entry that
+    /// reads one of them would be applied differently on this node. A key that expires earlier
+    /// is not in the snapshot. A key that expires later is deleted at the same entry as on the
+    /// other nodes, because every node scans up to the `time_ms` of the first entry, then sets
+    /// its cursor to it.
+    ///
+    /// Keeping the cursor goes wrong only when all of these happen:
+    ///
+    /// - This node fell behind while its process kept running. A restart resets the cursor.
+    /// - `time_ms` decreased between the last entry this node applied and the last entry of
+    ///   the snapshot: the leader's clock was set back, or leadership moved to a node whose
+    ///   clock is behind, by more than the real time between those two entries.
+    /// - Meanwhile, the leader built a snapshot and purged the entries this node needs, so it
+    ///   sends this node the snapshot instead.
+    /// - A key of the snapshot expires inside the range above, and a later entry reads it.
+    ///
+    /// For example, with `time_ms` in seconds: n2 applies entry 1 at 60, written while the
+    /// clock of the leader n0 ran 60 s fast, then stops receiving entries while its process
+    /// keeps running. n0's clock is set back by 60 s, and n0 appends:
+    ///
+    /// - Entry 2 at 17: if `seq(x) == 0`, put `x` with a TTL of 3 s, so `x` expires at 20.
+    /// - Entry 3 at 19.9: put `y`. n0 builds a snapshot up to entry 3, which holds `x`, and
+    ///   purges entries 1 to 3.
+    /// - Entry 4 at 21: put `y`. Before it, n0 scans `[19.9, 21)` and deletes `x`.
+    /// - Entry 5 at 22: if `seq(x) == 0`, put `x`. n0 puts `x`.
+    ///
+    /// n2 then installs the snapshot. If it kept its cursor of 60, it would scan `[60, 21)`,
+    /// which is empty, before entry 4, and `[21, 22)`, which misses `x`, before entry 5. `x`
+    /// would still be on n2, so `seq(x)` is not 0 there: n2 would skip the put of entry 5, and
+    /// every later write would get a seq one lower on n2 than on n0. From zero, n2 scans
+    /// `[0, 21)` before entry 4 and deletes `x`, as n0 does.
     pub fn install_snapshot(&self, db: DB) -> StateMachine {
         let sys_data = db.sys_data().clone();
 
         let new_sm = StateMachine {
             leveled_map: self.leveled_map.install_persisted(db),
-            cleanup_start_time: self.cleanup_start_time.clone(),
+            // From zero, not from the cursor of `self`: see the doc of this method.
+            cleanup_start_time: Arc::new(Mutex::new(Duration::ZERO)),
             on_change_applied: self.on_change_applied.clone(),
             on_snapshot_installed: self.on_snapshot_installed.clone(),
         };
