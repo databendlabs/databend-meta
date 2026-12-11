@@ -16,10 +16,15 @@ use std::time::Duration;
 
 use databend_meta_leveled_store::db_builder::DBBuilder;
 use databend_meta_leveled_store::leveled_map::LeveledMap;
+use databend_meta_types::Cmd;
 use databend_meta_types::CmdContext;
+use databend_meta_types::LogEntry;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::normalize_meta::NormalizeMeta;
+use databend_meta_types::raft_types::Entry;
+use databend_meta_types::raft_types::EntryPayload;
+use databend_meta_types::raft_types::new_log_id;
 use futures_util::TryStreamExt;
 use map_api::mvcc::ViewRange;
 use pretty_assertions::assert_eq;
@@ -436,6 +441,67 @@ async fn test_install_snapshot_shares_semaphores() -> anyhow::Result<()> {
         let _compactor2 = sm2.acquire_compactor("new").await;
     }
 
+    Ok(())
+}
+
+/// A snapshot-installed state machine cleans expired keys from time zero, as
+/// one opened from the snapshot does, not from the cleanup cursor of its
+/// predecessor.
+///
+/// The predecessor's cursor is the time of the last log it applied. When log
+/// time went backward between that log and the snapshot, such as after the
+/// leader moved to a node with a slower clock, keys in the snapshot that expire
+/// before the cursor must still be cleaned by the next log.
+#[tokio::test]
+async fn test_install_snapshot_resets_cleanup_start_time() -> anyhow::Result<()> {
+    // The predecessor applied a log at 5_000 ms, so its cursor is 5_000 ms.
+    let sm = StateMachine::default();
+    apply_upsert(&sm, 1, 5_000, UpsertKV::update("old", b"v")).await?;
+
+    // The snapshot holds `k_exp`, written at 1_000 ms and expiring at 3_000 ms.
+    let src = StateMachine::default();
+    let upsert = UpsertKV::update("k_exp", b"v").with_expire_sec(3);
+    apply_upsert(&src, 2, 1_000, upsert).await?;
+
+    let temp_dir = tempfile::tempdir()?;
+    let db = DBBuilder::new(
+        temp_dir.path().to_str().unwrap(),
+        "temp-db",
+        rotbl::v001::Config::default(),
+    )?
+    .build_from_leveled_map(&mut src.into_leveled_map(), |_sys_data| {
+        "1-0-2-1.snap".to_string()
+    })
+    .await?;
+
+    let sm = sm.install_snapshot(db);
+    assert!(sm.get_maybe_expired_kv("k_exp").await?.is_some());
+
+    // The next log, at 6_000 ms, cleans the key that expired at 3_000 ms.
+    apply_upsert(&sm, 3, 6_000, UpsertKV::update("new", b"v")).await?;
+    assert_eq!(sm.get_maybe_expired_kv("k_exp").await?, None);
+
+    Ok(())
+}
+
+/// Apply a log entry that upserts a key at `time_ms`.
+async fn apply_upsert(
+    sm: &StateMachine,
+    index: u64,
+    time_ms: u64,
+    upsert: UpsertKV,
+) -> anyhow::Result<()> {
+    let entry = Entry {
+        log_id: new_log_id(1, 0, index),
+        payload: EntryPayload::Normal(LogEntry::new_with_time(
+            Cmd::UpsertKV(upsert),
+            Some(time_ms),
+        )),
+    };
+
+    let mut applier = sm.new_applier().await;
+    applier.apply(&entry).await?;
+    applier.commit().await?;
     Ok(())
 }
 
