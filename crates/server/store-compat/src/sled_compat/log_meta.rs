@@ -54,12 +54,10 @@ impl SledOrderedSerde for LogMetaKey {
 
     fn de<V: AsRef<[u8]>>(v: V) -> Result<Self, SledBytesError>
     where Self: Sized {
-        let slice = v.as_ref();
-        if slice[0] == 1 {
-            return Ok(LogMetaKey::LastPurged);
+        match v.as_ref().first() {
+            Some(1) => Ok(LogMetaKey::LastPurged),
+            _ => Err(SledBytesError::new(&AnyError::error("invalid key IVec"))),
         }
-
-        Err(SledBytesError::new(&AnyError::error("invalid key IVec")))
     }
 }
 
