@@ -18,3 +18,4 @@
 
 pub mod corpus;
 pub mod golden;
+pub mod other_versions;

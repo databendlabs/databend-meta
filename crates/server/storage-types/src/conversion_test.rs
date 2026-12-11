@@ -12,14 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Each storage type encodes every corpus value as the in-memory type does,
-//! and decodes that encoding back to the same in-memory value, in JSON and in
-//! the named MessagePack of WAL records. MessagePack also tells a byte string
-//! from a sequence of integers, which JSON does not.
+//! Each storage type converts every corpus value of the in-memory type it
+//! stands for, and back, without loss.
 //!
-//! The golden tests of the crates that write these types pin the bytes; this
-//! test pins the copies to the types they copy, so a field that a copy misses
-//! fails here, next to the copy.
+//! The golden tests of the crates that write these types pin the bytes, and
+//! `other_versions_test` the records of other versions. This test compares no
+//! encoding with that of the in-memory type, whose serde no longer decides
+//! what is on disk: a change to it must not fail here.
 
 use std::fmt::Debug;
 
@@ -28,42 +27,26 @@ use databend_meta_types::raft_types::EntryPayload;
 use databend_meta_types::raft_types::StoredMembership;
 use databend_meta_types::testing::corpus;
 use databend_meta_types::testing::corpus::Cases;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use state_machine_api::ExpireKey;
 use state_machine_api::ExpireValue;
 
 use crate as st;
 
-/// Check every case of `cases` against storage type `S`.
+/// Convert every case of `cases` to storage type `S` and back.
 fn check<T, S>(what: &str, cases: Cases<T>)
 where
-    T: Clone + Debug + PartialEq + Serialize + From<S>,
-    S: Serialize + DeserializeOwned + From<T>,
+    T: Clone + Debug + PartialEq + From<S>,
+    S: From<T>,
 {
     assert!(!cases.is_empty(), "{what}: no cases");
 
     for (name, v) in cases {
-        let want = serde_json::to_string(&v).unwrap();
-
-        let got = serde_json::to_string(&S::from(v.clone())).unwrap();
-        assert_eq!(want, got, "{what}/{name}: json encoding");
-
-        let decoded = T::from(serde_json::from_str::<S>(&want).unwrap());
-        assert_eq!(v, decoded, "{what}/{name}: json decoding");
-
-        let want = rmp_serde::to_vec_named(&v).unwrap();
-
-        let got = rmp_serde::to_vec_named(&S::from(v.clone())).unwrap();
-        assert_eq!(want, got, "{what}/{name}: msgpack encoding");
-
-        let decoded = T::from(rmp_serde::from_slice::<S>(&want).unwrap());
-        assert_eq!(v, decoded, "{what}/{name}: msgpack decoding");
+        assert_eq!(T::from(S::from(v.clone())), v, "{what}/{name}");
     }
 }
 
 #[test]
-fn test_same_encoding_as_the_in_memory_types() {
+fn test_converts_without_loss() {
     check::<_, st::KVMeta>(
         "kv_meta",
         corpus::kv_metas()
@@ -98,7 +81,7 @@ fn test_same_encoding_as_the_in_memory_types() {
         ("zero".to_string(), ExpireKey::new(0, 0)),
         ("non_zero".to_string(), ExpireKey::new(1_723_102_900_000, 2)),
     ]);
-    // A 0 seq is skipped when encoding, as old versions wrote no seq.
+    // A 0 seq stands for the missing seq of a value an old version wrote.
     check::<_, st::ExpireValue>("expire_value", vec![
         ("zero_seq".to_string(), ExpireValue::new("k", 0)),
         ("seq".to_string(), ExpireValue::new("k", 2)),
@@ -107,14 +90,8 @@ fn test_same_encoding_as_the_in_memory_types() {
 
 /// `SeqNum` has no `PartialEq`, so `check()` does not apply.
 #[test]
-fn test_seq_num_same_encoding() {
+fn test_seq_num_converts_without_loss() {
     for n in [0, 9, u64::MAX] {
-        let want = serde_json::to_string(&SeqNum(n)).unwrap();
-        assert_eq!(want, serde_json::to_string(&st::SeqNum(n)).unwrap());
-        assert_eq!(serde_json::from_str::<st::SeqNum>(&want).unwrap().0, n);
-
-        let want = rmp_serde::to_vec_named(&SeqNum(n)).unwrap();
-        assert_eq!(want, rmp_serde::to_vec_named(&st::SeqNum(n)).unwrap());
-        assert_eq!(rmp_serde::from_slice::<st::SeqNum>(&want).unwrap().0, n);
+        assert_eq!(SeqNum::from(st::SeqNum::from(SeqNum(n))).0, n);
     }
 }

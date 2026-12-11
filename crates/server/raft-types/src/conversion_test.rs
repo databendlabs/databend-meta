@@ -12,67 +12,39 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Each raft JSON type encodes every corpus value as the in-memory type does,
-//! and decodes that encoding back to the same in-memory value.
+//! Each raft JSON type converts every corpus value of the in-memory type it
+//! stands for, and back, without loss.
 //!
-//! The golden tests of the crate that sends these types pin the bytes; this
-//! test pins the copies to the types they copy, so a field that a copy misses
-//! fails here, next to the copy.
-//!
-//! The reply of a transaction is no copy: its in-memory `SeqV` orders the
-//! fields differently from the raft JSON one. It is only checked to convert
-//! to raft JSON and back without loss.
+//! The golden tests of the crates that send these types pin the bytes, and
+//! `other_versions_test` the records of other versions. This test compares no
+//! encoding with that of the in-memory type, whose serde no longer decides
+//! what a node sends: a change to it must not fail here.
 
 use std::fmt::Debug;
 
-use databend_meta_types::AppliedState;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::StoredMembership;
 use databend_meta_types::raft_types::new_log_id;
 use databend_meta_types::testing::corpus;
 use databend_meta_types::testing::corpus::Cases;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 
 use crate as rft;
 
-/// Check every case of `cases` against raft JSON type `R`.
+/// Convert every case of `cases` to raft JSON type `R` and back.
 fn check<T, R>(what: &str, cases: Cases<T>)
 where
-    T: Clone + Debug + PartialEq + Serialize + From<R>,
-    R: Serialize + DeserializeOwned + From<T>,
-{
-    assert!(!cases.is_empty(), "{what}: no cases");
-
-    for (name, v) in cases {
-        let want = serde_json::to_string(&v).unwrap();
-
-        let got = serde_json::to_string(&R::from(v.clone())).unwrap();
-        assert_eq!(want, got, "{what}/{name}: json encoding");
-
-        let decoded = T::from(serde_json::from_str::<R>(&want).unwrap());
-        assert_eq!(v, decoded, "{what}/{name}: json decoding");
-    }
-}
-
-/// Check that every case of `cases` converts to raft JSON type `R`, and back
-/// to the same value.
-fn check_round_trip<T, R>(what: &str, cases: Cases<T>)
-where
     T: Clone + Debug + PartialEq + From<R>,
-    R: Serialize + DeserializeOwned + From<T>,
+    R: From<T>,
 {
     assert!(!cases.is_empty(), "{what}: no cases");
 
     for (name, v) in cases {
-        let json = serde_json::to_string(&R::from(v.clone())).unwrap();
-        let decoded = T::from(serde_json::from_str::<R>(&json).unwrap());
-        assert_eq!(v, decoded, "{what}/{name}: json round trip");
+        assert_eq!(T::from(R::from(v.clone())), v, "{what}/{name}");
     }
 }
 
 #[test]
-fn test_same_encoding_as_the_in_memory_types() {
+fn test_converts_without_loss() {
     check::<_, rft::KVMeta>(
         "kv_meta",
         corpus::kv_metas()
@@ -99,22 +71,14 @@ fn test_same_encoding_as_the_in_memory_types() {
     check::<_, rft::kv_transaction::Transaction>("kv_transaction", corpus::kv_transactions());
     check::<_, rft::LogEntry>("log_entry", corpus::log_entries());
 
-    check_round_trip::<_, rft::KvTransactionReply>(
-        "kv_transaction_reply",
-        corpus::kv_transaction_replies(),
-    );
-
-    let (replies, others): (Cases<AppliedState>, Cases<AppliedState>) = corpus::applied_states()
-        .into_iter()
-        .partition(|(_, a)| matches!(a, AppliedState::KvTransactionReply(_)));
-    check::<_, rft::AppliedState>("applied_state", others);
-    check_round_trip::<_, rft::AppliedState>("applied_state", replies);
+    check::<_, rft::KvTransactionReply>("kv_transaction_reply", corpus::kv_transaction_replies());
+    check::<_, rft::AppliedState>("applied_state", corpus::applied_states());
 }
 
 /// openraft's `AppendEntriesRequest` has no `PartialEq`, so `check()` does
-/// not apply: a decoded request is compared by its encoding.
+/// not apply: a request is compared by its `Debug` text.
 #[test]
-fn test_append_entries_request_same_encoding() {
+fn test_append_entries_request_converts_without_loss() {
     let vote = corpus::votes().pop().unwrap().1;
 
     let mut cases = vec![("heartbeat".to_string(), AppendEntriesRequest {
@@ -133,14 +97,8 @@ fn test_append_entries_request_same_encoding() {
     }
 
     for (name, req) in cases {
-        let want = serde_json::to_string(&req).unwrap();
-
-        let got = serde_json::to_string(&rft::AppendEntriesRequest::from(req)).unwrap();
-        assert_eq!(want, got, "append_entries/{name}: json encoding");
-
-        let decoded = serde_json::from_str::<rft::AppendEntriesRequest>(&want).unwrap();
-        let decoded = AppendEntriesRequest::from(decoded);
-        let got = serde_json::to_string(&decoded).unwrap();
-        assert_eq!(want, got, "append_entries/{name}: json decoding");
+        let want = format!("{req:?}");
+        let back = AppendEntriesRequest::from(rft::AppendEntriesRequest::from(req));
+        assert_eq!(format!("{back:?}"), want, "append_entries/{name}");
     }
 }

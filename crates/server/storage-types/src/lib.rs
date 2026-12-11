@@ -82,4 +82,6 @@ fn convert_all<T, U: From<T>>(v: Vec<T>) -> Vec<U> {
 }
 
 #[cfg(test)]
-mod same_encoding_test;
+mod conversion_test;
+#[cfg(test)]
+mod other_versions_test;

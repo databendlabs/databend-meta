@@ -130,10 +130,6 @@ mod tests {
         assert_eq!(want, serde_json::to_string(&cmd)?);
         assert_eq!(cmd, serde_json::from_str(want)?);
 
-        // Decode from absent override field
-        let want = r#"{"AddNode":{"node_id":1,"node":{"name":"n1","endpoint":{"addr":"e1","port":12},"grpc_api_advertise_address":null}}}"#;
-        assert_eq!(cmd, serde_json::from_str(want)?);
-
         // RemoveNode
         let cmd = super::Cmd::RemoveNode { node_id: 1 };
         let want = r#"{"RemoveNode":{"node_id":1}}"#;
