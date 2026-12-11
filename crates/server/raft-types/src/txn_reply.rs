@@ -32,6 +32,20 @@ pub struct KvTransactionReply {
     pub responses: Vec<TxnOpResponse>,
 }
 
+/// The reply to `Cmd::Transaction` that a leader of a version before
+/// 260312.0.0 sends, as `AppliedState::TxnReply`: the serde of the protobuf
+/// `TxnReply` of those versions.
+///
+/// It names the branch that ran by `success` and `execution_path`, as
+/// `MetaService.Transaction` returns them, not by index, so it converts to no
+/// in-memory reply. This version decodes it and never sends it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TxnReply {
+    pub success: bool,
+    pub responses: Vec<TxnOpResponse>,
+    pub execution_path: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TxnOpResponse {
     pub response: Option<txn_op_response::Response>,

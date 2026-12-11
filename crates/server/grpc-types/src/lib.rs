@@ -15,8 +15,9 @@
 //! The types the server reads and writes as JSON on `MetaService`: the
 //! requests of the legacy `KvApi` and of `KvReadV1`, and the `KvApi` reply.
 //! Also the conversions between the protobuf messages of `MetaService` and
-//! the in-memory types: [`txn_request_from_pb`] and [`txn_reply_to_pb`] for
-//! `MetaService.Transaction`, and [`kv_transaction_from_pb`] and
+//! the in-memory types: [`txn_request_from_pb`], [`txn_reply_to_pb`] and
+//! [`txn_reply_by_path`] for `MetaService.Transaction`, and
+//! [`kv_transaction_from_pb`] and
 //! [`kv_transaction_reply_to_pb`] for `MetaService.KvTransaction`.
 //!
 //! The records convert to and from their in-memory types of
@@ -57,6 +58,7 @@ pub use request::ListKVReq;
 pub use request::MGetKVReq;
 pub use seq_v::SeqV;
 pub use txn_reply::kv_transaction_reply_to_pb;
+pub use txn_reply::txn_reply_by_path;
 pub use txn_reply::txn_reply_to_pb;
 pub use txn_request::txn_request_from_pb;
 pub use upsert_kv::Operation;

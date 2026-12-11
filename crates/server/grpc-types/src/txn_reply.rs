@@ -70,9 +70,20 @@ pub fn txn_reply_to_pb(v: kv_transaction::Reply, n_operations: usize) -> pb::Txn
         }
     };
 
+    txn_reply_by_path(success, execution_path, v.responses)
+}
+
+/// The `MetaService.Transaction` reply whose branch is already named by
+/// `success` and `execution_path`, as in the reply of a leader of a version
+/// before 260312.0.0 to a forwarded transaction.
+pub fn txn_reply_by_path(
+    success: bool,
+    execution_path: String,
+    responses: Vec<kv_transaction::OpResponse>,
+) -> pb::TxnReply {
     pb::TxnReply {
         success,
-        responses: v.responses.into_iter().map(op_response_to_pb).collect(),
+        responses: responses.into_iter().map(op_response_to_pb).collect(),
         execution_path,
     }
 }

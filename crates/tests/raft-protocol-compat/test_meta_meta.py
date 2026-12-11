@@ -106,9 +106,11 @@ WRITE_METHODS: list[str] = ["transaction", "kv-api", "kv-transaction"]
 FORWARDED_WRITE_METHODS: frozenset[str] = frozenset(["transaction", "kv-api"])
 
 # The version from which `AppliedState` names the reply of a transaction
-# `KvTransactionReply`; earlier versions name it `TxnReply`. Neither side
-# decodes the other's name, so a `transaction` write forwarded between
-# versions on either side of it fails. That is a known bug, not covered here.
+# `KvTransactionReply`; earlier versions name it `TxnReply`. The current
+# version decodes both. A release from this one on decodes only
+# `KvTransactionReply`, and an earlier one only `TxnReply`, so a follower of
+# an earlier release cannot decode the reply of a later leader. That is a
+# known gap, not covered here: a leader cannot tell which a follower decodes.
 TXN_REPLY_RENAMED_IN = (260312, 0, 0)
 
 # The prefix of every key that `Node.feed_data()` writes.
@@ -153,13 +155,21 @@ def names_kv_transaction_reply(version: str) -> bool:
     return release >= TXN_REPLY_RENAMED_IN
 
 
-def forwarded_write_methods(methods: list[str], versions: Iterable[str]) -> list[str]:
-    """The methods of `methods` that a follower forwards to the leader, and
-    whose reply every version in `versions` decodes."""
-    same_reply = len({names_kv_transaction_reply(v) for v in versions}) == 1
+def decodes_transaction_reply(follower: str, leader: str) -> bool:
+    """Whether `follower` decodes the reply of `leader` to a forwarded
+    `transaction`; see `TXN_REPLY_RENAMED_IN`."""
+    if follower == "current":
+        return True
+    return names_kv_transaction_reply(follower) == names_kv_transaction_reply(leader)
+
+
+def forwarded_write_methods(methods: list[str], follower: str, leader: str) -> list[str]:
+    """The methods of `methods` that `follower` forwards to `leader`, and
+    whose reply `follower` decodes."""
+    decodes = decodes_transaction_reply(follower, leader)
     return [
         m for m in methods
-        if m in FORWARDED_WRITE_METHODS and (m != "transaction" or same_reply)
+        if m in FORWARDED_WRITE_METHODS and (m != "transaction" or decodes)
     ]
 
 
@@ -1199,8 +1209,9 @@ class RestartReplication(TestCase):
     request to the leader of the other version: the writes through
     `RaftService.Forward`, the reads through `RaftService.KvReadV1`. No other
     test sends a request to a node that is not the leader. A `transaction`
-    write is left out between versions on either side of
-    `TXN_REPLY_RENAMED_IN`, whose `Forward` replies do not decode.
+    write is left out when the follower is a release before
+    `TXN_REPLY_RENAMED_IN` and the leader is not, since the follower cannot
+    decode the leader's `Forward` reply.
 
     Note: a restarted leader of openraft 0.10, as current and v260629.12.0
     run, holds a new election, so with either as leader the restart triggers
@@ -1248,8 +1259,9 @@ class RestartReplication(TestCase):
         )
 
         # The follower forwards these writes and reads to the leader.
-        versions = [ctx.leader_version, ctx.follower_version]
-        forwarded = forwarded_write_methods(ctx.write_methods(), versions)
+        forwarded = forwarded_write_methods(
+            ctx.write_methods(), ctx.follower_version, ctx.leader_version
+        )
         fed.update(ctx.follower.feed_data(range(10, 15), forwarded))
         check_forwarded_reads(ctx.follower, fed)
         return fed

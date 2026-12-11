@@ -262,18 +262,27 @@ class CheckForwardedReadsTest(unittest.TestCase):
 class ForwardedWriteMethodsTest(unittest.TestCase):
     ALL = ["transaction", "kv-api", "kv-transaction"]
 
+    TXN = ["transaction", "kv-api"]
+
     def test_leaves_out_kv_transaction(self):
-        got = tmm.forwarded_write_methods(self.ALL, ["current", "v260629.12.0"])
+        got = tmm.forwarded_write_methods(self.ALL, "current", "v260629.12.0")
         self.assertEqual(got, ["transaction", "kv-api"])
 
-    def test_leaves_out_transaction_across_the_rename_of_its_reply(self):
-        got = tmm.forwarded_write_methods(["transaction", "kv-api"], ["current", "v260205.4.0"])
+    def test_keeps_transaction_from_the_current_follower(self):
+        for leader in ["v1.2.873", "v260205.4.0", "v260629.12.0", "current"]:
+            got = tmm.forwarded_write_methods(self.TXN, "current", leader)
+            self.assertEqual(got, ["transaction", "kv-api"], leader)
+
+    def test_leaves_out_transaction_that_an_old_follower_cannot_decode(self):
+        got = tmm.forwarded_write_methods(self.TXN, "v260205.4.0", "current")
         self.assertEqual(got, ["kv-api"])
-        got = tmm.forwarded_write_methods(["transaction", "kv-api"], ["v1.2.873", "v260312.0.0"])
+        got = tmm.forwarded_write_methods(self.TXN, "v1.2.873", "v260312.0.0")
         self.assertEqual(got, ["kv-api"])
 
-    def test_keeps_transaction_between_versions_older_than_the_rename(self):
-        got = tmm.forwarded_write_methods(["transaction", "kv-api"], ["v1.2.873", "v260205.4.0"])
+    def test_keeps_transaction_between_versions_on_one_side_of_the_rename(self):
+        got = tmm.forwarded_write_methods(self.TXN, "v1.2.873", "v260205.4.0")
+        self.assertEqual(got, ["transaction", "kv-api"])
+        got = tmm.forwarded_write_methods(self.TXN, "v260629.12.0", "current")
         self.assertEqual(got, ["transaction", "kv-api"])
 
 
