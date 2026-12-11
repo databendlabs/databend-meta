@@ -14,6 +14,7 @@
 
 use std::env;
 use std::path::Path;
+use std::path::PathBuf;
 
 fn main() {
     let manifest_dir =
@@ -35,11 +36,15 @@ fn main() {
     let mut config = prost_build::Config::new();
     config.protoc_arg("--experimental_allow_proto3_optional");
 
+    // The golden test of the schema reads it.
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+
     // prost-build derives `Eq` and `Hash` itself for every message whose fields allow it.
     // It declines for a message that holds a `repeated` message field, directly or through
     // another message, so those messages still list `Eq` below. Listing `Eq` on any other
     // message collides with the derive prost-build already emits.
     tonic_prost_build::configure()
+        .file_descriptor_set_path(out_dir.join("raft_descriptor.bin"))
         .type_attribute("RaftLogTxnRequest", "#[derive(Eq)]")
         .type_attribute("RaftLogKvTransactionRequest", "#[derive(Eq)]")
         .type_attribute("RaftLogConditionalOperation", "#[derive(Eq)]")

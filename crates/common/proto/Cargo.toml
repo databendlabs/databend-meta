@@ -12,12 +12,17 @@ derive_more = { workspace = true }
 display-more = { workspace = true }
 map-api = { workspace = true }
 prost = { workspace = true }
+prost-types = { workspace = true, optional = true }
 state-machine-api = { workspace = true }
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+
+[features]
+# Golden-test support for the crates that compile a protobuf schema.
+testing = ["dep:prost-types"]
 
 [build-dependencies]
 prost-build = { workspace = true }

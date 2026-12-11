@@ -26,6 +26,9 @@ pub use databend_meta_base;
 pub mod proto_display;
 pub mod proto_ext;
 
+#[cfg(feature = "testing")]
+pub mod testing;
+
 // ProtoBuf generated files.
 #[allow(clippy::all)]
 pub mod protobuf {

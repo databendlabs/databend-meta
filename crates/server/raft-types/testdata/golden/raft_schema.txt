@@ -1,0 +1,144 @@
+meta.AppendRequest.entries: 3 LABEL_REPEATED TYPE_MESSAGE .meta.LogEntry
+meta.AppendRequest.leader_commit: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId proto3_optional
+meta.AppendRequest.prev_log_id: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId proto3_optional
+meta.AppendRequest.vote: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.AppendResponse.conflict_hint: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.ConflictHint proto3_optional
+meta.AppendResponse.conflict_log_id: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId proto3_optional
+meta.AppendResponse.last_log_id: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId proto3_optional
+meta.AppendResponse.rejected_by: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote proto3_optional
+meta.CmdAddNode.node: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.Node
+meta.CmdAddNode.node_id: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.CmdAddNode.overriding: 3 LABEL_OPTIONAL TYPE_BOOL
+meta.CmdRemoveNode.node_id: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.CmdSetFeature.enable: 2 LABEL_OPTIONAL TYPE_BOOL
+meta.CmdSetFeature.feature: 1 LABEL_OPTIONAL TYPE_STRING
+meta.CmdUpsertKV.expire_at: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.CmdUpsertKV.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.CmdUpsertKV.seq: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.MatchSeq
+meta.CmdUpsertKV.ttl_ms: 5 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.CmdUpsertKV.value: 3 LABEL_OPTIONAL TYPE_BYTES proto3_optional
+meta.Commit.snapshot_id: 1 LABEL_OPTIONAL TYPE_STRING
+meta.Commit.sys_data: 2 LABEL_OPTIONAL TYPE_STRING
+meta.Commit.vote: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.ConflictHint.log_ids: 1 LABEL_REPEATED TYPE_MESSAGE .meta.LogId
+meta.InstallEntryV004.commit: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.Commit proto3_optional
+meta.InstallEntryV004.key_values: 2 LABEL_REPEATED TYPE_MESSAGE .meta.RaftSnapshotKV
+meta.InstallEntryV004.version: 1 LABEL_OPTIONAL TYPE_UINT32
+meta.InstallSnapshotResponseV004.vote: 10 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.LeaderId.node_id: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.LeaderId.term: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.LogEntry.add_node: 10 LABEL_OPTIONAL TYPE_MESSAGE .meta.CmdAddNode oneof cmd
+meta.LogEntry.kv_transaction: 15 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogKvTransactionRequest oneof cmd
+meta.LogEntry.log_id: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId
+meta.LogEntry.membership: 21 LABEL_OPTIONAL TYPE_MESSAGE .meta.Membership oneof cmd
+meta.LogEntry.proposed_at_ms: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.LogEntry.remove_node: 11 LABEL_OPTIONAL TYPE_MESSAGE .meta.CmdRemoveNode oneof cmd
+meta.LogEntry.set_feature: 12 LABEL_OPTIONAL TYPE_MESSAGE .meta.CmdSetFeature oneof cmd
+meta.LogEntry.transaction: 14 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnRequest oneof cmd
+meta.LogEntry.upsert_kv: 13 LABEL_OPTIONAL TYPE_MESSAGE .meta.CmdUpsertKV oneof cmd
+meta.LogId.index: 3 LABEL_OPTIONAL TYPE_UINT64
+meta.LogId.node_id: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.LogId.term: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.MatchSeq.ge: 1 LABEL_OPTIONAL TYPE_BOOL
+meta.MatchSeq.value: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.Membership.configs: 1 LABEL_REPEATED TYPE_MESSAGE .meta.VoterGroup
+meta.Membership.nodes: 2 LABEL_REPEATED TYPE_UINT64
+meta.Node.addr: 4 LABEL_OPTIONAL TYPE_STRING
+meta.Node.grpc_api_advertise_address: 3 LABEL_OPTIONAL TYPE_STRING proto3_optional
+meta.Node.name: 1 LABEL_OPTIONAL TYPE_STRING
+meta.Node.port: 5 LABEL_OPTIONAL TYPE_UINT32
+meta.Node.raft_tls_advertise_address: 6 LABEL_OPTIONAL TYPE_STRING proto3_optional
+meta.RaftJsonReply.data: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftJsonReply.error: 2 LABEL_OPTIONAL TYPE_STRING
+meta.RaftJsonRequest.data: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogBooleanExpression.CombiningOperator.AND: 0
+meta.RaftLogBooleanExpression.CombiningOperator.OR: 1
+meta.RaftLogBooleanExpression.conditions: 3 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogTxnCondition
+meta.RaftLogBooleanExpression.operator: 1 LABEL_OPTIONAL TYPE_ENUM .meta.RaftLogBooleanExpression.CombiningOperator
+meta.RaftLogBooleanExpression.sub_expressions: 2 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogBooleanExpression
+meta.RaftLogConditionalOperation.operations: 2 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogTxnOp
+meta.RaftLogConditionalOperation.predicate: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogBooleanExpression
+meta.RaftLogFetchIncreaseU64.delta: 2 LABEL_OPTIONAL TYPE_INT64
+meta.RaftLogFetchIncreaseU64.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogFetchIncreaseU64.match_seq: 3 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogFetchIncreaseU64.max_value: 4 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogKvTransactionRequest.branches: 1 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogConditionalOperation
+meta.RaftLogPutSequential.expires_at_ms: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogPutSequential.prefix: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogPutSequential.sequence_key: 2 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogPutSequential.ttl_ms: 5 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogPutSequential.value: 3 LABEL_OPTIONAL TYPE_BYTES
+meta.RaftLogTxnCondition.ConditionResult.EQ: 0
+meta.RaftLogTxnCondition.ConditionResult.GE: 2
+meta.RaftLogTxnCondition.ConditionResult.GT: 1
+meta.RaftLogTxnCondition.ConditionResult.LE: 4
+meta.RaftLogTxnCondition.ConditionResult.LT: 3
+meta.RaftLogTxnCondition.ConditionResult.NE: 5
+meta.RaftLogTxnCondition.expected: 4 LABEL_OPTIONAL TYPE_ENUM .meta.RaftLogTxnCondition.ConditionResult
+meta.RaftLogTxnCondition.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogTxnCondition.keys_with_prefix: 5 LABEL_OPTIONAL TYPE_UINT64 oneof target
+meta.RaftLogTxnCondition.seq: 3 LABEL_OPTIONAL TYPE_UINT64 oneof target
+meta.RaftLogTxnCondition.value: 2 LABEL_OPTIONAL TYPE_BYTES oneof target
+meta.RaftLogTxnDeleteByPrefixRequest.prefix: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogTxnDeleteRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogTxnDeleteRequest.match_seq: 3 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogTxnDeleteRequest.prev_value: 2 LABEL_OPTIONAL TYPE_BOOL
+meta.RaftLogTxnGetRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogTxnOp.delete: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnDeleteRequest oneof request
+meta.RaftLogTxnOp.delete_by_prefix: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnDeleteByPrefixRequest oneof request
+meta.RaftLogTxnOp.fetch_increase_u64: 5 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogFetchIncreaseU64 oneof request
+meta.RaftLogTxnOp.get: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnGetRequest oneof request
+meta.RaftLogTxnOp.put: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnPutRequest oneof request
+meta.RaftLogTxnOp.put_sequential: 6 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogPutSequential oneof request
+meta.RaftLogTxnPutRequest.expire_at: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogTxnPutRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogTxnPutRequest.match_seq: 6 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogTxnPutRequest.prev_value: 3 LABEL_OPTIONAL TYPE_BOOL
+meta.RaftLogTxnPutRequest.ttl_ms: 5 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogTxnPutRequest.value: 2 LABEL_OPTIONAL TYPE_BYTES
+meta.RaftLogTxnRequest.condition: 1 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogTxnCondition
+meta.RaftLogTxnRequest.else_then: 3 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogTxnOp
+meta.RaftLogTxnRequest.if_then: 2 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogTxnOp
+meta.RaftLogTxnRequest.operations: 4 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogConditionalOperation
+meta.RaftService/AppendEntries: rpc (.meta.RaftJsonRequest) returns (.meta.RaftJsonReply)
+meta.RaftService/AppendV002: rpc (stream .meta.AppendRequest) returns (stream .meta.AppendResponse)
+meta.RaftService/Forward: rpc (.meta.RaftJsonRequest) returns (.meta.RaftJsonReply)
+meta.RaftService/InstallSnapshotV003: rpc (stream .meta.SnapshotChunkRequestV003) returns (.meta.SnapshotResponseV003)
+meta.RaftService/InstallSnapshotV004: rpc (stream .meta.InstallEntryV004) returns (.meta.InstallSnapshotResponseV004)
+meta.RaftService/KvReadV1: rpc (.meta.RaftJsonRequest) returns (stream .meta.RaftStreamItem)
+meta.RaftService/TransferLeader: rpc (.meta.TransferLeaderRequest) returns (.meta.RaftEmpty)
+meta.RaftService/TransferLeaderV001: rpc (.meta.TransferLeaderRequest) returns (.meta.TransferLeaderResponse)
+meta.RaftService/Vote: rpc (.meta.RaftJsonRequest) returns (.meta.RaftJsonReply)
+meta.RaftService/VoteV001: rpc (.meta.VoteRequest) returns (.meta.VoteResponse)
+meta.RaftSnapshotKV.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftSnapshotKV.value: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftSnapshotSeqV proto3_optional
+meta.RaftSnapshotKVMeta.expire_at: 1 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftSnapshotKVMeta.proposed_at_ms: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftSnapshotSeqV.data: 2 LABEL_OPTIONAL TYPE_BYTES
+meta.RaftSnapshotSeqV.meta: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftSnapshotKVMeta proto3_optional
+meta.RaftSnapshotSeqV.seq: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftStreamItem.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftStreamItem.value: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftSnapshotSeqV proto3_optional
+meta.SnapshotChunkRequestV003.chunk: 20 LABEL_OPTIONAL TYPE_BYTES
+meta.SnapshotChunkRequestV003.rpc_meta: 10 LABEL_OPTIONAL TYPE_STRING proto3_optional
+meta.SnapshotResponseV003.vote: 10 LABEL_OPTIONAL TYPE_STRING
+meta.TransferLeaderError.log_not_flushed: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.TransferLeaderLogNotFlushed
+meta.TransferLeaderError.vote_changed: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.TransferLeaderVoteChanged
+meta.TransferLeaderLogNotFlushed.actual: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId
+meta.TransferLeaderLogNotFlushed.expected: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId
+meta.TransferLeaderRequest.from: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.TransferLeaderRequest.last_log_id: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId
+meta.TransferLeaderRequest.to: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.TransferLeaderResponse.error: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.TransferLeaderError
+meta.TransferLeaderVoteChanged.actual: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.TransferLeaderVoteChanged.expected: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.Vote.committed: 3 LABEL_OPTIONAL TYPE_BOOL
+meta.Vote.node_id: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.Vote.term: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.VoteRequest.last_log_id: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId
+meta.VoteRequest.leadership_transfer_from: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote proto3_optional
+meta.VoteRequest.vote: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.VoteResponse.last_log_id: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.LogId
+meta.VoteResponse.vote: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.Vote
+meta.VoteResponse.vote_granted: 2 LABEL_OPTIONAL TYPE_BOOL
+meta.VoterGroup.node_ids: 1 LABEL_REPEATED TYPE_UINT64

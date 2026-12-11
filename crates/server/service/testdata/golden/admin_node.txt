@@ -1,0 +1,2 @@
+minimal: {"name":"n1","endpoint":{"addr":"127.0.0.1","port":28103},"grpc_api_advertise_address":null}
+full: {"name":"n2","endpoint":{"addr":"10.0.0.2","port":28104},"grpc_api_advertise_address":"10.0.0.2:9191","raft_tls_advertise_address":"tls.example.com:29004"}

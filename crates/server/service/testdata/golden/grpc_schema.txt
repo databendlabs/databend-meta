@@ -1,0 +1,157 @@
+meta.BooleanExpression.CombiningOperator.AND: 0
+meta.BooleanExpression.CombiningOperator.OR: 1
+meta.BooleanExpression.conditions: 3 LABEL_REPEATED TYPE_MESSAGE .meta.TxnCondition
+meta.BooleanExpression.operator: 1 LABEL_OPTIONAL TYPE_ENUM .meta.BooleanExpression.CombiningOperator
+meta.BooleanExpression.sub_expressions: 2 LABEL_REPEATED TYPE_MESSAGE .meta.BooleanExpression
+meta.ClientInfo.client_addr: 10 LABEL_OPTIONAL TYPE_STRING
+meta.ClientInfo.server_time: 20 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.ClusterStatus.ReplicationEntry.key: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.ClusterStatus.ReplicationEntry.value: 2 LABEL_OPTIONAL TYPE_STRING
+meta.ClusterStatus.binary_version: 2 LABEL_OPTIONAL TYPE_STRING
+meta.ClusterStatus.current_term: 8 LABEL_OPTIONAL TYPE_UINT64
+meta.ClusterStatus.data_version: 3 LABEL_OPTIONAL TYPE_STRING
+meta.ClusterStatus.endpoint: 4 LABEL_OPTIONAL TYPE_STRING
+meta.ClusterStatus.id: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.ClusterStatus.is_leader: 7 LABEL_OPTIONAL TYPE_BOOL
+meta.ClusterStatus.last_applied: 10 LABEL_OPTIONAL TYPE_STRING
+meta.ClusterStatus.last_log_index: 9 LABEL_OPTIONAL TYPE_UINT64
+meta.ClusterStatus.last_seq: 17 LABEL_OPTIONAL TYPE_UINT64
+meta.ClusterStatus.leader: 13 LABEL_OPTIONAL TYPE_STRING proto3_optional
+meta.ClusterStatus.non_voters: 16 LABEL_REPEATED TYPE_STRING
+meta.ClusterStatus.purged: 12 LABEL_OPTIONAL TYPE_STRING proto3_optional
+meta.ClusterStatus.raft_log_size: 5 LABEL_OPTIONAL TYPE_UINT64
+meta.ClusterStatus.raft_log_status: 19 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogStatus
+meta.ClusterStatus.replication: 14 LABEL_REPEATED TYPE_MESSAGE .meta.ClusterStatus.ReplicationEntry
+meta.ClusterStatus.snapshot_key_count: 18 LABEL_OPTIONAL TYPE_UINT64
+meta.ClusterStatus.snapshot_last_log_id: 11 LABEL_OPTIONAL TYPE_STRING proto3_optional
+meta.ClusterStatus.state: 6 LABEL_OPTIONAL TYPE_STRING
+meta.ClusterStatus.voters: 15 LABEL_REPEATED TYPE_STRING
+meta.ConditionalOperation.operations: 2 LABEL_REPEATED TYPE_MESSAGE .meta.TxnOp
+meta.ConditionalOperation.predicate: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.BooleanExpression
+meta.Event.current: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
+meta.Event.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.Event.prev: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
+meta.ExportRequest.chunk_size: 10 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.ExportedChunk.data: 10 LABEL_REPEATED TYPE_STRING
+meta.FetchIncreaseU64.delta: 2 LABEL_OPTIONAL TYPE_INT64
+meta.FetchIncreaseU64.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.FetchIncreaseU64.match_seq: 3 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.FetchIncreaseU64.max_value: 4 LABEL_OPTIONAL TYPE_UINT64
+meta.FetchIncreaseU64Response.after: 5 LABEL_OPTIONAL TYPE_UINT64
+meta.FetchIncreaseU64Response.after_seq: 4 LABEL_OPTIONAL TYPE_UINT64
+meta.FetchIncreaseU64Response.before: 3 LABEL_OPTIONAL TYPE_UINT64
+meta.FetchIncreaseU64Response.before_seq: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.FetchIncreaseU64Response.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.HandshakeRequest.payload: 2 LABEL_OPTIONAL TYPE_BYTES
+meta.HandshakeRequest.protocol_version: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.HandshakeResponse.payload: 2 LABEL_OPTIONAL TYPE_BYTES
+meta.HandshakeResponse.protocol_version: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.KVMeta.expire_at: 1 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.KVMeta.proposed_at_ms: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.KeysCount.count: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.KeysCount.prefix: 1 LABEL_OPTIONAL TYPE_STRING
+meta.KeysLayoutRequest.depth: 1 LABEL_OPTIONAL TYPE_UINT32 proto3_optional
+meta.KvGetManyRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.KvListRequest.limit: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.KvListRequest.prefix: 1 LABEL_OPTIONAL TYPE_STRING
+meta.KvTransactionReply.executed_branch: 1 LABEL_OPTIONAL TYPE_UINT32 proto3_optional
+meta.KvTransactionReply.responses: 2 LABEL_REPEATED TYPE_MESSAGE .meta.TxnOpResponse
+meta.KvTransactionRequest.branches: 1 LABEL_REPEATED TYPE_MESSAGE .meta.ConditionalOperation
+meta.MemberListReply.data: 1 LABEL_REPEATED TYPE_STRING
+meta.MemberListRequest.data: 1 LABEL_OPTIONAL TYPE_STRING
+meta.MetaService/Export: rpc (.meta.Empty) returns (stream .meta.ExportedChunk)
+meta.MetaService/ExportV1: rpc (.meta.ExportRequest) returns (stream .meta.ExportedChunk)
+meta.MetaService/GetClientInfo: rpc (.meta.Empty) returns (.meta.ClientInfo)
+meta.MetaService/GetClusterStatus: rpc (.meta.Empty) returns (.meta.ClusterStatus)
+meta.MetaService/Handshake: rpc (stream .meta.HandshakeRequest) returns (stream .meta.HandshakeResponse)
+meta.MetaService/KvApi: rpc (.meta.RaftRequest) returns (.meta.RaftReply)
+meta.MetaService/KvGetMany: rpc (stream .meta.KvGetManyRequest) returns (stream .meta.StreamItem)
+meta.MetaService/KvList: rpc (.meta.KvListRequest) returns (stream .meta.StreamItem)
+meta.MetaService/KvReadV1: rpc (.meta.RaftRequest) returns (stream .meta.StreamItem)
+meta.MetaService/KvTransaction: rpc (.meta.KvTransactionRequest) returns (.meta.KvTransactionReply)
+meta.MetaService/MemberList: rpc (.meta.MemberListRequest) returns (.meta.MemberListReply)
+meta.MetaService/SnapshotKeysLayout: rpc (.meta.KeysLayoutRequest) returns (stream .meta.KeysCount)
+meta.MetaService/Transaction: rpc (.meta.TxnRequest) returns (.meta.TxnReply)
+meta.MetaService/Watch: rpc (.meta.WatchRequest) returns (stream .meta.WatchResponse)
+meta.PutSequential.expires_at_ms: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.PutSequential.prefix: 1 LABEL_OPTIONAL TYPE_STRING
+meta.PutSequential.sequence_key: 2 LABEL_OPTIONAL TYPE_STRING
+meta.PutSequential.ttl_ms: 5 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.PutSequential.value: 3 LABEL_OPTIONAL TYPE_BYTES
+meta.RaftLogStatus.WalClosedChunkSizesEntry.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogStatus.WalClosedChunkSizesEntry.value: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogStatus.cache_items: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogStatus.cache_used_size: 2 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogStatus.wal_closed_chunk_count: 6 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogStatus.wal_closed_chunk_sizes: 8 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogStatus.WalClosedChunkSizesEntry
+meta.RaftLogStatus.wal_closed_chunk_total_size: 7 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogStatus.wal_offset: 5 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogStatus.wal_open_chunk_size: 4 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogStatus.wal_total_size: 3 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftReply.data: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftReply.error: 2 LABEL_OPTIONAL TYPE_STRING
+meta.RaftRequest.data: 1 LABEL_OPTIONAL TYPE_STRING
+meta.SeqV.data: 2 LABEL_OPTIONAL TYPE_BYTES
+meta.SeqV.meta: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.KVMeta proto3_optional
+meta.SeqV.seq: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.StreamItem.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.StreamItem.value: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
+meta.TxnCondition.ConditionResult.EQ: 0
+meta.TxnCondition.ConditionResult.GE: 2
+meta.TxnCondition.ConditionResult.GT: 1
+meta.TxnCondition.ConditionResult.LE: 4
+meta.TxnCondition.ConditionResult.LT: 3
+meta.TxnCondition.ConditionResult.NE: 5
+meta.TxnCondition.expected: 4 LABEL_OPTIONAL TYPE_ENUM .meta.TxnCondition.ConditionResult
+meta.TxnCondition.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnCondition.keys_with_prefix: 5 LABEL_OPTIONAL TYPE_UINT64 oneof target
+meta.TxnCondition.seq: 3 LABEL_OPTIONAL TYPE_UINT64 oneof target
+meta.TxnCondition.value: 2 LABEL_OPTIONAL TYPE_BYTES oneof target
+meta.TxnDeleteByPrefixRequest.prefix: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnDeleteByPrefixResponse.count: 2 LABEL_OPTIONAL TYPE_UINT32
+meta.TxnDeleteByPrefixResponse.prefix: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnDeleteRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnDeleteRequest.match_seq: 3 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.TxnDeleteRequest.prev_value: 2 LABEL_OPTIONAL TYPE_BOOL
+meta.TxnDeleteResponse.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnDeleteResponse.prev_value: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
+meta.TxnDeleteResponse.success: 2 LABEL_OPTIONAL TYPE_BOOL
+meta.TxnGetRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnGetResponse.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnGetResponse.value: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
+meta.TxnOp.delete: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteRequest oneof request
+meta.TxnOp.delete_by_prefix: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteByPrefixRequest oneof request
+meta.TxnOp.fetch_increase_u64: 5 LABEL_OPTIONAL TYPE_MESSAGE .meta.FetchIncreaseU64 oneof request
+meta.TxnOp.get: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnGetRequest oneof request
+meta.TxnOp.put: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnPutRequest oneof request
+meta.TxnOp.put_sequential: 6 LABEL_OPTIONAL TYPE_MESSAGE .meta.PutSequential oneof request
+meta.TxnOpResponse.delete: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteResponse oneof response
+meta.TxnOpResponse.delete_by_prefix: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteByPrefixResponse oneof response
+meta.TxnOpResponse.fetch_increase_u64: 5 LABEL_OPTIONAL TYPE_MESSAGE .meta.FetchIncreaseU64Response oneof response
+meta.TxnOpResponse.get: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnGetResponse oneof response
+meta.TxnOpResponse.put: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnPutResponse oneof response
+meta.TxnPutRequest.expire_at: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.TxnPutRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnPutRequest.match_seq: 6 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.TxnPutRequest.prev_value: 3 LABEL_OPTIONAL TYPE_BOOL
+meta.TxnPutRequest.ttl_ms: 5 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.TxnPutRequest.value: 2 LABEL_OPTIONAL TYPE_BYTES
+meta.TxnPutResponse.current: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
+meta.TxnPutResponse.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.TxnPutResponse.prev_value: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
+meta.TxnReply.execution_path: 4 LABEL_OPTIONAL TYPE_STRING
+meta.TxnReply.responses: 2 LABEL_REPEATED TYPE_MESSAGE .meta.TxnOpResponse
+meta.TxnReply.success: 1 LABEL_OPTIONAL TYPE_BOOL
+meta.TxnRequest.condition: 1 LABEL_REPEATED TYPE_MESSAGE .meta.TxnCondition
+meta.TxnRequest.else_then: 3 LABEL_REPEATED TYPE_MESSAGE .meta.TxnOp
+meta.TxnRequest.if_then: 2 LABEL_REPEATED TYPE_MESSAGE .meta.TxnOp
+meta.TxnRequest.operations: 4 LABEL_REPEATED TYPE_MESSAGE .meta.ConditionalOperation
+meta.WatchRequest.FilterType.ALL: 0
+meta.WatchRequest.FilterType.DELETE: 2
+meta.WatchRequest.FilterType.UPDATE: 1
+meta.WatchRequest.filter_type: 3 LABEL_OPTIONAL TYPE_ENUM .meta.WatchRequest.FilterType
+meta.WatchRequest.initial_flush: 4 LABEL_OPTIONAL TYPE_BOOL
+meta.WatchRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.WatchRequest.key_end: 2 LABEL_OPTIONAL TYPE_STRING proto3_optional
+meta.WatchResponse.event: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.Event
+meta.WatchResponse.is_initialization: 2 LABEL_OPTIONAL TYPE_BOOL
