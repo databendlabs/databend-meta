@@ -26,5 +26,6 @@ pub mod metasrv_grpc_kv_transaction;
 pub mod metasrv_grpc_member_list;
 pub mod metasrv_grpc_tls;
 pub mod metasrv_grpc_transaction;
+pub mod metasrv_grpc_unknown_txn_operation;
 pub mod metasrv_grpc_watch;
 pub mod t53_metasrv_grpc_snapshot_keys_layout;

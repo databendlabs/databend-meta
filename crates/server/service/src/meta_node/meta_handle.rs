@@ -49,6 +49,7 @@ use databend_meta_types::raft_types::RaftMetrics;
 use databend_meta_types::raft_types::Wait;
 use databend_meta_types::raft_types::WatchReceiver;
 use databend_meta_types::sys_data::SysData;
+use databend_meta_types::txn_request::UNKNOWN_OPERATION;
 use display_more::DisplayOptionExt;
 use futures::Stream;
 use futures::stream::BoxStream;
@@ -255,11 +256,16 @@ impl<SP: SpawnApi> MetaHandle<SP> {
         txn: TxnRequest,
     ) -> Result<Result<(Option<Endpoint>, TxnReply), Status>, MetaNodeStopped> {
         let histogram_label = request_histogram::label_for_txn(&txn);
-        self.request(move |meta_node| {
-            let txn_desc = format!("TxnRequest: {:?}", txn);
-            let n_operations = txn.operations.len();
+        let txn_desc = format!("TxnRequest: {:?}", txn);
+        let n_operations = txn.operations.len();
 
-            let ent = LogEntry::new(Cmd::Transaction(gt::txn_request_from_pb(txn)));
+        let txn = gt::txn_request_from_pb(txn);
+        if txn.has_unknown_operation() {
+            return Ok(Err(Status::invalid_argument(UNKNOWN_OPERATION)));
+        }
+
+        self.request(move |meta_node| {
+            let ent = LogEntry::new(Cmd::Transaction(txn));
             let forward_req = ForwardRequest::new(1, ForwardRequestBody::Write(ent));
 
             let fu = async move {
@@ -295,7 +301,8 @@ impl<SP: SpawnApi> MetaHandle<SP> {
     ) -> Result<pb::KvTransactionReply, Status> {
         let histogram_label = "KvTransactionRequest";
         let log_msg = format!("KvTransactionRequest: {:?}", txn);
-        let kv_txn: kv_transaction::Transaction = gt::kv_transaction_from_pb(txn);
+        let kv_txn: kv_transaction::Transaction =
+            gt::kv_transaction_from_pb(txn).map_err(Status::invalid_argument)?;
 
         let res = self
             .request(move |meta_node| {

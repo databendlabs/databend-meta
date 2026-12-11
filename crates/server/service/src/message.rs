@@ -38,6 +38,7 @@ use databend_meta_types::Operation;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::NodeId;
+use databend_meta_types::txn_request::UNKNOWN_OPERATION;
 
 use crate::grpc_helper::GrpcHelper;
 use crate::meta_node::request_handler_error::CanNotForwardError;
@@ -197,10 +198,19 @@ pub(crate) fn refuse_as_is(upsert: &UpsertKV) -> Result<(), InvalidArgument> {
     Ok(())
 }
 
-/// [`refuse_as_is()`] for the entry a node forwards to the leader.
-pub(crate) fn refuse_as_is_entry(entry: &LogEntry) -> Result<(), InvalidArgument> {
+/// Refuse a write a node forwards to the leader, if this version would
+/// refuse it from a client: an upsert with `Operation::AsIs`, see
+/// [`refuse_as_is()`], or a transaction with an operation this version does
+/// not know, see [`TxnRequest::has_unknown_operation()`].
+///
+/// [`TxnRequest::has_unknown_operation()`]: databend_meta_types::txn_request::TxnRequest::has_unknown_operation
+pub(crate) fn refuse_forwarded_write(entry: &LogEntry) -> Result<(), InvalidArgument> {
     match &entry.cmd {
         Cmd::UpsertKV(upsert) => refuse_as_is(upsert),
+        Cmd::Transaction(txn) if txn.has_unknown_operation() => Err(InvalidArgument::new(
+            AnyError::error(UNKNOWN_OPERATION),
+            "forwarded transaction",
+        )),
         _ => Ok(()),
     }
 }

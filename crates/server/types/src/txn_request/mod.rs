@@ -141,7 +141,9 @@ pub mod txn_condition {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
 pub struct TxnOp {
-    /// `None` reads key `""`, as the protobuf form does.
+    /// `None` reads key `""`, as the protobuf form does. The server refuses a
+    /// new request that holds one, see [`TxnRequest::has_unknown_operation`];
+    /// an entry already in the raft log still applies this way.
     pub request: Option<txn_op::Request>,
 }
 
@@ -205,6 +207,11 @@ pub struct PutSequential {
     pub ttl_ms: Option<u64>,
 }
 
+/// The error for an operation with no request, see
+/// [`TxnRequest::has_unknown_operation`].
+pub const UNKNOWN_OPERATION: &str =
+    "TxnOp has no request: the operation is not known to this server";
+
 impl TxnRequest {
     /// A transaction that runs `ops` if all of `conditions` hold.
     pub fn new(conditions: Vec<TxnCondition>, ops: Vec<TxnOp>) -> Self {
@@ -214,6 +221,17 @@ impl TxnRequest {
             if_then: ops,
             else_then: vec![],
         }
+    }
+
+    /// Whether an operation of any branch has no request.
+    ///
+    /// A client that knows an operation this version does not sends it in a
+    /// field this version skips, which leaves the operation without one. The
+    /// server refuses such a request, rather than run `get("")` in its place.
+    pub fn has_unknown_operation(&self) -> bool {
+        let branches = self.operations.iter().map(|b| &b.operations);
+        let mut ops = branches.chain([&self.if_then, &self.else_then]).flatten();
+        ops.any(|op| op.request.is_none())
     }
 }
 
@@ -286,5 +304,37 @@ impl TxnOp {
                 match_seq: None,
             })),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_has_unknown_operation() {
+        let unknown = || TxnOp { request: None };
+        let known = || TxnOp::put("k", b"v".to_vec());
+
+        assert!(!TxnRequest::default().has_unknown_operation());
+        assert!(!TxnRequest::new(vec![], vec![known()]).has_unknown_operation());
+
+        let in_if_then = TxnRequest::new(vec![], vec![known(), unknown()]);
+        assert!(in_if_then.has_unknown_operation());
+
+        let in_else_then = TxnRequest {
+            else_then: vec![unknown()],
+            ..TxnRequest::default()
+        };
+        assert!(in_else_then.has_unknown_operation());
+
+        let in_a_branch = TxnRequest {
+            operations: vec![ConditionalOperation {
+                predicate: None,
+                operations: vec![known(), unknown()],
+            }],
+            ..TxnRequest::default()
+        };
+        assert!(in_a_branch.has_unknown_operation());
     }
 }

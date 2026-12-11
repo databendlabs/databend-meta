@@ -30,32 +30,41 @@ use databend_meta_types::kv_transaction::Operation;
 use databend_meta_types::kv_transaction::Predicate;
 use databend_meta_types::kv_transaction::Transaction;
 use databend_meta_types::kv_transaction::operation;
-use log::warn;
+use databend_meta_types::txn_request::UNKNOWN_OPERATION;
 
 // === KvTransactionRequest → Transaction ===
 
 /// Convert a client's `KvTransactionRequest` to the transaction the server
 /// proposes.
-pub fn kv_transaction_from_pb(req: pb::KvTransactionRequest) -> Transaction {
+///
+/// Returns an error for an operation with no request: a client that knows an
+/// operation this version does not sends it in a field this version skips.
+pub fn kv_transaction_from_pb(req: pb::KvTransactionRequest) -> Result<Transaction, String> {
     let pb::KvTransactionRequest { branches } = req;
 
-    Transaction {
-        branches: branches.into_iter().map(branch_from_pb).collect(),
-    }
+    let branches = branches
+        .into_iter()
+        .map(branch_from_pb)
+        .collect::<Result<_, _>>()?;
+
+    Ok(Transaction { branches })
 }
 
-fn branch_from_pb(co: pb::ConditionalOperation) -> Branch {
+fn branch_from_pb(co: pb::ConditionalOperation) -> Result<Branch, String> {
     let pb::ConditionalOperation {
         predicate,
         operations,
     } = co;
 
-    Branch {
+    Ok(Branch {
         predicate: predicate
             .map(predicate_from_pb)
             .unwrap_or_else(Predicate::always_true),
-        operations: operations.into_iter().map(operation_from_pb).collect(),
-    }
+        operations: operations
+            .into_iter()
+            .map(operation_from_pb)
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 fn predicate_from_pb(expr: pb::BooleanExpression) -> Predicate {
@@ -107,23 +116,27 @@ fn condition_from_pb(cond: pb::TxnCondition) -> Condition {
     Condition { key, target, op }
 }
 
-fn operation_from_pb(op: pb::TxnOp) -> Operation {
+fn operation_from_pb(op: pb::TxnOp) -> Result<Operation, String> {
     use txn_op::Request;
 
     let pb::TxnOp { request } = op;
 
+    let Some(request) = request else {
+        return Err(UNKNOWN_OPERATION.to_string());
+    };
+
     // `prev_value` has no in-memory counterpart: the reply always holds the
     // previous value.
-    match request {
-        Some(Request::Get(pb::TxnGetRequest { key })) => Operation::Get(operation::Get { key }),
-        Some(Request::Put(pb::TxnPutRequest {
+    let op = match request {
+        Request::Get(pb::TxnGetRequest { key }) => Operation::Get(operation::Get { key }),
+        Request::Put(pb::TxnPutRequest {
             key,
             value,
             prev_value: _,
             expire_at,
             ttl_ms,
             match_seq,
-        })) => Operation::Put(operation::Put {
+        }) => Operation::Put(operation::Put {
             target: operation::KeyLookup { key, match_seq },
             payload: operation::Payload {
                 value,
@@ -131,33 +144,33 @@ fn operation_from_pb(op: pb::TxnOp) -> Operation {
                 ttl_ms,
             },
         }),
-        Some(Request::Delete(pb::TxnDeleteRequest {
+        Request::Delete(pb::TxnDeleteRequest {
             key,
             prev_value: _,
             match_seq,
-        })) => Operation::Delete(operation::Delete {
+        }) => Operation::Delete(operation::Delete {
             target: operation::KeyLookup { key, match_seq },
         }),
-        Some(Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix })) => {
+        Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix }) => {
             Operation::DeleteByPrefix(operation::DeleteByPrefix { prefix })
         }
-        Some(Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
+        Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
             key,
             match_seq,
             delta,
             max_value,
-        })) => Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
+        }) => Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
             target: operation::KeyLookup { key, match_seq },
             delta,
             floor: max_value,
         }),
-        Some(Request::PutSequential(pb::PutSequential {
+        Request::PutSequential(pb::PutSequential {
             prefix,
             sequence_key,
             value,
             expires_at_ms,
             ttl_ms,
-        })) => Operation::PutSequential(operation::PutSequential {
+        }) => Operation::PutSequential(operation::PutSequential {
             prefix,
             sequence_key,
             payload: operation::Payload {
@@ -166,12 +179,9 @@ fn operation_from_pb(op: pb::TxnOp) -> Operation {
                 ttl_ms,
             },
         }),
+    };
 
-        None => {
-            warn!("TxnOp has no request; defaulting to get(\"\")");
-            Operation::get("")
-        }
-    }
+    Ok(op)
 }
 
 /// The other way, `Transaction` to the `KvTransactionRequest` a client sends
@@ -386,22 +396,22 @@ mod tests {
 
     #[test]
     fn test_operation_from_proto() {
-        assert_eq!(operation_from_pb(TxnOp::get("k")), Operation::get("k"));
+        assert_eq!(operation_from_pb(TxnOp::get("k")), Ok(Operation::get("k")));
         assert_eq!(
             operation_from_pb(TxnOp::put("k", b("v"))),
-            Operation::put("k", b("v"))
+            Ok(Operation::put("k", b("v")))
         );
         assert_eq!(
             operation_from_pb(TxnOp::delete("k")),
-            Operation::delete("k")
+            Ok(Operation::delete("k"))
         );
         assert_eq!(
             operation_from_pb(TxnOp::delete_by_prefix("p/")),
-            Operation::delete_by_prefix("p/")
+            Ok(Operation::delete_by_prefix("p/"))
         );
         assert_eq!(
             operation_from_pb(pb::TxnOp { request: None }),
-            Operation::get("")
+            Err(UNKNOWN_OPERATION.to_string())
         );
     }
 
@@ -441,7 +451,7 @@ mod tests {
             ])),
             operations: vec![TxnOp::get("k")],
         };
-        let branch = branch_from_pb(co);
+        let branch = branch_from_pb(co).unwrap();
         assert_eq!(branch.predicate, Predicate::eq_seq("k", 0));
         assert_eq!(branch.operations, vec![Operation::get("k")]);
 
@@ -450,7 +460,7 @@ mod tests {
             predicate: None,
             operations: vec![TxnOp::get("k")],
         };
-        assert!(branch_from_pb(co).predicate.is_always_true());
+        assert!(branch_from_pb(co).unwrap().predicate.is_always_true());
     }
 
     #[test]
@@ -469,7 +479,7 @@ mod tests {
                 },
             ],
         };
-        let txn = kv_transaction_from_pb(req);
+        let txn = kv_transaction_from_pb(req).unwrap();
         assert_eq!(txn.branches.len(), 2);
         assert!(!txn.branches[0].predicate.is_always_true());
         assert!(txn.branches[1].predicate.is_always_true());
@@ -506,7 +516,7 @@ mod raft_log_tests {
 
             assert_eq!(
                 Transaction::from(log),
-                kv_transaction_from_pb(client),
+                kv_transaction_from_pb(client).unwrap(),
                 "{name}: decoding"
             );
         }
@@ -535,7 +545,7 @@ mod raft_log_tests {
                             },
                         ],
                     }),
-                    operations: vec![pb::TxnOp { request: None }],
+                    operations: vec![pb::TxnOp::get("k")],
                 },
                 pb::ConditionalOperation {
                     predicate: None,
@@ -554,9 +564,34 @@ mod raft_log_tests {
             let bytes = req.encode_to_vec();
 
             let want =
-                kv_transaction_from_pb(pb::KvTransactionRequest::decode(bytes.as_slice()).unwrap());
+                kv_transaction_from_pb(pb::KvTransactionRequest::decode(bytes.as_slice()).unwrap())
+                    .unwrap();
             let log = rpb::RaftLogKvTransactionRequest::decode(bytes.as_slice()).unwrap();
             assert_eq!(Transaction::from(log), want, "{name}");
         }
+    }
+
+    /// The server refuses a client's operation with no request, but the raft
+    /// log form still reads one as `get("")`: older nodes put the client's
+    /// message in the log as it was, and applied it so.
+    #[test]
+    fn test_an_operation_with_no_request() {
+        let req = pb::KvTransactionRequest {
+            branches: vec![pb::ConditionalOperation {
+                predicate: None,
+                operations: vec![pb::TxnOp { request: None }],
+            }],
+        };
+        let bytes = req.encode_to_vec();
+
+        assert_eq!(
+            kv_transaction_from_pb(req),
+            Err(UNKNOWN_OPERATION.to_string())
+        );
+
+        let log = rpb::RaftLogKvTransactionRequest::decode(bytes.as_slice()).unwrap();
+        assert_eq!(Transaction::from(log).branches[0].operations, vec![
+            Operation::get("")
+        ]);
     }
 }

@@ -70,7 +70,7 @@ use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ReadRequest;
-use crate::message::refuse_as_is_entry;
+use crate::message::refuse_forwarded_write;
 use crate::meta_service::MetaNode;
 use crate::metrics::raft_metrics;
 
@@ -348,7 +348,7 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
             // A node of an older version may forward a write this version
             // refuses to propose.
             if let ForwardRequestBody::Write(entry) = &forward_req.body {
-                if let Err(e) = refuse_as_is_entry(entry) {
+                if let Err(e) = refuse_forwarded_write(entry) {
                     let api_err = MetaAPIError::from(MetaNetworkError::from(e));
                     return Ok(Response::new(RaftJsonReply::err(&api_err)));
                 }
