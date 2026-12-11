@@ -46,6 +46,7 @@ use crate::sled_compat::RaftStateValue;
 use crate::sled_compat::StateMachineMetaKey;
 use crate::sled_compat::StateMachineMetaValue;
 use crate::sled_compat::sled_header::SledHeader;
+use crate::sled_compat::state_machine_meta::invalid_meta_value;
 
 /// Raft log entries storage key space (V003 only).
 ///
@@ -283,17 +284,19 @@ impl SMEntry {
         Err(unknown_prefix(prefix))
     }
 
-    pub fn last_applied(&self) -> Option<st::LogId> {
+    /// The last applied log id, if this is the `LastApplied` record.
+    ///
+    /// Returns `InvalidData` when that record holds a value of another type.
+    pub fn last_applied(&self) -> Result<Option<st::LogId>, io::Error> {
         match self {
-            Self::StateMachineMeta { key, value } => {
-                if *key == StateMachineMetaKey::LastApplied {
-                    let last: st::LogId = value.clone().try_into().unwrap();
-                    Some(last)
-                } else {
-                    None
-                }
+            Self::StateMachineMeta { key, value } if *key == StateMachineMetaKey::LastApplied => {
+                let last: st::LogId = value
+                    .clone()
+                    .try_into()
+                    .map_err(|e| invalid_meta_value(key, e))?;
+                Ok(Some(last))
             }
-            _ => None,
+            _ => Ok(None),
         }
     }
 }
@@ -645,19 +648,26 @@ mod tests {
             key: StateMachineMetaKey::LastApplied,
             value: StateMachineMetaValue::LogId(log_id()),
         };
-        assert_eq!(last_applied.last_applied(), Some(log_id()));
+        assert_eq!(last_applied.last_applied().unwrap(), Some(log_id()));
 
         let other_meta = SMEntry::StateMachineMeta {
             key: StateMachineMetaKey::Initialized,
             value: StateMachineMetaValue::Bool(true),
         };
-        assert_eq!(other_meta.last_applied(), None);
+        assert_eq!(other_meta.last_applied().unwrap(), None);
 
         let not_meta = SMEntry::Sequences {
             key: "s".to_string(),
             value: st::SeqNum(9),
         };
-        assert_eq!(not_meta.last_applied(), None);
+        assert_eq!(not_meta.last_applied().unwrap(), None);
+
+        let wrong_type = SMEntry::StateMachineMeta {
+            key: StateMachineMetaKey::LastApplied,
+            value: StateMachineMetaValue::Bool(true),
+        };
+        let err = wrong_type.last_applied().unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
     /// On-disk bytes may be truncated or come from a removed key space; both
@@ -671,6 +681,19 @@ mod tests {
             assert_eq!(got.kind(), io::ErrorKind::InvalidData);
             assert_eq!(got.to_string(), "empty sled key: no key space prefix");
         }
+
+        // A key space whose key is one byte, with the byte missing.
+        let missing_key = "SledBytesError: invalid key IVec";
+        for prefix in [
+            StateMachineMeta::PREFIX,
+            RaftStateKV::PREFIX,
+            LogMeta::PREFIX,
+        ] {
+            let err = RaftStoreEntry::deserialize(&[prefix], b"").unwrap_err();
+            assert_eq!(err.to_string(), missing_key, "prefix {prefix}");
+        }
+        let err = SMEntry::deserialize(&[StateMachineMeta::PREFIX], b"").unwrap_err();
+        assert_eq!(err.to_string(), missing_key);
 
         // 10 was `ClientLastResps`, removed from both enums.
         for got in [

@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::fmt;
+use std::io;
+
 use databend_meta_sled_store::IVec;
 use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledOrderedSerde;
@@ -41,6 +44,15 @@ pub enum StateMachineMetaValue {
     Membership(st::StoredMembership),
 }
 
+/// The error for a `StateMachineMeta` record whose value is not the type its
+/// key names, such as a `LastApplied` that holds a `Bool`.
+pub(crate) fn invalid_meta_value(key: &StateMachineMetaKey, e: impl fmt::Display) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("StateMachineMeta {key:?}: {e}"),
+    )
+}
+
 impl SledOrderedSerde for StateMachineMetaKey {
     fn ser(&self) -> Result<IVec, SledBytesError> {
         let i = match self {
@@ -54,16 +66,12 @@ impl SledOrderedSerde for StateMachineMetaKey {
 
     fn de<V: AsRef<[u8]>>(v: V) -> Result<Self, SledBytesError>
     where Self: Sized {
-        let slice = v.as_ref();
-        if slice[0] == 1 {
-            return Ok(StateMachineMetaKey::LastApplied);
-        } else if slice[0] == 2 {
-            return Ok(StateMachineMetaKey::Initialized);
-        } else if slice[0] == 3 {
-            return Ok(StateMachineMetaKey::LastMembership);
+        match v.as_ref().first() {
+            Some(1) => Ok(StateMachineMetaKey::LastApplied),
+            Some(2) => Ok(StateMachineMetaKey::Initialized),
+            Some(3) => Ok(StateMachineMetaKey::LastMembership),
+            _ => Err(SledBytesError::new(&AnyError::error("invalid key IVec"))),
         }
-
-        Err(SledBytesError::new(&AnyError::error("invalid key IVec")))
     }
 }
 

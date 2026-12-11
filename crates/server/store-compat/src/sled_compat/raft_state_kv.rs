@@ -68,18 +68,13 @@ impl SledOrderedSerde for RaftStateKey {
 
     fn de<V: AsRef<[u8]>>(v: V) -> Result<Self, SledBytesError>
     where Self: Sized {
-        let slice = v.as_ref();
-        if slice[0] == 1 {
-            return Ok(RaftStateKey::Id);
-        } else if slice[0] == 2 {
-            return Ok(RaftStateKey::HardState);
-        } else if slice[0] == 3 {
-            return Ok(RaftStateKey::StateMachineId);
-        } else if slice[0] == 4 {
-            return Ok(RaftStateKey::Committed);
+        match v.as_ref().first() {
+            Some(1) => Ok(RaftStateKey::Id),
+            Some(2) => Ok(RaftStateKey::HardState),
+            Some(3) => Ok(RaftStateKey::StateMachineId),
+            Some(4) => Ok(RaftStateKey::Committed),
+            _ => Err(SledBytesError::new(&AnyError::error("invalid key IVec"))),
         }
-
-        Err(SledBytesError::new(&AnyError::error("invalid key IVec")))
     }
 }
 
@@ -132,6 +127,12 @@ mod tests {
     #[test]
     fn test_key_de_rejects_an_unknown_discriminant() {
         let err = RaftStateKey::de([5]).unwrap_err();
+        assert_eq!(err.to_string(), "SledBytesError: invalid key IVec");
+    }
+
+    #[test]
+    fn test_key_de_rejects_an_empty_key() {
+        let err = RaftStateKey::de([]).unwrap_err();
         assert_eq!(err.to_string(), "SledBytesError: invalid key IVec");
     }
 

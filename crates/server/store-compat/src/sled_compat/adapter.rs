@@ -27,6 +27,7 @@ use state_machine_api::UserKey;
 
 use crate::sled_compat::StateMachineMetaKey;
 use crate::sled_compat::key_spaces::SMEntry;
+use crate::sled_compat::state_machine_meta::invalid_meta_value;
 
 /// Convert V002 snapshot lines in json of [`SMEntry`]
 /// to V004 rotbl key-value pairs. `(String, SeqMarked)`,
@@ -62,16 +63,19 @@ impl SMEntryV002ToV004 {
                 let mut s = self.sys_data.lock().unwrap();
                 match key {
                     StateMachineMetaKey::LastApplied => {
-                        // Infallible
-                        let last_applied: st::LogId = value.try_into().unwrap();
+                        let last_applied: st::LogId = value.try_into().map_err(|e| {
+                            invalid_meta_value(&StateMachineMetaKey::LastApplied, e)
+                        })?;
                         *s.last_applied_mut() = Some(last_applied.into());
                     }
                     StateMachineMetaKey::Initialized => {
                         // Obsolete
                     }
                     StateMachineMetaKey::LastMembership => {
-                        // Infallible
-                        let last_membership: st::StoredMembership = value.try_into().unwrap();
+                        let last_membership: st::StoredMembership =
+                            value.try_into().map_err(|e| {
+                                invalid_meta_value(&StateMachineMetaKey::LastMembership, e)
+                            })?;
                         *s.last_membership_mut() = last_membership.into();
                     }
                 }
@@ -103,5 +107,29 @@ impl SMEntryV002ToV004 {
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn converter() -> SMEntryV002ToV004 {
+        SMEntryV002ToV004 {
+            sys_data: Arc::new(Mutex::new(SysData::default())),
+        }
+    }
+
+    /// A V002 line whose `StateMachineMeta` value is not the type its key names
+    /// is reported as invalid data rather than panic.
+    #[test]
+    fn test_convert_line_rejects_a_meta_value_of_another_type() {
+        for line in [
+            r#"{"StateMachineMeta":{"key":"LastApplied","value":{"Bool":true}}}"#,
+            r#"{"StateMachineMeta":{"key":"LastMembership","value":{"Bool":true}}}"#,
+        ] {
+            let err = converter().convert_line(line).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{line}");
+        }
     }
 }
