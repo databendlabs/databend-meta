@@ -24,6 +24,9 @@ conversions to the in-memory types.
 - **Conversions in `grpc-types`:** `txn_request_from_pb`,
   `kv_transaction_from_pb`/`to_pb`, `kv_transaction_reply_to_pb` and
   `txn_reply_to_pb`.
+- **Conversions in `databend-meta-proto` (`src/proto_ext/`):** between the
+  protobuf `SeqV`, `KvMeta`, `StreamItem` and `WatchResponse` and the
+  in-memory records they carry. The client uses them too.
 - **Pinned by:** `crates/server/service/testdata/golden/grpc_*.txt`. They
   pin the JSON, and `grpc_schema.txt` pins the protobuf schema: the number,
   label and type of each field, each enum value, and each RPC. No golden
@@ -97,10 +100,19 @@ with in memory, and depends on no protobuf crate.
 
 ## Storage format (disk)
 
-`databend-meta-storage-types` (`crates/server/storage-types`) holds the types
-databend-meta writes to disk, and depends on no protobuf crate.
+`databend-meta-storage-types` (`crates/server/storage-types`) holds the records
+databend-meta writes to disk, and depends on no protobuf crate. The types that
+wrap them are defined next to the code that writes them.
 
 - **Used as:** `st::`. `make proto-deps-lint` checks it too.
+- **Wrappers:**
+  - an export line, and a record of the legacy sled layout:
+    `RaftStoreEntry` and `SMEntry`, in
+    `crates/server/store-compat/src/sled_compat/key_spaces.rs`
+  - the data version header: `Header`, in
+    `crates/server/raft-config/src/header.rs`
+  - the user data of the WAL: `LogStoreMeta`, in
+    `crates/server/raft-log/src/log_store_meta.rs`, which encodes itself.
 - **Users:**
   - **WAL:** `crates/server/raft-log/src/codec_wrapper.rs`
   - **Snapshot:** `crates/server/snapshot-db/src/rotbl_meta_value_impl.rs` and

@@ -1,6 +1,6 @@
 [package]
 name = "databend-meta-grpc-types"
-description = "Types that the server reads and writes as JSON on MetaService, separate from the in-memory types"
+description = "The JSON of MetaService on the server, and the conversions of its protobuf messages to and from the in-memory types"
 version = { workspace = true }
 authors = { workspace = true }
 license = { workspace = true }
