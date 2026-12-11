@@ -37,30 +37,39 @@ use log::warn;
 /// Convert a client's `KvTransactionRequest` to the transaction the server
 /// proposes.
 pub fn kv_transaction_from_pb(req: pb::KvTransactionRequest) -> Transaction {
+    let pb::KvTransactionRequest { branches } = req;
+
     Transaction {
-        branches: req.branches.into_iter().map(branch_from_pb).collect(),
+        branches: branches.into_iter().map(branch_from_pb).collect(),
     }
 }
 
 fn branch_from_pb(co: pb::ConditionalOperation) -> Branch {
+    let pb::ConditionalOperation {
+        predicate,
+        operations,
+    } = co;
+
     Branch {
-        predicate: co
-            .predicate
+        predicate: predicate
             .map(predicate_from_pb)
             .unwrap_or_else(Predicate::always_true),
-        operations: co.operations.into_iter().map(operation_from_pb).collect(),
+        operations: operations.into_iter().map(operation_from_pb).collect(),
     }
 }
 
 fn predicate_from_pb(expr: pb::BooleanExpression) -> Predicate {
+    // The getter reads an unknown value as the default.
     let op = expr.operator();
-    let mut children: Vec<Predicate> = expr
-        .sub_expressions
-        .into_iter()
-        .map(predicate_from_pb)
-        .collect();
+    let pb::BooleanExpression {
+        operator: _,
+        sub_expressions,
+        conditions,
+    } = expr;
+
+    let mut children: Vec<Predicate> = sub_expressions.into_iter().map(predicate_from_pb).collect();
     children.extend(
-        expr.conditions
+        conditions
             .into_iter()
             .map(|c| Predicate::Leaf(condition_from_pb(c))),
     );
@@ -76,54 +85,87 @@ fn predicate_from_pb(expr: pb::BooleanExpression) -> Predicate {
 }
 
 fn condition_from_pb(cond: pb::TxnCondition) -> Condition {
+    let pb::TxnCondition {
+        key,
+        expected,
+        target,
+    } = cond;
+
     // No target: always-false (seq < 0 is impossible for u64).
     // Matches old evaluator which returned false for missing target.
-    let (target, op) = if let Some(t) = cond.target {
+    let (target, op) = if let Some(t) = target {
         let target = match t {
             txn_condition::Target::Seq(s) => Operand::Seq(s),
             txn_condition::Target::Value(v) => Operand::Value(v),
             txn_condition::Target::KeysWithPrefix(n) => Operand::KeysWithPrefix(n),
         };
-        (
-            target,
-            CompareOperator::from_condition_result(cond.expected),
-        )
+        (target, CompareOperator::from_condition_result(expected))
     } else {
         (Operand::Seq(0), CompareOperator::Lt)
     };
 
-    Condition {
-        key: cond.key,
-        target,
-        op,
-    }
+    Condition { key, target, op }
 }
 
 fn operation_from_pb(op: pb::TxnOp) -> Operation {
-    match op.request {
-        Some(txn_op::Request::Get(g)) => Operation::get(g.key),
-        Some(txn_op::Request::Put(p)) => Operation::Put(operation::Put {
-            target: operation::KeyLookup::new(p.key, p.match_seq),
-            payload: operation::Payload::new(p.value, p.expire_at, p.ttl_ms),
+    use txn_op::Request;
+
+    let pb::TxnOp { request } = op;
+
+    // `prev_value` has no in-memory counterpart: the reply always holds the
+    // previous value.
+    match request {
+        Some(Request::Get(pb::TxnGetRequest { key })) => Operation::Get(operation::Get { key }),
+        Some(Request::Put(pb::TxnPutRequest {
+            key,
+            value,
+            prev_value: _,
+            expire_at,
+            ttl_ms,
+            match_seq,
+        })) => Operation::Put(operation::Put {
+            target: operation::KeyLookup { key, match_seq },
+            payload: operation::Payload {
+                value,
+                expire_at_ms: expire_at,
+                ttl_ms,
+            },
         }),
-        Some(txn_op::Request::Delete(d)) => Operation::Delete(operation::Delete {
-            target: operation::KeyLookup::new(d.key, d.match_seq),
+        Some(Request::Delete(pb::TxnDeleteRequest {
+            key,
+            prev_value: _,
+            match_seq,
+        })) => Operation::Delete(operation::Delete {
+            target: operation::KeyLookup { key, match_seq },
         }),
-        Some(txn_op::Request::DeleteByPrefix(d)) => Operation::delete_by_prefix(d.prefix),
-        Some(txn_op::Request::FetchIncreaseU64(f)) => {
-            Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
-                target: operation::KeyLookup::new(f.key, f.match_seq),
-                delta: f.delta,
-                floor: f.max_value,
-            })
+        Some(Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix })) => {
+            Operation::DeleteByPrefix(operation::DeleteByPrefix { prefix })
         }
-        Some(txn_op::Request::PutSequential(p)) => {
-            Operation::PutSequential(operation::PutSequential {
-                prefix: p.prefix,
-                sequence_key: p.sequence_key,
-                payload: operation::Payload::new(p.value, p.expires_at_ms, p.ttl_ms),
-            })
-        }
+        Some(Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
+            key,
+            match_seq,
+            delta,
+            max_value,
+        })) => Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
+            target: operation::KeyLookup { key, match_seq },
+            delta,
+            floor: max_value,
+        }),
+        Some(Request::PutSequential(pb::PutSequential {
+            prefix,
+            sequence_key,
+            value,
+            expires_at_ms,
+            ttl_ms,
+        })) => Operation::PutSequential(operation::PutSequential {
+            prefix,
+            sequence_key,
+            payload: operation::Payload {
+                value,
+                expire_at_ms: expires_at_ms,
+                ttl_ms,
+            },
+        }),
 
         None => {
             warn!("TxnOp has no request; defaulting to get(\"\")");
@@ -136,20 +178,27 @@ fn operation_from_pb(op: pb::TxnOp) -> Operation {
 
 /// Convert a transaction to the `KvTransactionRequest` a client sends for it.
 pub fn kv_transaction_to_pb(txn: Transaction) -> pb::KvTransactionRequest {
+    let Transaction { branches } = txn;
+
     pb::KvTransactionRequest {
-        branches: txn.branches.into_iter().map(branch_to_pb).collect(),
+        branches: branches.into_iter().map(branch_to_pb).collect(),
     }
 }
 
 fn branch_to_pb(b: Branch) -> pb::ConditionalOperation {
-    let predicate = if b.predicate.is_always_true() {
+    let Branch {
+        predicate,
+        operations,
+    } = b;
+
+    let predicate = if predicate.is_always_true() {
         None
     } else {
-        Some(predicate_to_pb(b.predicate))
+        Some(predicate_to_pb(predicate))
     };
     pb::ConditionalOperation {
         predicate,
-        operations: b.operations.into_iter().map(operation_to_pb).collect(),
+        operations: operations.into_iter().map(operation_to_pb).collect(),
     }
 }
 
@@ -192,49 +241,76 @@ fn split_children(children: Vec<Predicate>) -> (Vec<pb::BooleanExpression>, Vec<
 }
 
 fn condition_to_pb(c: Condition) -> pb::TxnCondition {
-    let target = match c.target {
+    let Condition { key, target, op } = c;
+
+    let target = match target {
         Operand::Seq(s) => txn_condition::Target::Seq(s),
         Operand::Value(v) => txn_condition::Target::Value(v),
         Operand::KeysWithPrefix(n) => txn_condition::Target::KeysWithPrefix(n),
     };
     pb::TxnCondition {
-        key: c.key,
+        key,
         target: Some(target),
-        expected: c.op.to_condition_result(),
+        expected: op.to_condition_result(),
     }
 }
 
 fn operation_to_pb(op: Operation) -> pb::TxnOp {
+    use txn_op::Request;
+
     let request = match op {
-        Operation::Get(g) => txn_op::Request::Get(pb::TxnGetRequest { key: g.key }),
-        Operation::Put(p) => txn_op::Request::Put(pb::TxnPutRequest {
-            key: p.target.key,
-            value: p.payload.value,
+        Operation::Get(operation::Get { key }) => Request::Get(pb::TxnGetRequest { key }),
+        Operation::Put(operation::Put {
+            target: operation::KeyLookup { key, match_seq },
+            payload:
+                operation::Payload {
+                    value,
+                    expire_at_ms,
+                    ttl_ms,
+                },
+        }) => Request::Put(pb::TxnPutRequest {
+            key,
+            value,
             prev_value: true,
-            expire_at: p.payload.expire_at_ms,
-            ttl_ms: p.payload.ttl_ms,
-            match_seq: p.target.match_seq,
+            expire_at: expire_at_ms,
+            ttl_ms,
+            match_seq,
         }),
-        Operation::Delete(d) => txn_op::Request::Delete(pb::TxnDeleteRequest {
-            key: d.target.key,
+        Operation::Delete(operation::Delete {
+            target: operation::KeyLookup { key, match_seq },
+        }) => Request::Delete(pb::TxnDeleteRequest {
+            key,
             prev_value: true,
-            match_seq: d.target.match_seq,
+            match_seq,
         }),
-        Operation::DeleteByPrefix(d) => {
-            txn_op::Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix: d.prefix })
+        Operation::DeleteByPrefix(operation::DeleteByPrefix { prefix }) => {
+            Request::DeleteByPrefix(pb::TxnDeleteByPrefixRequest { prefix })
         }
-        Operation::FetchIncreaseU64(f) => txn_op::Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
-            key: f.target.key,
-            match_seq: f.target.match_seq,
-            delta: f.delta,
-            max_value: f.floor,
+        Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
+            target: operation::KeyLookup { key, match_seq },
+            delta,
+            floor,
+        }) => Request::FetchIncreaseU64(pb::FetchIncreaseU64 {
+            key,
+            match_seq,
+            delta,
+            max_value: floor,
         }),
-        Operation::PutSequential(p) => txn_op::Request::PutSequential(pb::PutSequential {
-            prefix: p.prefix,
-            sequence_key: p.sequence_key,
-            value: p.payload.value,
-            expires_at_ms: p.payload.expire_at_ms,
-            ttl_ms: p.payload.ttl_ms,
+        Operation::PutSequential(operation::PutSequential {
+            prefix,
+            sequence_key,
+            payload:
+                operation::Payload {
+                    value,
+                    expire_at_ms,
+                    ttl_ms,
+                },
+        }) => Request::PutSequential(pb::PutSequential {
+            prefix,
+            sequence_key,
+            value,
+            expires_at_ms: expire_at_ms,
+            ttl_ms,
         }),
     };
     pb::TxnOp {

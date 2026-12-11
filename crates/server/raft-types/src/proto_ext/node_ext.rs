@@ -19,19 +19,41 @@ use crate::protobuf as pb;
 
 impl pb::Node {
     pub fn from_node(n: Node) -> pb::Node {
+        // `grpc_api_addr` is not sent: it is the listening address, which a
+        // peer has no use for.
+        let Node {
+            name,
+            endpoint,
+            grpc_api_addr: _,
+            grpc_api_advertise_address,
+            raft_tls_advertise_address,
+        } = n;
+
         pb::Node {
-            name: n.name,
-            addr: n.endpoint.addr().to_string(),
-            port: n.endpoint.port() as u32,
-            grpc_api_advertise_address: n.grpc_api_advertise_address,
-            raft_tls_advertise_address: n.raft_tls_advertise_address,
+            name,
+            addr: endpoint.addr().to_string(),
+            port: endpoint.port() as u32,
+            grpc_api_advertise_address,
+            raft_tls_advertise_address,
         }
     }
 
     pub fn to_node(self) -> Node {
-        Node::new(self.name, Endpoint::new(self.addr, self.port as u16))
-            .with_grpc_advertise_address(self.grpc_api_advertise_address)
-            .with_raft_tls_advertise_address(self.raft_tls_advertise_address)
+        let pb::Node {
+            name,
+            addr,
+            port,
+            grpc_api_advertise_address,
+            raft_tls_advertise_address,
+        } = self;
+
+        Node {
+            name,
+            endpoint: Endpoint::new(addr, port as u16),
+            grpc_api_addr: None,
+            grpc_api_advertise_address,
+            raft_tls_advertise_address,
+        }
     }
 }
 

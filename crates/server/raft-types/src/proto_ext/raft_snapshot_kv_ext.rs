@@ -28,38 +28,52 @@ impl pb::RaftSnapshotKv {
 
 impl From<KVMeta> for pb::RaftSnapshotKvMeta {
     fn from(m: KVMeta) -> Self {
+        let KVMeta {
+            expire_at,
+            proposed_at_ms,
+        } = m;
+
         Self {
-            expire_at: m.expire_at,
-            proposed_at_ms: m.proposed_at_ms,
+            expire_at,
+            proposed_at_ms,
         }
     }
 }
 
 impl From<pb::RaftSnapshotKvMeta> for KVMeta {
     fn from(m: pb::RaftSnapshotKvMeta) -> Self {
+        let pb::RaftSnapshotKvMeta {
+            expire_at,
+            proposed_at_ms,
+        } = m;
+
         Self {
-            expire_at: m.expire_at,
-            proposed_at_ms: m.proposed_at_ms,
+            expire_at,
+            proposed_at_ms,
         }
     }
 }
 
 impl From<SeqV> for pb::RaftSnapshotSeqV {
     fn from(sv: SeqV) -> Self {
+        let SeqV { seq, meta, data } = sv;
+
         Self {
-            seq: sv.seq,
-            data: sv.data,
-            meta: sv.meta.map(pb::RaftSnapshotKvMeta::from),
+            seq,
+            data,
+            meta: meta.map(pb::RaftSnapshotKvMeta::from),
         }
     }
 }
 
 impl From<pb::RaftSnapshotSeqV> for SeqV {
     fn from(sv: pb::RaftSnapshotSeqV) -> Self {
+        let pb::RaftSnapshotSeqV { seq, data, meta } = sv;
+
         Self {
-            seq: sv.seq,
-            data: sv.data,
-            meta: sv.meta.map(KVMeta::from),
+            seq,
+            meta: meta.map(KVMeta::from),
+            data,
         }
     }
 }
