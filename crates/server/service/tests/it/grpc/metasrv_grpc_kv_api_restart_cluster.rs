@@ -108,17 +108,7 @@ async fn test_kv_api_restart_cluster_write_read() -> anyhow::Result<()> {
         }
 
         for tc in &tcs {
-            info!("--- wait until a leader is observed");
-            // Every tcs[i] contains one meta node in this context.
-            let g = tc.grpc_srv.as_ref().unwrap();
-            let meta_node = g.get_meta_handle();
-            let metrics = meta_node
-                .handle_raft_metrics_wait(timeout())
-                .await?
-                .metrics(|m| m.current_leader.is_some(), "a leader is observed")
-                .await?;
-
-            info!("got leader, metrics: {:?}", metrics);
+            wait_for_writable_leader(tc).await?;
         }
         tcs
     };
@@ -239,17 +229,7 @@ async fn test_kv_api_restart_cluster_token_expired() -> anyhow::Result<()> {
         }
 
         for tc in &tcs {
-            info!("--- wait until a leader is observed");
-            // Every tcs[i] contains one meta node in this context.
-            let g = tc.grpc_srv.as_ref().unwrap();
-            let meta_node = g.get_meta_handle();
-            let metrics = meta_node
-                .handle_raft_metrics_wait(timeout())
-                .await?
-                .metrics(|m| m.current_leader.is_some(), "a leader is observed")
-                .await?;
-
-            info!("got leader, metrics: {:?}", metrics);
+            wait_for_writable_leader(tc).await?;
         }
         tcs
     };
@@ -262,6 +242,33 @@ async fn test_kv_api_restart_cluster_token_expired() -> anyhow::Result<()> {
 
     assert_eq!(b(k), res.data);
 
+    Ok(())
+}
+
+/// Wait until the node of `tc` knows a leader that accepts writes.
+///
+/// A leader elected after the restart refuses writes with
+/// `ForwardReason::LeaseExpired` until a quorum has acknowledged it, and the
+/// node reports that as "no known leader". Knowing a leader is not enough:
+/// wait until the node has also applied an entry of the current term, which
+/// the leader commits only once a quorum has acknowledged it.
+async fn wait_for_writable_leader(tc: &MetaSrvTestContext<TokioRuntime>) -> anyhow::Result<()> {
+    info!("--- wait until a leader that accepts writes is observed");
+    let g = tc.grpc_srv.as_ref().unwrap();
+    let meta_node = g.get_meta_handle();
+    let metrics = meta_node
+        .handle_raft_metrics_wait(timeout())
+        .await?
+        .metrics(
+            |m| {
+                let applied_term = m.last_applied.as_ref().map(|l| l.leader_id.term);
+                m.current_leader.is_some() && applied_term == Some(m.current_term)
+            },
+            "a leader that has committed an entry of its term",
+        )
+        .await?;
+
+    info!("got leader, metrics: {:?}", metrics);
     Ok(())
 }
 
