@@ -17,7 +17,6 @@ map-api = { workspace = true }
 num_cpus = { workspace = true }
 openraft = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 state-machine-api = { workspace = true }
 thiserror = { workspace = true }
 tonic = { workspace = true }
@@ -25,7 +24,7 @@ tonic = { workspace = true }
 [dev-dependencies]
 anyhow = { workspace = true }
 pretty_assertions = { workspace = true }
-prost = { workspace = true }
+serde_json = { workspace = true }
 
 [features]
 # Golden-test support for this crate and the crates that encode its types.
