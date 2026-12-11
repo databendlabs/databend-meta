@@ -208,6 +208,93 @@ class AssertRemovedTest(ExportTestCase):
             tmm.assert_removed(self.export("export", [record("a", "va", 7)]), tmm.Fed(values={"a": "va"}))
 
 
+class FakeLeader:
+    """A node whose `read()` serves `records` as the leader does: `get` and
+    `mget` return each key asked for, `list` only the keys that exist."""
+
+    role = "current/2"
+
+    def __init__(self, records):
+        self.records = records
+        self.reads = []
+
+    def read(self, via, keys):
+        self.reads.append(via)
+        if via == "list":
+            [prefix] = keys
+            return {k: v for k, v in self.records.items() if k.startswith(prefix)}
+        if via == "get":
+            [_key] = keys
+        return {k: self.records.get(k) for k in keys}
+
+
+class CheckForwardedReadsTest(unittest.TestCase):
+    # `test_key_1` stays; `test_key_4` was deleted or expired.
+    FED = tmm.Fed(values={"test_key_1": "v1"}, removed={"test_key_4"})
+
+    def check(self, records):
+        leader = FakeLeader(records)
+        with contextlib.redirect_stdout(io.StringIO()):
+            tmm.check_forwarded_reads(leader, self.FED)
+        return leader
+
+    def test_passes_when_the_leader_serves_what_was_written(self):
+        leader = self.check({"test_key_1": "v1"})
+        self.assertEqual(leader.reads, ["mget", "list", "get", "get"])
+
+    def test_fails_when_a_removed_key_has_a_record(self):
+        with self.assertRaises(AssertionError):
+            self.check({"test_key_1": "v1", "test_key_4": "v4"})
+
+    def test_fails_when_a_written_key_is_missing(self):
+        with self.assertRaises(AssertionError):
+            self.check({})
+
+    def test_fails_on_another_value(self):
+        with self.assertRaises(AssertionError):
+            self.check({"test_key_1": "v2"})
+
+    def test_rejects_a_feed_without_a_removed_key(self):
+        with self.assertRaises(ValueError):
+            tmm.check_forwarded_reads(FakeLeader({}), tmm.Fed(values={"test_key_1": "v1"}))
+
+
+class ForwardedWriteMethodsTest(unittest.TestCase):
+    ALL = ["transaction", "kv-api", "kv-transaction"]
+
+    def test_leaves_out_kv_transaction(self):
+        got = tmm.forwarded_write_methods(self.ALL, ["current", "v260629.12.0"])
+        self.assertEqual(got, ["transaction", "kv-api"])
+
+    def test_leaves_out_transaction_across_the_rename_of_its_reply(self):
+        got = tmm.forwarded_write_methods(["transaction", "kv-api"], ["current", "v260205.4.0"])
+        self.assertEqual(got, ["kv-api"])
+        got = tmm.forwarded_write_methods(["transaction", "kv-api"], ["v1.2.873", "v260312.0.0"])
+        self.assertEqual(got, ["kv-api"])
+
+    def test_keeps_transaction_between_versions_older_than_the_rename(self):
+        got = tmm.forwarded_write_methods(["transaction", "kv-api"], ["v1.2.873", "v260205.4.0"])
+        self.assertEqual(got, ["transaction", "kv-api"])
+
+
+class AssertReadTest(unittest.TestCase):
+    def setUp(self):
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
+
+    def test_passes_on_the_same_records(self):
+        tmm.assert_read("read", {"a": "va", "c": None}, {"a": "va", "c": None})
+
+    def test_fails_on_an_unexpected_key(self):
+        with self.assertRaises(AssertionError):
+            tmm.assert_read("read", {"a": "va", "c": "vc"}, {"a": "va"})
+
+    def test_fails_on_a_record_that_must_be_absent(self):
+        with self.assertRaises(AssertionError):
+            tmm.assert_read("read", {"c": "vc"}, {"c": None})
+
+
 class FedTest(unittest.TestCase):
     def test_a_later_write_replaces_the_ttl(self):
         fed = tmm.Fed()

@@ -75,10 +75,10 @@ crates/tests/raft-protocol-compat/
 ```
 
 Every binary exposes the same CLI (`serve`, `upsert`, `write-methods`,
-`export`) and an admin HTTP server with `GET /v1/ctrl/status` returning a
-stable JSON view of `RaftMetrics` (`current_term`, `last_applied_index`,
-`snapshot_index`, `voters`, …) so the orchestrator can wait for specific
-raft events instead of sleeping. `/v1/ctrl/status` lives on **every**
+`export`, `read`) and an admin HTTP server with `GET /v1/ctrl/status`
+returning a stable JSON view of `RaftMetrics` (`current_term`,
+`last_applied_index`, `snapshot_index`, `voters`, …) so the orchestrator
+can wait for specific raft events instead of sleeping. `/v1/ctrl/status` lives on **every**
 binary — it is what lets the orchestrator drive the test from either end,
 regardless of which version is leader.
 
@@ -169,6 +169,19 @@ to replicate cross-version.
 3. Wait for the leader to lead again, and for follower's `last_applied_index`
    to match pre-restart value.
 4. Feed 5 more; wait for follower to apply them.
+5. Feed 5 more through the follower, with the write methods it forwards to
+   the leader through `RaftService.Forward`: `transaction` and `kv-api`.
+   A follower answers `KvTransaction` with the leader's address instead.
+   `transaction` is left out when one version is older than 260312.0.0 and
+   the other is not: since 260312.0.0 the `Forward` reply to it names the
+   reply `KvTransactionReply`, which older versions call `TxnReply`, and
+   neither side decodes the other's. This is a known bug.
+6. Read every key back through the follower with `read --via mget`,
+   `list` and `get`, which it forwards through `RaftService.KvReadV1`. Each
+   read must return exactly what was written: a removed key has no record.
+
+Steps 5 and 6 are the only cross-version check of `Forward` and of the
+forwarded `KvReadV1`; every other test sends its requests to the leader.
 
 A restarted leader of openraft 0.10, as current and v260629.12.0 run, holds
 a new election, so with either as leader this restart triggers a
