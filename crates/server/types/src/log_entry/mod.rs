@@ -23,6 +23,12 @@ use serde::Serialize;
 use crate::Cmd;
 
 /// The application data request type which the `metasrv` works with.
+///
+/// `Serialize` and `Deserialize` exist only because openraft requires them of
+/// its `AppData`, which is why every type a `LogEntry` holds derives them too.
+/// No format uses them: the WAL, the raft protocol and the gRPC API encode the
+/// copies in `databend-meta-storage-types`, `databend-meta-raft-types` and
+/// `databend-meta-grpc-types`, whose golden files pin each format.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
 pub struct LogEntry {
     /// The time in millisecond when this log is proposed by the leader.
@@ -30,7 +36,6 @@ pub struct LogEntry {
     /// State machine depends on clock time to expire values.
     /// The time to use has to be consistent on leader and followers.
     /// Otherwise an `apply` results in different state on leader and followers.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub time_ms: Option<u64>,
 
     /// The action a client want to take.

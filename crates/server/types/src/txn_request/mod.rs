@@ -39,8 +39,6 @@ use txn_condition::ConditionResult;
 pub struct TxnRequest {
     /// Branches evaluated in order, before `condition`; the first whose
     /// predicate holds runs.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[serde(default)]
     pub operations: Vec<ConditionalOperation>,
 
     /// Conditions that must all hold for `if_then` to run.
@@ -174,7 +172,6 @@ pub struct TxnPutRequest {
     pub prev_value: bool,
     /// Absolute expiration, in seconds or milliseconds since the Unix epoch.
     pub expire_at: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub ttl_ms: Option<u64>,
     pub match_seq: Option<u64>,
 }
