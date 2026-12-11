@@ -90,31 +90,36 @@ use crate::store::RaftStore;
 
 const APPEND_V002_CHANNEL_SIZE: usize = 64;
 
+/// Encode `req`, as one request, or as one request per entry if it is larger
+/// than `advisory_message_size`. Each of these follows the entry before it.
 fn split_append_request_v002(
     req: AppendEntriesRequest,
     advisory_message_size: usize,
 ) -> Vec<rpb::AppendRequest> {
-    let full = rpb::AppendRequest::from_raft(req.clone());
+    let full = rpb::AppendRequest::from_raft(req);
 
-    let should_split = !req.entries.is_empty() && full.encoded_len() > advisory_message_size;
+    let should_split = !full.entries.is_empty() && full.encoded_len() > advisory_message_size;
     if !should_split {
         return vec![full];
     }
 
-    (0..req.entries.len())
-        .map(|i| {
-            let prev_log_id = if i == 0 {
-                req.prev_log_id
-            } else {
-                Some(req.entries[i - 1].log_id)
-            };
+    let rpb::AppendRequest {
+        vote,
+        mut prev_log_id,
+        entries,
+        leader_commit,
+    } = full;
 
-            rpb::AppendRequest::from_raft(AppendEntriesRequest {
-                vote: req.vote,
-                prev_log_id,
-                entries: vec![req.entries[i].clone()],
-                leader_commit: req.leader_commit,
-            })
+    entries
+        .into_iter()
+        .map(|entry| {
+            let prev = std::mem::replace(&mut prev_log_id, entry.log_id);
+            rpb::AppendRequest {
+                vote,
+                prev_log_id: prev,
+                entries: vec![entry],
+                leader_commit,
+            }
         })
         .collect()
 }

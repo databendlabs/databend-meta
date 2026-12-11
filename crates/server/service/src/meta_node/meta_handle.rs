@@ -256,13 +256,16 @@ impl<SP: SpawnApi> MetaHandle<SP> {
     ) -> Result<Result<(Option<Endpoint>, TxnReply), Status>, MetaNodeStopped> {
         let histogram_label = request_histogram::label_for_txn(&txn);
         self.request(move |meta_node| {
-            let ent = LogEntry::new(Cmd::Transaction(gt::txn_request_from_pb(txn.clone())));
+            let txn_desc = format!("TxnRequest: {:?}", txn);
+            let n_operations = txn.operations.len();
+
+            let ent = LogEntry::new(Cmd::Transaction(gt::txn_request_from_pb(txn)));
             let forward_req = ForwardRequest::new(1, ForwardRequestBody::Write(ent));
 
             let fu = async move {
                 let (ep, forward_resp) = meta_node
                     .handle_forwardable_request(forward_req)
-                    .log_elapsed_info(format!("TxnRequest: {:?}", txn))
+                    .log_elapsed_info(txn_desc)
                     .inspect_elapsed(|_output, total, _busy| {
                         request_histogram::record(&histogram_label, total);
                     })
@@ -276,7 +279,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
                 let kv_reply: kv_transaction::Reply = applied_state.try_into().map_err(|e| {
                     GrpcHelper::internal_err(InvalidReply::new("expect KvTransactionReply", &e))
                 })?;
-                let txn_reply: TxnReply = gt::txn_reply_to_pb(kv_reply, &txn);
+                let txn_reply: TxnReply = gt::txn_reply_to_pb(kv_reply, n_operations);
 
                 Ok((ep, txn_reply))
             };
