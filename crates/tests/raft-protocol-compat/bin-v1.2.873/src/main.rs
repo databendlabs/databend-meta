@@ -14,12 +14,13 @@
 
 //! Standalone binary for backward-compatibility testing of databend-meta.
 //!
-//! Provides four subcommands:
+//! Provides five subcommands:
 //! - `serve`  — Start a MetaNode + gRPC server + admin HTTP (for trigger_snapshot)
 //! - `upsert` — Write a single KV pair, or delete a key with `--delete`, via gRPC client,
 //!   through the RPC `--via` names
 //! - `write-methods` — Print the `--via` values this version supports, one per line
 //! - `export` — Export state machine data via gRPC and print JSON lines to stdout
+//! - `read` — Read keys through `KvReadV1` and print one JSON line per record
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -31,7 +32,11 @@ use clap::ValueEnum;
 use databend_meta::api::GrpcServer;
 use databend_meta::configs;
 use databend_meta::meta_node::meta_worker::MetaWorker;
+use databend_meta_client::GetKVReq;
+use databend_meta_client::ListKVReq;
+use databend_meta_client::MGetKVReq;
 use databend_meta_client::MetaGrpcClient;
+use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_client::MetaGrpcReq;
 use databend_meta_runtime_api::RuntimeApi;
 use databend_meta_runtime_api::TokioRuntime;
@@ -59,6 +64,7 @@ enum Commands {
     Upsert(UpsertArgs),
     WriteMethods,
     Export(ExportArgs),
+    Read(ReadArgs),
 }
 
 #[derive(Parser)]
@@ -158,6 +164,29 @@ struct ExportArgs {
     grpc_api_address: String,
 }
 
+#[derive(Parser)]
+struct ReadArgs {
+    #[arg(long)]
+    grpc_api_address: String,
+
+    /// The request of `KvReadV1` to send.
+    #[arg(long, value_enum)]
+    via: ReadVia,
+
+    /// The key to get, the keys to mget, or the prefix to list.
+    #[arg(long = "key", required = true)]
+    keys: Vec<String>,
+}
+
+/// The reads of `KvReadV1`, named after the request. A node that is not the
+/// leader forwards each one to the leader through `RaftService.KvReadV1`.
+#[derive(Clone, Copy, ValueEnum)]
+enum ReadVia {
+    Get,
+    Mget,
+    List,
+}
+
 fn main() {
     let cli = Cli::parse();
 
@@ -168,6 +197,7 @@ fn main() {
             Commands::Upsert(args) => run_upsert(args).await,
             Commands::WriteMethods => run_write_methods(),
             Commands::Export(args) => run_export(args).await,
+            Commands::Read(args) => run_read(args).await,
         }
     })
     .expect("Command failed");
@@ -411,6 +441,55 @@ async fn run_export(args: ExportArgs) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+/// Send one `KvReadV1` request and print each record it streams back as a
+/// JSON line `[key, value]`, with `value` the record's data as a string, or
+/// `null` for a key that `get` or `mget` finds no record of.
+async fn run_read(args: ReadArgs) -> anyhow::Result<()> {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("WARN")).init();
+
+    let client = MetaGrpcClient::<TokioRuntime>::try_create(
+        vec![args.grpc_api_address],
+        databend_meta_version::semver().clone(),
+        "root",
+        "xxx",
+        Some(Duration::from_secs(10)),
+        Some(Duration::from_secs(10)),
+        None,
+    )?;
+
+    let req = match args.via {
+        ReadVia::Get => MetaGrpcReadReq::GetKV(GetKVReq {
+            key: one_key(args.keys)?,
+        }),
+        ReadVia::Mget => MetaGrpcReadReq::MGetKV(MGetKVReq { keys: args.keys }),
+        ReadVia::List => MetaGrpcReadReq::ListKV(ListKVReq {
+            prefix: one_key(args.keys)?,
+        }),
+    };
+
+    let mut established = client.make_established_client().await?;
+    let resp = established.kv_read_v1(req.to_raft_request()?).await?;
+
+    let mut stream = resp.into_inner();
+    while let Some(item) = stream.next().await {
+        let item = item?;
+        let value = item
+            .value
+            .map(|v| String::from_utf8_lossy(&v.data).into_owned());
+        println!("{}", serde_json::to_string(&(item.key, value))?);
+    }
+
+    Ok(())
+}
+
+/// The only key of `--key`, which `get` and `list` take one of.
+fn one_key(keys: Vec<String>) -> anyhow::Result<String> {
+    let [key]: [String; 1] = keys
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("get and list take exactly one --key"))?;
+    Ok(key)
 }
 
 fn parse_host_port(addr: &str) -> anyhow::Result<(String, u16)> {

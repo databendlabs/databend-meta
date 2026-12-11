@@ -100,6 +100,20 @@ OLD_VERSIONS: list[str] = sorted(v for v in BINARIES if v != CURRENT_VERSION)
 # supports with `write-methods`; this order is the rotation order.
 WRITE_METHODS: list[str] = ["transaction", "kv-api", "kv-transaction"]
 
+# The write methods whose RPC a node that is not the leader forwards to the
+# leader, through `RaftService.Forward`. Such a node answers `KvTransaction`
+# with the leader's address instead, for the client to retry there.
+FORWARDED_WRITE_METHODS: frozenset[str] = frozenset(["transaction", "kv-api"])
+
+# The version from which `AppliedState` names the reply of a transaction
+# `KvTransactionReply`; earlier versions name it `TxnReply`. Neither side
+# decodes the other's name, so a `transaction` write forwarded between
+# versions on either side of it fails. That is a known bug, not covered here.
+TXN_REPLY_RENAMED_IN = (260312, 0, 0)
+
+# The prefix of every key that `Node.feed_data()` writes.
+KEY_PREFIX = "test_key_"
+
 # TTL of every other round of writes: long enough that no record expires
 # during a test, so records with and without expiration metadata both cross
 # versions.
@@ -128,6 +142,25 @@ def common_write_methods(versions: Iterable[str]) -> list[str]:
     """
     versions = list(versions)
     return [m for m in WRITE_METHODS if all(m in write_methods_of(v) for v in versions)]
+
+
+def names_kv_transaction_reply(version: str) -> bool:
+    """Whether `version` names the reply of a transaction
+    `KvTransactionReply`; see `TXN_REPLY_RENAMED_IN`."""
+    if version == "current":
+        return True
+    release = tuple(int(x) for x in version.removeprefix("v").split("."))
+    return release >= TXN_REPLY_RENAMED_IN
+
+
+def forwarded_write_methods(methods: list[str], versions: Iterable[str]) -> list[str]:
+    """The methods of `methods` that a follower forwards to the leader, and
+    whose reply every version in `versions` decodes."""
+    same_reply = len({names_kv_transaction_reply(v) for v in versions}) == 1
+    return [
+        m for m in methods
+        if m in FORWARDED_WRITE_METHODS and (m != "transaction" or same_reply)
+    ]
 
 
 def write_plan(i: int, methods: list[str]) -> tuple[str, Optional[int]]:
@@ -416,7 +449,7 @@ class Node:
         )
         fed = Fed()
         for i in indices:
-            key = f"test_key_{i}"
+            key = f"{KEY_PREFIX}{i}"
             value = f"test_value_{i}_data"
             via, ttl_ms = write_plan(i, methods)
             self.upsert(key, value, via, ttl_ms)
@@ -424,8 +457,8 @@ class Node:
 
         for i in expiring:
             via, _ = write_plan(i, methods)
-            self.upsert(f"test_key_{i}", f"test_value_{i}_data", via, EXPIRE_TTL_MS)
-            fed.remove(f"test_key_{i}")
+            self.upsert(f"{KEY_PREFIX}{i}", f"test_value_{i}_data", via, EXPIRE_TTL_MS)
+            fed.remove(f"{KEY_PREFIX}{i}")
         if expiring:
             # A rewritten key expires at its proposal time plus
             # `EXPIRE_TTL_MS`, and only an entry stamped later than that
@@ -437,9 +470,38 @@ class Node:
 
         for i in deleting:
             via, _ = write_plan(i, methods)
-            self.upsert(f"test_key_{i}", None, via)
-            fed.remove(f"test_key_{i}")
+            self.upsert(f"{KEY_PREFIX}{i}", None, via)
+            fed.remove(f"{KEY_PREFIX}{i}")
         return fed
+
+    def read(self, via: str, keys: list[str]) -> dict[str, Optional[str]]:
+        """Read through the binary's `read` subcommand, which sends one
+        `KvReadV1` request to this node.
+
+        `via` is `get` or `list`, with one key or prefix in `keys`, or `mget`.
+        Returns each record the node streams back, as key and value; a key
+        that `get` or `mget` finds no record of has the value None.
+        """
+        cmd = [
+            str(self.binary),
+            "read",
+            "--grpc-api-address", self.grpc_addr,
+            "--via", via,
+        ]
+        for key in keys:
+            cmd += ["--key", key]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            step(self.role, f"read FAILED via={via} keys={keys}")
+            print(f"          stdout: {result.stdout}")
+            print(f"          stderr: {result.stderr}")
+            raise RuntimeError(f"read failed on {self.role} via={via}")
+
+        got: dict[str, Optional[str]] = {}
+        for line in result.stdout.splitlines():
+            key, value = json.loads(line)
+            got[key] = value
+        return got
 
     def export(self, output: Path) -> None:
         """Export state machine data via the binary's `export` subcommand."""
@@ -695,6 +757,50 @@ def assert_kv_present(
         "verify",
         f"{export_path.name}: {len(expected)}/{len(expected)} expected keys present{where} ✓",
     )
+
+
+def assert_read(
+    what: str,
+    got: dict[str, Optional[str]],
+    want: dict[str, Optional[str]],
+) -> None:
+    """Assert that a read returned exactly the records of `want`.
+
+    Unlike `assert_kv_present()`, the check goes both ways: a key the read
+    must not return, such as a removed one, fails it too.
+    """
+    missing = sorted(k for k in want if k not in got)
+    unexpected = sorted(k for k in got if k not in want)
+    wrong = [(k, want[k], got[k]) for k in sorted(want) if k in got and got[k] != want[k]]
+    if missing or unexpected or wrong:
+        raise AssertionError(
+            f"{what} mismatch:\n"
+            f"  missing keys: {missing}\n"
+            f"  unexpected keys: {unexpected}\n"
+            f"  value mismatches (key, want, got): {wrong}"
+        )
+    step("verify", f"{what}: {len(want)} records as written ✓")
+
+
+def check_forwarded_reads(node: Node, fed: Fed) -> None:
+    """Read everything `fed` wrote through `node`, with each request of
+    `KvReadV1`.
+
+    `node` is not the leader, so it forwards each request to the leader
+    through `RaftService.KvReadV1`, and passes back the records the leader
+    streams: the two versions must agree on both. A removed key reads as no
+    record: `get` and `mget` return it with None, and `list` leaves it out.
+    """
+    if not fed.values or not fed.removed:
+        raise ValueError("a forwarded read needs a key that exists and one that was removed")
+
+    keys = sorted(fed.values) + sorted(fed.removed)
+    want = {k: fed.values.get(k) for k in keys}
+
+    assert_read(f"{node.role} mget", node.read("mget", keys), want)
+    assert_read(f"{node.role} list", node.read("list", [KEY_PREFIX]), dict(fed.values))
+    for key in [min(fed.values), min(fed.removed)]:
+        assert_read(f"{node.role} get {key}", node.read("get", [key]), {key: want[key]})
 
 
 def read_snapshot_section(export_path: Path) -> tuple[dict[str, dict], dict[str, list[tuple[int, int]]]]:
@@ -1089,6 +1195,13 @@ class RestartReplication(TestCase):
     follower — exercising AppendEntries against state loaded from disk.
     Run in both directions so log decoding is exercised on each version.
 
+    It then writes and reads through the follower, which forwards each
+    request to the leader of the other version: the writes through
+    `RaftService.Forward`, the reads through `RaftService.KvReadV1`. No other
+    test sends a request to a node that is not the leader. A `transaction`
+    write is left out between versions on either side of
+    `TXN_REPLY_RENAMED_IN`, whose `Forward` replies do not decode.
+
     Note: a restarted leader of openraft 0.10, as current and v260629.12.0
     run, holds a new election, so with either as leader the restart triggers
     a cross-version RequestVote. A leader on an earlier openraft resumes
@@ -1133,6 +1246,12 @@ class RestartReplication(TestCase):
             lambda s: (s["last_applied_index"] or 0) >= pre_restart_applied + 5,
             "follower received cross-version AppendEntries for post-restart writes",
         )
+
+        # The follower forwards these writes and reads to the leader.
+        versions = [ctx.leader_version, ctx.follower_version]
+        forwarded = forwarded_write_methods(ctx.write_methods(), versions)
+        fed.update(ctx.follower.feed_data(range(10, 15), forwarded))
+        check_forwarded_reads(ctx.follower, fed)
         return fed
 
 
