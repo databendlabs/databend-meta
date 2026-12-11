@@ -377,7 +377,7 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
                 .await
                 .map_err(GrpcHelper::internal_err)?;
 
-            let strm = strm.map_ok(|item| RaftStreamItem::from(item.into_option_pair()));
+            let strm = strm.map_ok(RaftStreamItem::from);
 
             let mut resp = Response::new(strm.boxed() as Self::KvReadV1Stream);
             GrpcHelper::add_response_meta_leader(&mut resp, endpoint.as_ref());

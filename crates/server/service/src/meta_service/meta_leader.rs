@@ -54,6 +54,7 @@ use crate::meta_service::meta_operation_error::MetaOperationError;
 use crate::metrics::ProposalPending;
 use crate::metrics::server_metrics;
 use crate::request_handling::Handler;
+use crate::request_handling::ReadItem;
 use crate::store::RaftStore;
 
 /// The container of APIs of the leader in a meta service cluster.
@@ -128,7 +129,7 @@ impl<SP: SpawnApi> Handler<ReadRequest> for MetaLeader<'_, SP> {
     async fn handle(
         &self,
         req: ForwardRequest<ReadRequest>,
-    ) -> Result<BoxStream<StreamItem>, MetaOperationError> {
+    ) -> Result<BoxStream<ReadItem>, MetaOperationError> {
         let id = self.sto.id;
         debug!("id={} handle(ReadRequest): {:?}", id, req);
 
@@ -140,7 +141,7 @@ impl<SP: SpawnApi> Handler<ReadRequest> for MetaLeader<'_, SP> {
                     MetaOperationError::from(MetaDataReadError::new("get_kv", &req.key, &e))
                 })?;
 
-                let item = StreamItem::from((req.key.clone(), v));
+                let item = (req.key.clone(), v);
                 Ok(futures::stream::iter([Ok(item)]).boxed())
             }
 
@@ -148,10 +149,7 @@ impl<SP: SpawnApi> Handler<ReadRequest> for MetaLeader<'_, SP> {
                 let keys = futures::stream::iter(req.keys).map(Ok).boxed();
                 let strm = sm.get_many_kv(keys);
 
-                Ok(strm
-                    .map_ok(StreamItem::from)
-                    .map_err(|e| Status::internal(e.to_string()))
-                    .boxed())
+                Ok(strm.map_err(|e| Status::internal(e.to_string())).boxed())
             }
 
             ReadRequest::ListKV(req) => {
@@ -160,7 +158,7 @@ impl<SP: SpawnApi> Handler<ReadRequest> for MetaLeader<'_, SP> {
                 })?;
 
                 Ok(strm
-                    .map_ok(StreamItem::from)
+                    .map_ok(|(key, value)| (key, Some(value)))
                     .map_err(|e| Status::internal(e.to_string()))
                     .boxed())
             }

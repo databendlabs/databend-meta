@@ -66,6 +66,7 @@ use crate::meta_node::errors::MetaNodeStopped;
 use crate::meta_node::meta_node_status::MetaNodeStatus;
 use crate::meta_node::request_handler_error::ForwardRequestError;
 use crate::meta_service::MetaNode;
+use crate::request_handling::ReadItem;
 
 pub type BoxFuture<T = ()> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 pub type MetaFnOnce<Arg, Ret> = Box<dyn FnOnce(Arg) -> BoxFuture<Ret> + Send + 'static>;
@@ -164,7 +165,7 @@ impl<SP: SpawnApi> MetaHandle<SP> {
         Result<
             (
                 Option<Endpoint>,
-                BoxStream<'static, Result<StreamItem, Status>>,
+                BoxStream<'static, Result<ReadItem, Status>>,
             ),
             Status,
         >,

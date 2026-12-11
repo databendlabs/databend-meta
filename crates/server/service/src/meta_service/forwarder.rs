@@ -14,7 +14,6 @@
 
 //! Forward request to another node
 
-use databend_meta_proto::protobuf::StreamItem;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::MetaNetworkError;
 use databend_meta_types::raft_types::NodeId;
@@ -33,6 +32,7 @@ use crate::raft_client::SecretRaftServiceClient;
 use crate::raft_client::connect_raft_service;
 use crate::raft_transport::RaftPeerTarget;
 use crate::request_handling::Forwarder;
+use crate::request_handling::ReadItem;
 use crate::store::RaftStore;
 
 /// Handle a request locally if it is leader. Otherwise, forward it to the leader.
@@ -107,7 +107,7 @@ impl<SP: SpawnApi> Forwarder<ReadRequest> for MetaForwarder<'_, SP> {
         &self,
         target: NodeId,
         req: ForwardRequest<ReadRequest>,
-    ) -> Result<BoxStream<StreamItem>, ForwardRPCError> {
+    ) -> Result<BoxStream<ReadItem>, ForwardRPCError> {
         debug!("forward ReadRequest to: {} {:?}", target, req);
 
         let (peer, mut client) = self.new_raft_client(&target).await?;
@@ -116,11 +116,7 @@ impl<SP: SpawnApi> Forwarder<ReadRequest> for MetaForwarder<'_, SP> {
             MetaNetworkError::from(e).add_context(format!("target: {}, endpoint: {}", target, peer))
         })?;
 
-        // The leader sends `RaftStreamItem`; the client of `MetaService`
-        // receives `StreamItem`, with the same encoding.
-        let strm = strm
-            .into_inner()
-            .map_ok(|item| StreamItem::from(item.into_option_pair()));
+        let strm = strm.into_inner().map_ok(|item| item.into_option_pair());
         Ok(Box::pin(strm))
     }
 }

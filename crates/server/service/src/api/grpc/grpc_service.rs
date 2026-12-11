@@ -278,7 +278,8 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
         let res = meta_handle.handle_kv_read_v1(req.clone()).await?;
 
         network_metrics::incr_request_result(res.is_ok());
-        res
+        let (endpoint, strm) = res?;
+        Ok((endpoint, strm.map_ok(StreamItem::from).boxed()))
     }
 
     #[fastrace::trace]
