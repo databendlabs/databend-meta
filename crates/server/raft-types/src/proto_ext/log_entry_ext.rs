@@ -32,16 +32,17 @@ use crate::protobuf as pb;
 
 impl pb::LogEntry {
     pub fn from_raft(entry: raft_types::Entry) -> pb::LogEntry {
-        let log_id = Some(pb::LogId::from(entry.log_id));
+        let raft_types::Entry { log_id, payload } = entry;
+        let log_id = Some(pb::LogId::from(log_id));
 
-        match entry.payload {
+        match payload {
             EntryPayload::Blank => pb::LogEntry {
                 log_id,
                 proposed_at_ms: None,
                 cmd: None,
             },
-            EntryPayload::Normal(log_entry) => {
-                let cmd = match log_entry.cmd {
+            EntryPayload::Normal(LogEntry { time_ms, cmd }) => {
+                let cmd = match cmd {
                     Cmd::AddNode {
                         node_id,
                         node,
@@ -63,7 +64,7 @@ impl pb::LogEntry {
                 };
                 pb::LogEntry {
                     log_id,
-                    proposed_at_ms: log_entry.time_ms,
+                    proposed_at_ms: time_ms,
                     cmd: Some(cmd),
                 }
             }
@@ -76,38 +77,47 @@ impl pb::LogEntry {
     }
 
     pub fn try_into_raft(self) -> Result<raft_types::Entry, String> {
-        let log_id = self
-            .log_id
+        let pb::LogEntry {
+            log_id,
+            proposed_at_ms,
+            cmd,
+        } = self;
+
+        let log_id = log_id
             .map(Into::into)
             .ok_or_else(|| "LogEntry missing log_id".to_string())?;
 
-        let payload = match self.cmd {
+        let payload = match cmd {
             None => EntryPayload::Blank,
             Some(pb::log_entry::Cmd::Membership(m)) => {
                 EntryPayload::Membership(m.try_into().map_err(|e: String| e)?)
             }
             Some(cmd) => {
                 let native_cmd = match cmd {
-                    pb::log_entry::Cmd::AddNode(c) => Cmd::AddNode {
-                        node_id: c.node_id,
-                        node: c
-                            .node
+                    pb::log_entry::Cmd::AddNode(pb::CmdAddNode {
+                        node_id,
+                        node,
+                        overriding,
+                    }) => Cmd::AddNode {
+                        node_id,
+                        node: node
                             .map(pb::Node::to_node)
                             .ok_or_else(|| "CmdAddNode missing node".to_string())?,
-                        overriding: c.overriding,
+                        overriding,
                     },
-                    pb::log_entry::Cmd::RemoveNode(c) => Cmd::RemoveNode { node_id: c.node_id },
-                    pb::log_entry::Cmd::SetFeature(c) => Cmd::SetFeature {
-                        feature: c.feature,
-                        enable: c.enable,
-                    },
+                    pb::log_entry::Cmd::RemoveNode(pb::CmdRemoveNode { node_id }) => {
+                        Cmd::RemoveNode { node_id }
+                    }
+                    pb::log_entry::Cmd::SetFeature(pb::CmdSetFeature { feature, enable }) => {
+                        Cmd::SetFeature { feature, enable }
+                    }
                     pb::log_entry::Cmd::UpsertKv(c) => Cmd::UpsertKV(upsert_kv_from_pb(c)?),
                     pb::log_entry::Cmd::Transaction(txn) => Cmd::Transaction(txn.into()),
                     pb::log_entry::Cmd::KvTransaction(req) => Cmd::KvTransaction(req.into()),
                     pb::log_entry::Cmd::Membership(_) => unreachable!(),
                 };
                 EntryPayload::Normal(LogEntry {
-                    time_ms: self.proposed_at_ms,
+                    time_ms: proposed_at_ms,
                     cmd: native_cmd,
                 })
             }
@@ -130,10 +140,12 @@ fn match_seq_to_pb(seq: MatchSeq) -> pb::MatchSeq {
 }
 
 fn match_seq_from_pb(p: pb::MatchSeq) -> MatchSeq {
-    if p.ge {
-        MatchSeq::GE(p.value)
+    let pb::MatchSeq { ge, value } = p;
+
+    if ge {
+        MatchSeq::GE(value)
     } else {
-        MatchSeq::Exact(p.value)
+        MatchSeq::Exact(value)
     }
 }
 
@@ -155,29 +167,44 @@ fn value_from_pb(value: Option<Vec<u8>>) -> Operation<Vec<u8>> {
 }
 
 fn upsert_kv_to_pb(u: UpsertKV) -> pb::CmdUpsertKv {
-    let (expire_at, ttl_ms) = match u.value_meta {
+    let UpsertKV {
+        key,
+        seq,
+        value,
+        value_meta,
+    } = u;
+
+    let (expire_at, ttl_ms) = match value_meta {
         Some(m) => (m.expire_at(), m.ttl().map(|i| i.millis())),
         None => (None, None),
     };
     pb::CmdUpsertKv {
-        key: u.key,
-        seq: Some(match_seq_to_pb(u.seq)),
-        value: value_to_pb(u.value),
+        key,
+        seq: Some(match_seq_to_pb(seq)),
+        value: value_to_pb(value),
         expire_at,
         ttl_ms,
     }
 }
 
 fn upsert_kv_from_pb(p: pb::CmdUpsertKv) -> Result<UpsertKV, String> {
-    let seq = p.seq.ok_or_else(|| "CmdUpsertKV missing seq".to_string())?;
-    let value_meta = match (p.expire_at, p.ttl_ms) {
+    let pb::CmdUpsertKv {
+        key,
+        seq,
+        value,
+        expire_at,
+        ttl_ms,
+    } = p;
+
+    let seq = seq.ok_or_else(|| "CmdUpsertKV missing seq".to_string())?;
+    let value_meta = match (expire_at, ttl_ms) {
         (None, None) => None,
         (e, t) => Some(MetaSpec::new(e, t.map(Interval::from_millis))),
     };
     Ok(UpsertKV {
-        key: p.key,
+        key,
         seq: match_seq_from_pb(seq),
-        value: value_from_pb(p.value),
+        value: value_from_pb(value),
         value_meta,
     })
 }

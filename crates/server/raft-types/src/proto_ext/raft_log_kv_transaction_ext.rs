@@ -224,38 +224,63 @@ impl From<Operation> for pb::RaftLogTxnOp {
     fn from(op: Operation) -> Self {
         use raft_log_txn_op::Request;
 
+        // Each in-memory struct is destructured in full, so a field added to
+        // one does not compile until it is sent or knowingly dropped.
         let request = match op {
-            Operation::Get(g) => Request::Get(pb::RaftLogTxnGetRequest { key: g.key }),
-            Operation::Put(p) => Request::Put(pb::RaftLogTxnPutRequest {
-                key: p.target.key,
-                value: p.payload.value,
-                prev_value: true,
-                expire_at: p.payload.expire_at_ms,
-                ttl_ms: p.payload.ttl_ms,
-                match_seq: p.target.match_seq,
-            }),
-            Operation::Delete(d) => Request::Delete(pb::RaftLogTxnDeleteRequest {
-                key: d.target.key,
-                prev_value: true,
-                match_seq: d.target.match_seq,
-            }),
-            Operation::DeleteByPrefix(d) => {
-                Request::DeleteByPrefix(pb::RaftLogTxnDeleteByPrefixRequest { prefix: d.prefix })
+            Operation::Get(operation::Get { key }) => {
+                Request::Get(pb::RaftLogTxnGetRequest { key })
             }
-            Operation::FetchIncreaseU64(f) => {
-                Request::FetchIncreaseU64(pb::RaftLogFetchIncreaseU64 {
-                    key: f.target.key,
-                    match_seq: f.target.match_seq,
-                    delta: f.delta,
-                    max_value: f.floor,
-                })
+            Operation::Put(operation::Put {
+                target: operation::KeyLookup { key, match_seq },
+                payload:
+                    operation::Payload {
+                        value,
+                        expire_at_ms,
+                        ttl_ms,
+                    },
+            }) => Request::Put(pb::RaftLogTxnPutRequest {
+                key,
+                value,
+                prev_value: true,
+                expire_at: expire_at_ms,
+                ttl_ms,
+                match_seq,
+            }),
+            Operation::Delete(operation::Delete {
+                target: operation::KeyLookup { key, match_seq },
+            }) => Request::Delete(pb::RaftLogTxnDeleteRequest {
+                key,
+                prev_value: true,
+                match_seq,
+            }),
+            Operation::DeleteByPrefix(operation::DeleteByPrefix { prefix }) => {
+                Request::DeleteByPrefix(pb::RaftLogTxnDeleteByPrefixRequest { prefix })
             }
-            Operation::PutSequential(p) => Request::PutSequential(pb::RaftLogPutSequential {
-                prefix: p.prefix,
-                sequence_key: p.sequence_key,
-                value: p.payload.value,
-                expires_at_ms: p.payload.expire_at_ms,
-                ttl_ms: p.payload.ttl_ms,
+            Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
+                target: operation::KeyLookup { key, match_seq },
+                delta,
+                floor,
+            }) => Request::FetchIncreaseU64(pb::RaftLogFetchIncreaseU64 {
+                key,
+                match_seq,
+                delta,
+                max_value: floor,
+            }),
+            Operation::PutSequential(operation::PutSequential {
+                prefix,
+                sequence_key,
+                payload:
+                    operation::Payload {
+                        value,
+                        expire_at_ms,
+                        ttl_ms,
+                    },
+            }) => Request::PutSequential(pb::RaftLogPutSequential {
+                prefix,
+                sequence_key,
+                value,
+                expires_at_ms: expire_at_ms,
+                ttl_ms,
             }),
         };
 
@@ -271,27 +296,61 @@ impl From<pb::RaftLogTxnOp> for Operation {
 
         let pb::RaftLogTxnOp { request } = op;
 
+        // `prev_value` has no in-memory counterpart: the reply always holds
+        // the previous value.
         match request {
-            Some(Request::Get(g)) => Operation::get(g.key),
-            Some(Request::Put(p)) => Operation::Put(operation::Put {
-                target: operation::KeyLookup::new(p.key, p.match_seq),
-                payload: operation::Payload::new(p.value, p.expire_at, p.ttl_ms),
-            }),
-            Some(Request::Delete(d)) => Operation::Delete(operation::Delete {
-                target: operation::KeyLookup::new(d.key, d.match_seq),
-            }),
-            Some(Request::DeleteByPrefix(d)) => Operation::delete_by_prefix(d.prefix),
-            Some(Request::FetchIncreaseU64(f)) => {
-                Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
-                    target: operation::KeyLookup::new(f.key, f.match_seq),
-                    delta: f.delta,
-                    floor: f.max_value,
-                })
+            Some(Request::Get(pb::RaftLogTxnGetRequest { key })) => {
+                Operation::Get(operation::Get { key })
             }
-            Some(Request::PutSequential(p)) => Operation::PutSequential(operation::PutSequential {
-                prefix: p.prefix,
-                sequence_key: p.sequence_key,
-                payload: operation::Payload::new(p.value, p.expires_at_ms, p.ttl_ms),
+            Some(Request::Put(pb::RaftLogTxnPutRequest {
+                key,
+                value,
+                prev_value: _,
+                expire_at,
+                ttl_ms,
+                match_seq,
+            })) => Operation::Put(operation::Put {
+                target: operation::KeyLookup { key, match_seq },
+                payload: operation::Payload {
+                    value,
+                    expire_at_ms: expire_at,
+                    ttl_ms,
+                },
+            }),
+            Some(Request::Delete(pb::RaftLogTxnDeleteRequest {
+                key,
+                prev_value: _,
+                match_seq,
+            })) => Operation::Delete(operation::Delete {
+                target: operation::KeyLookup { key, match_seq },
+            }),
+            Some(Request::DeleteByPrefix(pb::RaftLogTxnDeleteByPrefixRequest { prefix })) => {
+                Operation::DeleteByPrefix(operation::DeleteByPrefix { prefix })
+            }
+            Some(Request::FetchIncreaseU64(pb::RaftLogFetchIncreaseU64 {
+                key,
+                match_seq,
+                delta,
+                max_value,
+            })) => Operation::FetchIncreaseU64(operation::FetchIncreaseU64 {
+                target: operation::KeyLookup { key, match_seq },
+                delta,
+                floor: max_value,
+            }),
+            Some(Request::PutSequential(pb::RaftLogPutSequential {
+                prefix,
+                sequence_key,
+                value,
+                expires_at_ms,
+                ttl_ms,
+            })) => Operation::PutSequential(operation::PutSequential {
+                prefix,
+                sequence_key,
+                payload: operation::Payload {
+                    value,
+                    expire_at_ms: expires_at_ms,
+                    ttl_ms,
+                },
             }),
 
             None => {
