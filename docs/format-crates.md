@@ -22,8 +22,8 @@ conversions to the in-memory types.
 - **JSON in `grpc-types` (`gt::`):** the legacy `KvApi` request and reply, and
   the `KvReadV1` request.
 - **Conversions in `grpc-types`:** `txn_request_from_pb`,
-  `kv_transaction_from_pb`, `kv_transaction_reply_to_pb` and
-  `txn_reply_to_pb`.
+  `kv_transaction_from_pb`, `kv_transaction_reply_to_pb`, `txn_reply_to_pb`
+  and `txn_reply_by_path`.
 - **Conversions in `databend-meta-proto` (`src/proto_ext/`):** between the
   protobuf `SeqV`, `KvMeta`, `StreamItem` and `WatchResponse` and the
   in-memory records they carry. The client uses them too.
@@ -48,7 +48,9 @@ the raft JSON types.
   Its conversions are in `src/proto_ext/`.
 - **JSON (`rft::`):** the `Forward` request and reply, the forwarded
   `KvReadV1`, the legacy `AppendEntries` request, and `Commit.sys_data` of
-  `InstallSnapshotV004`.
+  `InstallSnapshotV004`. The `Forward` reply also decodes
+  `AppliedState::TxnReply`, which leaders before 260312.0.0 send for a
+  transaction, and which this version never sends.
 - **Exceptions:** two parts of the raft JSON still carry the serde of types
   defined outside `raft-types`, so a change to those types changes the format
   without an edit to `raft-types`:

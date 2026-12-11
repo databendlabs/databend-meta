@@ -36,6 +36,7 @@ use databend_meta_types::LogEntry;
 use databend_meta_types::MetaAPIError;
 use databend_meta_types::Operation;
 use databend_meta_types::UpsertKV;
+use databend_meta_types::kv_transaction;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::NodeId;
 use databend_meta_types::txn_request::UNKNOWN_OPERATION;
@@ -288,9 +289,58 @@ pub enum ForwardResponse {
     Leave(()),
     AppliedState(AppliedState),
 
+    /// The reply of a leader of a version before 260312.0.0 to a forwarded
+    /// `Cmd::Transaction`. This version decodes it and never sends it.
+    LegacyTxnReply(LegacyTxnReply),
+
     GetKV(GetKVReply),
     MGetKV(MGetKVReply),
     ListKV(ListKVReply),
+}
+
+/// The reply to `Cmd::Transaction` of a leader of a version before 260312.0.0.
+///
+/// Those versions name the branch that ran by `success` and
+/// `execution_path`, as `MetaService.Transaction` returns them, instead of by
+/// its index, so the reply converts to no `kv_transaction::Reply` without the
+/// request it answers. The follower passes it to the client as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyTxnReply {
+    pub success: bool,
+    pub responses: Vec<kv_transaction::OpResponse>,
+    pub execution_path: String,
+}
+
+impl From<rft::TxnReply> for LegacyTxnReply {
+    fn from(v: rft::TxnReply) -> Self {
+        let rft::TxnReply {
+            success,
+            responses,
+            execution_path,
+        } = v;
+
+        Self {
+            success,
+            responses: responses.into_iter().map(Into::into).collect(),
+            execution_path,
+        }
+    }
+}
+
+impl From<LegacyTxnReply> for rft::TxnReply {
+    fn from(v: LegacyTxnReply) -> Self {
+        let LegacyTxnReply {
+            success,
+            responses,
+            execution_path,
+        } = v;
+
+        Self {
+            success,
+            responses: responses.into_iter().map(Into::into).collect(),
+            execution_path,
+        }
+    }
 }
 
 impl ForwardResponse {
@@ -457,6 +507,9 @@ impl From<ForwardResponse> for rft::ForwardResponse {
             ForwardResponse::Join(()) => Self::Join(()),
             ForwardResponse::Leave(()) => Self::Leave(()),
             ForwardResponse::AppliedState(state) => Self::AppliedState(state.into()),
+            ForwardResponse::LegacyTxnReply(reply) => {
+                Self::AppliedState(rft::AppliedState::TxnReply(reply.into()))
+            }
             ForwardResponse::GetKV(v) => Self::GetKV(v.map(Into::into)),
             ForwardResponse::MGetKV(vs) => {
                 Self::MGetKV(vs.into_iter().map(|v| v.map(Into::into)).collect())
@@ -476,7 +529,10 @@ impl From<rft::ForwardResponse> for ForwardResponse {
             R::Pong => Self::Pong,
             R::Join(()) => Self::Join(()),
             R::Leave(()) => Self::Leave(()),
-            R::AppliedState(state) => Self::AppliedState(state.into()),
+            R::AppliedState(state) => match AppliedState::try_from(state) {
+                Ok(state) => Self::AppliedState(state),
+                Err(reply) => Self::LegacyTxnReply(reply.into()),
+            },
             R::GetKV(v) => Self::GetKV(v.map(Into::into)),
             R::MGetKV(vs) => Self::MGetKV(vs.into_iter().map(|v| v.map(Into::into)).collect()),
             R::ListKV(kvs) => Self::ListKV(kvs.into_iter().map(|(k, v)| (k, v.into())).collect()),

@@ -15,6 +15,7 @@
 use crate::Change;
 use crate::KvTransactionReply;
 use crate::Node;
+use crate::TxnReply;
 
 /// The result of applying a raft log entry, as the leader's `Forward` reply
 /// carries it. Copies the serde shape of `databend_meta_types::AppliedState`.
@@ -28,6 +29,10 @@ pub enum AppliedState {
     KV(Change),
 
     KvTransactionReply(KvTransactionReply),
+
+    /// The reply to `Cmd::Transaction` from a leader of a version before
+    /// 260312.0.0. This version decodes it and never sends it.
+    TxnReply(TxnReply),
 
     None,
 }
@@ -48,16 +53,23 @@ impl From<databend_meta_types::AppliedState> for AppliedState {
     }
 }
 
-impl From<AppliedState> for databend_meta_types::AppliedState {
-    fn from(v: AppliedState) -> Self {
-        match v {
+/// The in-memory state, or the error that holds an [`AppliedState::TxnReply`],
+/// which has no in-memory form: the reply it converts to depends on the request
+/// it answers.
+impl TryFrom<AppliedState> for databend_meta_types::AppliedState {
+    type Error = TxnReply;
+
+    fn try_from(v: AppliedState) -> Result<Self, TxnReply> {
+        let state = match v {
             AppliedState::Node { prev, result } => Self::Node {
                 prev: prev.map(Into::into),
                 result: result.map(Into::into),
             },
             AppliedState::KV(change) => Self::KV(change.into()),
             AppliedState::KvTransactionReply(reply) => Self::KvTransactionReply(reply.into()),
+            AppliedState::TxnReply(reply) => return Err(reply),
             AppliedState::None => Self::None,
-        }
+        };
+        Ok(state)
     }
 }

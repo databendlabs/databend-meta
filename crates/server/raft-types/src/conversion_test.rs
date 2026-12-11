@@ -22,6 +22,7 @@
 
 use std::fmt::Debug;
 
+use databend_meta_types::AppliedState;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::StoredMembership;
 use databend_meta_types::raft_types::new_log_id;
@@ -72,7 +73,11 @@ fn test_converts_without_loss() {
     check::<_, rft::LogEntry>("log_entry", corpus::log_entries());
 
     check::<_, rft::KvTransactionReply>("kv_transaction_reply", corpus::kv_transaction_replies());
-    check::<_, rft::AppliedState>("applied_state", corpus::applied_states());
+
+    for (name, v) in corpus::applied_states() {
+        let got = AppliedState::try_from(rft::AppliedState::from(v.clone()));
+        assert_eq!(got, Ok(v), "applied_state/{name}");
+    }
 }
 
 /// openraft's `AppendEntriesRequest` has no `PartialEq`, so `check()` does

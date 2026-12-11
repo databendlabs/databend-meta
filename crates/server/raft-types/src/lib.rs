@@ -85,6 +85,7 @@ pub use node::Node;
 pub use seq_v::SeqV;
 pub use sys_data::SysData;
 pub use txn_reply::KvTransactionReply;
+pub use txn_reply::TxnReply;
 pub use txn_request::BooleanExpression;
 pub use txn_request::ConditionalOperation;
 pub use txn_request::FetchIncreaseU64;

@@ -73,6 +73,7 @@ use crate::message::ForwardResponse;
 use crate::message::GetKVReq;
 use crate::message::JoinRequest;
 use crate::message::LeaveRequest;
+use crate::message::LegacyTxnReply;
 use crate::message::ListKVReq;
 use crate::message::MGetKVReq;
 use crate::message::ReadRequest;
@@ -231,6 +232,48 @@ fn test_golden_forward_response() {
 
     golden::check(
         path("raft_forward_response.txt"),
+        &cases,
+        |r| RaftJsonReply::from(r.clone()).data,
+        |s| {
+            let reply = RaftJsonReply {
+                data: s.to_string(),
+                error: String::new(),
+            };
+            ForwardResponse::from_raft_reply(reply).map_err(err)
+        },
+    );
+}
+
+/// The reply that a leader of a version before 260312.0.0 sends to a forwarded
+/// `Cmd::Transaction`, as `AppliedState::TxnReply`: the serde of its protobuf
+/// `TxnReply`. This version decodes it and never sends it, so the file pins
+/// the shape this version reads.
+#[test]
+fn test_golden_forward_response_legacy_txn_reply() {
+    // Every response type, under each path a leader names; and a branch that
+    // ran no operation.
+    let responses = corpus::kv_transaction_replies()
+        .into_iter()
+        .map(|(_, r)| r.responses)
+        .max_by_key(|r| r.len())
+        .unwrap();
+    let legacy = |success: bool, execution_path: &str, responses: &Vec<_>| {
+        ForwardResponse::LegacyTxnReply(LegacyTxnReply {
+            success,
+            responses: responses.clone(),
+            execution_path: s(execution_path),
+        })
+    };
+
+    let cases: Cases<ForwardResponse> = vec![
+        (s("operation"), legacy(true, "operation:0", &responses)),
+        (s("then"), legacy(true, "then", &responses)),
+        (s("else"), legacy(false, "else", &responses)),
+        (s("else/no_response"), legacy(false, "else", &vec![])),
+    ];
+
+    golden::check(
+        path("raft_forward_response_legacy_txn_reply.txt"),
         &cases,
         |r| RaftJsonReply::from(r.clone()).data,
         |s| {

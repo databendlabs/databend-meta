@@ -62,6 +62,8 @@ use crate::analysis::request_histogram;
 use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
+use crate::message::ForwardResponse;
+use crate::message::LegacyTxnReply;
 use crate::message::ReadRequest;
 use crate::meta_node::errors::MetaNodeStopped;
 use crate::meta_node::meta_node_status::MetaNodeStatus;
@@ -277,6 +279,18 @@ impl<SP: SpawnApi> MetaHandle<SP> {
                     })
                     .await
                     .map_err(ForwardRequestError::into_status)?;
+
+                // A leader of a version before 260312.0.0 has already named the
+                // branch that ran.
+                if let ForwardResponse::LegacyTxnReply(reply) = forward_resp {
+                    let LegacyTxnReply {
+                        success,
+                        responses,
+                        execution_path,
+                    } = reply;
+                    let txn_reply = gt::txn_reply_by_path(success, execution_path, responses);
+                    return Ok((ep, txn_reply));
+                }
 
                 let applied_state: AppliedState = forward_resp.try_into().map_err(|e| {
                     GrpcHelper::internal_err(InvalidReply::new("expect AppliedState", &e))
