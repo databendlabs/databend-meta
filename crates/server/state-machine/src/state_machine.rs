@@ -96,7 +96,12 @@ impl StateMachine {
 
         let new_sm = StateMachine {
             leveled_map: self.leveled_map.install_persisted(db),
-            cleanup_start_time: self.cleanup_start_time.clone(),
+            // Clean expired keys from time zero, as a state machine opened from the
+            // snapshot does. The cursor of `self` is the time of the last log `self`
+            // applied. When the snapshot ends with an earlier log time, the next log
+            // would skip the keys of the snapshot that expire before both the cursor
+            // and its own time, and they would stay on this node only.
+            cleanup_start_time: Arc::new(Mutex::new(Duration::ZERO)),
             on_change_applied: self.on_change_applied.clone(),
             on_snapshot_installed: self.on_snapshot_installed.clone(),
         };
