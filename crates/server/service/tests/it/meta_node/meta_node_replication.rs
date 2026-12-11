@@ -19,6 +19,7 @@ use std::io::Read;
 
 use databend_meta::grpc_helper::GrpcHelper;
 use databend_meta::meta_service::MetaNode;
+use databend_meta_raft_types as rft;
 use databend_meta_raft_types::protobuf as rpb;
 use databend_meta_raft_types::protobuf::SnapshotChunkRequestV003;
 use databend_meta_raft_types::protobuf::raft_service_client::RaftServiceClient;
@@ -350,7 +351,7 @@ async fn test_raft_service_install_snapshot_v004() -> anyhow::Result<()> {
     // The stream contains an entry with SeqV.seq=1, so curr_seq must be >= 1
     // to satisfy the invariant that all DB entries have internal_seq <= curr_seq.
     sys_data.update_seq(1);
-    let sys_data_str = serde_json::to_string(&sys_data)?;
+    let sys_data_str = serde_json::to_string(&rft::SysData::from(sys_data))?;
 
     let strm_data = vec![
         //

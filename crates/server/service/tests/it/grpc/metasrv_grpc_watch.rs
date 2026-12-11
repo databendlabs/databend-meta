@@ -42,6 +42,7 @@ use databend_meta_proto::protobuf::txn_condition;
 use databend_meta_proto::protobuf::txn_condition::ConditionResult;
 use databend_meta_proto::protobuf::txn_op;
 use databend_meta_proto::protobuf::watch_request::FilterType;
+use databend_meta_raft_types as rft;
 use databend_meta_raft_types::protobuf as rpb;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TokioRuntime;
@@ -723,7 +724,7 @@ async fn test_watch_ends_when_a_snapshot_is_installed() -> anyhow::Result<()> {
             key_values: vec![],
             commit: Some(rpb::Commit {
                 snapshot_id: snapshot_id.to_string(),
-                sys_data: serde_json::to_string(&sys_data)?,
+                sys_data: serde_json::to_string(&rft::SysData::from(sys_data))?,
                 vote: Some(rpb::Vote::from(Vote::new_committed(10, 2))),
             }),
         },

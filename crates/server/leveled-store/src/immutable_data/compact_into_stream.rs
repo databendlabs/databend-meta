@@ -105,6 +105,14 @@ impl ImmutableData {
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::Endpoint;
+    use databend_meta_types::Node;
+    use databend_meta_types::raft_types::Membership;
+    use databend_meta_types::raft_types::StoredMembership;
+    use databend_meta_types::raft_types::TypeConfig;
+    use maplit::btreemap;
+    use openraft::testing::log_id;
+
     use super::*;
     use crate::testing_data::build_2_levels_leveled_map_with_expire;
     use crate::testing_data::build_3_levels_leveled_map;
@@ -119,10 +127,18 @@ mod tests {
         let immutable_data = lm.immutable_data();
 
         let (sys_data, strm) = immutable_data.compact_into_stream().await?;
-        assert_eq!(
-            r#"{"last_applied":{"leader_id":{"term":3,"node_id":3},"index":3},"last_membership":{"log_id":{"leader_id":{"term":3,"node_id":3},"index":3},"membership":{"configs":[],"nodes":{}}},"nodes":{"3":{"name":"3","endpoint":{"addr":"3","port":3},"grpc_api_advertise_address":null}},"sequence":7,"data_seq":2}"#,
-            serde_json::to_string(&sys_data).unwrap()
-        );
+        assert_eq!(sys_data, SysData {
+            last_applied: Some(log_id::<TypeConfig>(3, 3, 3)),
+            last_membership: StoredMembership::new(
+                Some(log_id::<TypeConfig>(3, 3, 3)),
+                Membership::new_with_defaults(vec![], []),
+            ),
+            nodes: btreemap! {3 => Node::new("3", Endpoint::new("3", 3))},
+            sequence: 7,
+            data_seq: Some(2),
+            key_counts: Default::default(),
+            sm_features: Default::default(),
+        });
 
         let got = strm
             .map_ok(|x| serde_json::to_string(&x).unwrap())
@@ -151,10 +167,11 @@ mod tests {
             .try_collect::<Vec<_>>()
             .await?;
 
-        assert_eq!(
-            r#"{"last_applied":null,"last_membership":{"log_id":null,"membership":{"configs":[],"nodes":{}}},"nodes":{},"sequence":4,"data_seq":1}"#,
-            serde_json::to_string(&sys_data).unwrap()
-        );
+        assert_eq!(sys_data, SysData {
+            sequence: 4,
+            data_seq: Some(1),
+            ..SysData::default()
+        });
 
         assert_eq!(got, vec![
             r#"["exp-/00000000000000005000/00000000000000000002",{"seq":2,"marked":{"Normal":[1,4,110,117,108,108,1,98]}}]"#,
