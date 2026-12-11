@@ -25,13 +25,29 @@ lint: fmt compat-history raft-protocol-compat-lint proto-deps-lint
 	cargo doc --workspace --no-deps
 	typos
 
-# The in-memory and storage types must not depend on a protobuf crate, so
-# that no protobuf type gets embedded in them again.
+# The in-memory types, the storage types and the crates that write them to
+# disk must not depend on a protobuf crate, so that no protobuf type gets
+# embedded in them again.
+PROTO_FREE_CRATES = databend-meta-types databend-meta-storage-types \
+	databend-meta-raft-log databend-meta-snapshot-db databend-meta-leveled-store \
+	databend-meta-sled-store
+# These receive the V003 snapshot of `RaftService`, so they depend on
+# `databend-meta-raft-types`, but not on the protobufs of `MetaService`.
+GRPC_PROTO_FREE_CRATES = databend-meta-state-machine databend-meta-snapshot-store \
+	databend-meta-store-compat
+
 proto-deps-lint:
-	@set -e; for p in databend-meta-types databend-meta-storage-types; do \
-		found=$$(cargo tree -e normal -p $$p --prefix none | grep -E '^databend-meta-(proto|raft-types) ' | sort -u); \
-		if [ -n "$$found" ]; then echo "$$p depends on a protobuf crate:"; echo "$$found"; exit 1; fi; \
-	done
+	@set -e; \
+	check() { \
+		pattern=$$1; shift; \
+		for p in "$$@"; do \
+			tree=$$(cargo tree -e normal -p $$p --prefix none); \
+			found=$$(printf '%s\n' "$$tree" | grep -E "^($$pattern) " | sort -u); \
+			if [ -n "$$found" ]; then echo "$$p depends on a protobuf crate:"; echo "$$found"; exit 1; fi; \
+		done; \
+	}; \
+	check 'databend-meta-proto|databend-meta-raft-types' $(PROTO_FREE_CRATES); \
+	check 'databend-meta-proto' $(GRPC_PROTO_FREE_CRATES)
 
 # Type checking
 check:
