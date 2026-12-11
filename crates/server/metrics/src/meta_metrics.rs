@@ -858,7 +858,6 @@ pub mod network_metrics {
     use std::sync::LazyLock;
     use std::time::Duration;
 
-    use databend_meta_proto::protobuf::WatchResponse;
     use log::error;
     use prometheus_client::encoding::EncodeLabelSet;
     use prometheus_client::metrics::counter::Counter;
@@ -1067,11 +1066,10 @@ pub mod network_metrics {
             .inc();
     }
 
-    /// Increment the number of items sent in a watch response.
-    ///
-    /// It determines the type of item based on the response type.
-    pub fn incr_watch_sent(resp: &WatchResponse) {
-        if resp.is_initialization {
+    /// Increment the number of items sent in a watch response, an item of the
+    /// initial key set if `is_initialization`, else a change.
+    pub fn incr_watch_sent(is_initialization: bool) {
+        if is_initialization {
             incr_watch_sent_initialization_item();
         } else {
             incr_watch_sent_change_item();

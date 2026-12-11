@@ -50,38 +50,17 @@ fn build_proto() {
     tonic_prost_build::configure()
         .btree_map("RaftLogStatus.wal_closed_chunk_sizes")
         .file_descriptor_set_path(out_dir.join("meta_descriptor.bin"))
-        .type_attribute("SeqV", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("TxnDeleteByPrefixRequest", "#[derive(PartialOrd, Ord)]")
-        .type_attribute(
-            "TxnCondition.ConditionResult",
-            "#[derive(num_derive::FromPrimitive)]",
-        )
         .type_attribute("ConditionalOperation", "#[derive(Eq)]")
         .type_attribute("BooleanExpression", "#[derive(Eq)]")
         .type_attribute("TxnRequest", "#[derive(Eq)]")
-        .type_attribute("TxnGetResponse", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("TxnPutResponse", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("TxnDeleteResponse", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute(
-            "TxnDeleteByPrefixResponse",
-            "#[derive(deepsize::DeepSizeOf)]",
-        )
         .type_attribute(
             "TxnOpResponse.response",
-            "#[derive(derive_more::TryInto, derive_more::From, deepsize::DeepSizeOf)]",
+            "#[derive(derive_more::TryInto, derive_more::From)]",
         )
-        .type_attribute("TxnOpResponse", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("TxnReply", "#[derive(Eq, deepsize::DeepSizeOf)]")
+        .type_attribute("TxnReply", "#[derive(Eq)]")
         .type_attribute("KvTransactionRequest", "#[derive(Eq)]")
-        .type_attribute("KvTransactionReply", "#[derive(Eq, deepsize::DeepSizeOf)]")
-        .type_attribute("WatchRequest", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("WatchResponse", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("Event", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute("KVMeta", "#[derive(deepsize::DeepSizeOf)]")
-        .type_attribute(
-            "FetchIncreaseU64Response",
-            "#[derive(deepsize::DeepSizeOf)]",
-        )
+        .type_attribute("KvTransactionReply", "#[derive(Eq)]")
         .compile_with_config(config, &protos, &[&proto_dir])
         .unwrap();
 }

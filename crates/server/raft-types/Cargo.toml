@@ -10,7 +10,6 @@ edition = { workspace = true }
 [dependencies]
 anyerror = { workspace = true }
 databend-meta-types = { workspace = true }
-deepsize = { workspace = true }
 log = { workspace = true }
 openraft = { workspace = true }
 prost = { workspace = true }
@@ -29,7 +28,7 @@ tonic-prost-build = { workspace = true }
 
 [package.metadata.cargo-machete]
 # Referenced only by build.rs-generated code, so no source-level reference exists.
-ignored = ["deepsize", "prost", "tonic-prost"]
+ignored = ["prost", "tonic-prost"]
 
 [lints]
 workspace = true

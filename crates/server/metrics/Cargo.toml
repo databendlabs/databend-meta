@@ -9,7 +9,6 @@ edition = { workspace = true }
 
 [dependencies]
 databend-base = { workspace = true }
-databend-meta-proto = { workspace = true }
 databend-meta-raft-log = { workspace = true }
 databend-meta-types = { workspace = true }
 log = { workspace = true }

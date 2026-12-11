@@ -1527,7 +1527,7 @@ impl<SP: SpawnApi> MetaNode<SP> {
 
             let stream = stream.map(move |item| {
                 if let Ok(ref resp) = item {
-                    network_metrics::incr_watch_sent(resp);
+                    network_metrics::incr_watch_sent(resp.is_initialization);
                 }
                 item
             });

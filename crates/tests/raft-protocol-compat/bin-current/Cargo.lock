@@ -1061,7 +1061,6 @@ name = "databend-meta-metrics"
 version = "261129.0.0"
 dependencies = [
  "databend-base",
- "databend-meta-proto",
  "databend-meta-raft-log",
  "databend-meta-types",
  "log",
@@ -1073,12 +1072,9 @@ name = "databend-meta-proto"
 version = "261129.0.0"
 dependencies = [
  "databend-meta-base",
- "deepsize",
  "derive_more 2.1.1",
  "display-more 0.2.7",
  "map-api",
- "num-derive",
- "num-traits",
  "prost 0.14.4",
  "prost-build 0.14.4",
  "state-machine-api",
@@ -1134,7 +1130,6 @@ version = "261129.0.0"
 dependencies = [
  "anyerror",
  "databend-meta-types",
- "deepsize",
  "log",
  "openraft",
  "prost 0.14.4",
@@ -1292,7 +1287,6 @@ dependencies = [
  "num_cpus",
  "openraft",
  "serde",
- "serde_json",
  "state-machine-api",
  "thiserror 1.0.69",
  "tonic",
@@ -2391,17 +2385,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
 dependencies = [
  "num-traits",
-]
-
-[[package]]
-name = "num-derive"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.117",
 ]
 
 [[package]]
