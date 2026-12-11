@@ -1228,6 +1228,15 @@ impl<SP: SpawnApi> MetaNode<SP> {
         let mut n_retry = 20;
         let mut slp = Duration::from_millis(1_000);
 
+        // When this node knows no leader to send the request to, it waits for one, up to an
+        // election timeout. No leader is known during an election, and a new leader refuses
+        // requests with `ForwardReason::LeaseExpired` until a quorum has acknowledged it; both
+        // pass within an election timeout. Retrying is safe: openraft refuses a write with
+        // `ForwardToLeader` before it appends the entry.
+        let no_leader_timeout = Duration::from_millis(self.raft_store.config.election_timeout().1);
+        let mut no_leader_since: Option<Instant> = None;
+        let mut no_leader_slp = Duration::from_millis(10);
+
         loop {
             let assume_leader_res = self.assume_leader().await;
             debug!(
@@ -1246,9 +1255,26 @@ impl<SP: SpawnApi> MetaNode<SP> {
                 Err(ftl) => ftl,
             };
 
-            let leader_id = to_leader.leader_id.ok_or_else(|| {
-                CanNotForwardError(AnyError::error("need to forward but no known leader"))
-            })?;
+            let Some(leader_id) = to_leader.leader_id else {
+                let since = *no_leader_since.get_or_insert_with(Instant::now);
+                if since.elapsed() < no_leader_timeout {
+                    debug!(
+                        "id={} no known leader for {:?}, retry in {:?}",
+                        id,
+                        since.elapsed(),
+                        no_leader_slp
+                    );
+                    sleep(no_leader_slp).await;
+                    no_leader_slp = std::cmp::min(no_leader_slp * 2, Duration::from_millis(200));
+                    continue;
+                }
+
+                let e = CanNotForwardError(AnyError::error(format!(
+                    "need to forward but no known leader in {:?}",
+                    no_leader_timeout
+                )));
+                return Err(e.into());
+            };
 
             let req_cloned = req.next()?;
 
