@@ -35,11 +35,12 @@ pub fn kv_transaction_reply_to_pb(v: kv_transaction::Reply) -> pb::KvTransaction
     }
 }
 
-/// Convert the reply to `req`, proposed as the branches that
+/// Convert the reply to a `TxnRequest`, proposed as the branches that
 /// `kv_transaction::Transaction::from(TxnRequest)` builds, to the one
-/// `MetaService.Transaction` returns.
+/// `MetaService.Transaction` returns. `n_operations` is the length of the
+/// request's `operations`, written `n` below.
 ///
-/// The branches of `req` are:
+/// The branches of the request are:
 /// - branches\[0..n\] from `operations[]`
 /// - branches\[n\] from `condition/if_then` (always present)
 /// - branches\[n + 1\] from `else_then` (if present)
@@ -49,9 +50,7 @@ pub fn kv_transaction_reply_to_pb(v: kv_transaction::Reply) -> pb::KvTransaction
 /// - if_then → `success=true`, `execution_path="then"`
 /// - else_then → `success=false`, `execution_path="else"`
 /// - no match → `success=false`, `execution_path="else"`
-pub fn txn_reply_to_pb(v: kv_transaction::Reply, req: &pb::TxnRequest) -> pb::TxnReply {
-    let n_operations = req.operations.len();
-
+pub fn txn_reply_to_pb(v: kv_transaction::Reply, n_operations: usize) -> pb::TxnReply {
     let (success, execution_path) = match v.executed_branch {
         None => {
             // No branch matched. This happens when the condition

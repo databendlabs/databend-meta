@@ -128,7 +128,7 @@ fn test_txn_reply_to_pb_keeps_the_responses() {
 
     for (name, reply) in corpus::kv_transaction_replies() {
         let want = kv_transaction_reply_to_pb(reply.clone()).responses;
-        let got = txn_reply_to_pb(reply, &req);
+        let got = txn_reply_to_pb(reply, req.operations.len());
         assert_eq!(got.responses, want, "{name}");
     }
 }
@@ -142,17 +142,17 @@ fn test_txn_reply_to_pb_condition_branches() {
     .with_else(vec![TxnOp::get("k")]);
 
     // If branch
-    let r = txn_reply_to_pb(reply(Some(0)), &req);
+    let r = txn_reply_to_pb(reply(Some(0)), req.operations.len());
     assert!(r.success);
     assert_eq!(r.execution_path, "then");
 
     // Else branch
-    let r = txn_reply_to_pb(reply(Some(1)), &req);
+    let r = txn_reply_to_pb(reply(Some(1)), req.operations.len());
     assert!(!r.success);
     assert_eq!(r.execution_path, "else");
 
     // No match — falls through to "else" for backward compat
-    let r = txn_reply_to_pb(reply(None), &req);
+    let r = txn_reply_to_pb(reply(None), req.operations.len());
     assert!(!r.success);
     assert_eq!(r.execution_path, "else");
 
@@ -165,7 +165,7 @@ fn test_txn_reply_to_pb_condition_branches() {
             [TxnOp::put("k", b("v"))],
         )
         .push_branch(None, [TxnOp::get("k")]);
-    let r = txn_reply_to_pb(reply(Some(0)), &req);
+    let r = txn_reply_to_pb(reply(Some(0)), req.operations.len());
     assert!(r.success);
     assert_eq!(r.execution_path, "operation:0");
 }
@@ -176,7 +176,7 @@ fn test_txn_reply_to_pb_empty_request_succeeds() {
 
     // An empty TxnRequest runs one always-true branch (see `legacy`), so
     // the reply has executed_branch=0, mapping to "then" → success=true
-    let r = txn_reply_to_pb(reply(Some(0)), &req);
+    let r = txn_reply_to_pb(reply(Some(0)), req.operations.len());
     assert!(r.success);
     assert_eq!(r.execution_path, "then");
 }
@@ -195,17 +195,17 @@ fn test_txn_reply_to_pb_mixed_operations_and_condition() {
     req.else_then = vec![TxnOp::get("k")];
 
     // Operation 0 matched
-    let r = txn_reply_to_pb(reply(Some(0)), &req);
+    let r = txn_reply_to_pb(reply(Some(0)), req.operations.len());
     assert!(r.success);
     assert_eq!(r.execution_path, "operation:0");
 
     // "then" branch (index 1 = n_operations(1))
-    let r = txn_reply_to_pb(reply(Some(1)), &req);
+    let r = txn_reply_to_pb(reply(Some(1)), req.operations.len());
     assert!(r.success);
     assert_eq!(r.execution_path, "then");
 
     // "else" branch (index 2 = n_operations(1) + has_if(1))
-    let r = txn_reply_to_pb(reply(Some(2)), &req);
+    let r = txn_reply_to_pb(reply(Some(2)), req.operations.len());
     assert!(!r.success);
     assert_eq!(r.execution_path, "else");
 }

@@ -16,11 +16,16 @@
 
 use std::collections::BTreeSet;
 
+use databend_meta_proto::protobuf::BooleanExpression;
+use databend_meta_proto::protobuf::TxnCondition;
+use databend_meta_proto::protobuf::TxnOp;
 use databend_meta_proto::protobuf::TxnRequest;
 use databend_meta_runtime_api::TokioRuntime;
+use pretty_assertions::assert_eq;
 use test_harness::test;
 
 use crate::testing::meta_service_test_harness;
+use crate::tests::service::grpc_client;
 use crate::tests::service::make_grpc_client;
 
 /// When invoke transaction() on a follower, the leader endpoint is responded in the response header.
@@ -63,6 +68,41 @@ async fn test_transaction_follower_responds_leader_endpoint() -> anyhow::Result<
     {
         let eclient = client.make_established_client().await?;
         assert_eq!(leader_address, eclient.target_endpoint(),);
+    }
+
+    Ok(())
+}
+
+/// `execution_path` names the branch that ran, counting the request's
+/// `operations` before `condition`/`if_then` and `else_then`.
+#[test(harness = meta_service_test_harness::<TokioRuntime, _, _>)]
+#[fastrace::trace]
+async fn test_transaction_execution_path() -> anyhow::Result<()> {
+    let (tc, _addr) = crate::tests::start_metasrv::<TokioRuntime>().await?;
+    let client = grpc_client(&tc).await?;
+
+    let never = || BooleanExpression::from_conditions_and([TxnCondition::eq_seq("k", 5)]);
+
+    let operation = TxnRequest::default().push_branch(None, [TxnOp::get("k")]);
+
+    let mut then = TxnRequest::default().push_branch(Some(never()), [TxnOp::get("k")]);
+    then.condition = vec![TxnCondition::eq_seq("k", 0)];
+    then.if_then = vec![TxnOp::get("k")];
+
+    let mut otherwise = then.clone();
+    otherwise.condition = vec![TxnCondition::eq_seq("k", 7)];
+    otherwise.else_then = vec![TxnOp::get("k")];
+
+    for (req, want_success, want_path) in [
+        (operation, true, "operation:0"),
+        (then, true, "then"),
+        (otherwise, false, "else"),
+    ] {
+        let reply = client.request(req).await?;
+        assert_eq!(
+            (reply.success, reply.execution_path.as_str()),
+            (want_success, want_path)
+        );
     }
 
     Ok(())
