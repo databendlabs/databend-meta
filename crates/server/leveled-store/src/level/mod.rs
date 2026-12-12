@@ -113,6 +113,24 @@ impl Level {
     /// Merge two levels, retaining only each key's latest version.
     ///
     /// Callers must ensure no active read still needs the merged history.
+    ///
+    /// The two levels may hold the same tombstone, and `mvcc::Table::compact()` keeps one
+    /// copy of it. Before map-api 0.5.1 it panics on such a pair.
+    ///
+    /// A tombstone takes the current seq instead of allocating one
+    /// (`StateMachineView::set_typed()`). A delete of a key that is already a tombstone writes
+    /// another tombstone when its `MatchSeq` accepts seq 0, the seq a tombstone reports:
+    /// `MatchSeq::Any` or `Exact(0)`. The `UpsertKV` RPC and
+    /// `TxnOp::delete_exact(key, Some(0))` can send such a delete; `UpsertKV::delete()`
+    /// matches `GE(1)` and writes nothing for a deleted key. So two levels hold the same
+    /// `(key, tombstone(seq))` when all of these happen:
+    ///
+    /// - A key is deleted, then the writable level is frozen.
+    /// - The key is deleted again with such a `MatchSeq`, before any write allocates a seq.
+    ///
+    /// For example: `put(k)` gets seq 1, and `delete(k)` writes `tombstone(1)`. After a
+    /// freeze, a `MatchSeq::Any` delete of `k` writes `tombstone(1)` into the new level. When
+    /// the in-memory compactor merges these two levels, both hold `tombstone(1)` for `k`.
     pub fn compact(&self, other: &Self) -> Self {
         let sys_data = if self.sys_data().curr_seq() > other.sys_data().curr_seq() {
             self.sys_data().clone()
@@ -252,5 +270,29 @@ mod tests {
 
         assert_level_eq(&level1.compact(&level2), &want, "expire_merge");
         assert_level_eq(&level2.compact(&level1), &want, "reverse_expire_merge");
+    }
+
+    /// Two levels hold the same tombstone: `put(k)` got seq 1 and `delete(k)` wrote
+    /// `tombstone(1)` in the older level; after a freeze, a `MatchSeq::Any` delete of the
+    /// deleted `k` wrote `tombstone(1)` again in the newer one, because a tombstone takes the
+    /// current seq. Compaction keeps one copy, in either order.
+    #[test]
+    fn test_compact_levels_holding_the_same_tombstone() {
+        let k = || UserKey::new("k");
+
+        let mut older = Level::default();
+        older.with_sys_data(|s| s.update_seq(1));
+        older.kv.insert(k(), 1, (None, b"v".to_vec())).unwrap();
+        older.kv.insert_tombstone(k(), 1).unwrap();
+
+        let mut newer = older.new_level();
+        newer.kv.insert_tombstone(k(), 1).unwrap();
+
+        let mut want = Level::default();
+        want.with_sys_data(|s| s.update_seq(1));
+        want.kv.insert_tombstone(k(), 1).unwrap();
+
+        assert_level_eq(&newer.compact(&older), &want, "newer_with_older");
+        assert_level_eq(&older.compact(&newer), &want, "older_with_newer");
     }
 }
