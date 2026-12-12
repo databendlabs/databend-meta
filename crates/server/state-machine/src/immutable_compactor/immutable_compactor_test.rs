@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use databend_meta_leveled_store::leveled_map::LeveledMap;
+use databend_meta_types::MatchSeq;
+use databend_meta_types::Operation;
 use databend_meta_types::UpsertKV;
 use futures_util::TryStreamExt;
 use map_api::mvcc::RangeAtSeq;
@@ -240,6 +242,68 @@ async fn test_compact_does_not_wait_for_a_read_at_the_boundary() -> anyhow::Resu
     Ok(())
 }
 
+/// The compactor merges two levels that hold the same tombstone.
+///
+/// `put(k)` gets seq 1, and `delete(k)` writes `tombstone(1)`. After a freeze, a delete of
+/// `k` with `MatchSeq::Any` matches the seq 0 that the tombstone reports, and writes
+/// `tombstone(1)` again in the next level, because a tombstone takes the current seq
+/// instead of allocating one. Larger levels on top make these two levels the smallest
+/// adjacent pair, so the compactor merges them. With map-api 0.5.0, `Table::compact()`
+/// panicked on the two equal entries, and the panic ended the in-memory compactor task.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn test_compact_levels_holding_the_same_tombstone() -> anyhow::Result<()> {
+    let sm = Arc::new(StateMachine::default());
+    let lm = sm.leveled_map().clone();
+
+    write(&sm, &[("k", "k0")]).await?;
+    upsert(&sm, UpsertKV::delete("k")).await?;
+    lm.freeze_writable_without_permit();
+
+    let delete_any = UpsertKV::new("k", MatchSeq::Any, Operation::Delete, None);
+    upsert(&sm, delete_any).await?;
+    lm.freeze_writable_without_permit();
+
+    for level in 0..3 {
+        let keys = (0..10).map(|i| format!("x{level}{i}")).collect::<Vec<_>>();
+        let kvs = keys.iter().map(|k| (k.as_str(), "x")).collect::<Vec<_>>();
+        write(&sm, &kvs).await?;
+        lm.freeze_writable_without_permit();
+    }
+
+    assert_eq!(stat_str(&lm), vec![
+        "[writable](user=0, expire=0)",
+        "(user=10, expire=0)",
+        "(user=10, expire=0)",
+        "(user=10, expire=0)",
+        "(user=1, expire=0)",
+        "(user=2, expire=0)",
+    ]);
+
+    let kv = kv_entries(&lm).await?;
+    assert_eq!(kv[0], (user_key("k"), SeqMarked::new_tombstone(1)));
+
+    let immutable_compactor = InMemoryCompactor::new(sm.clone(), "tombstone")
+        .await
+        .freeze();
+    timeout(MUST_FINISH, immutable_compactor.compact()).await?;
+
+    assert_eq!(
+        stat_str(&lm),
+        vec![
+            "[writable](user=0, expire=0)",
+            "(user=0, expire=0)",
+            "(user=10, expire=0)",
+            "(user=10, expire=0)",
+            "(user=10, expire=0)",
+            "(user=1, expire=0)",
+        ],
+        "the two tombstone levels merge into one tombstone"
+    );
+    assert_eq!(kv_entries(&lm).await?, kv, "compaction preserves every key");
+
+    Ok(())
+}
+
 /// Apply `kvs` to the state machine as one committed batch.
 async fn write(sm: &StateMachine, kvs: &[(&str, &str)]) -> anyhow::Result<()> {
     let mut applier = sm.new_applier().await;
@@ -248,6 +312,14 @@ async fn write(sm: &StateMachine, kvs: &[(&str, &str)]) -> anyhow::Result<()> {
             .upsert_kv(&UpsertKV::update(*k, v.as_bytes()))
             .await?;
     }
+    applier.commit().await?;
+    Ok(())
+}
+
+/// Apply one upsert to the state machine as a committed batch.
+async fn upsert(sm: &StateMachine, upsert_kv: UpsertKV) -> anyhow::Result<()> {
+    let mut applier = sm.new_applier().await;
+    applier.upsert_kv(&upsert_kv).await?;
     applier.commit().await?;
     Ok(())
 }
