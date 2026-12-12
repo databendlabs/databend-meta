@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use databend_meta::meta_service::MetaNode;
 use databend_meta::meta_service::meta_leader::MetaLeader;
@@ -78,6 +79,27 @@ async fn test_meta_node_forward_to_leader() -> anyhow::Result<()> {
             }
         }
     }
+
+    Ok(())
+}
+
+/// `get_leader()` returns `None` at its 2 s deadline when no leader appears,
+/// even if the raft metrics of the node never change.
+///
+/// This node is not initialized: it knows no leader, and nothing contacts it,
+/// so its metrics stay the same. A `get_leader()` that checks the deadline
+/// only after a metrics change never returns here.
+#[test(harness = meta_service_test_harness::<TokioRuntime, _, _>)]
+#[fastrace::trace]
+async fn test_meta_node_get_leader_times_out_when_metrics_do_not_change() -> anyhow::Result<()> {
+    let mut tc = MetaSrvTestContext::<TokioRuntime>::new(0);
+    let mn = MetaNode::<TokioRuntime>::open(&tc.config.raft_config).await?;
+    tc.meta_node = Some(mn.clone());
+
+    let res = tokio::time::timeout(Duration::from_secs(10), mn.get_leader()).await;
+    let leader = res.expect("get_leader() returns by its 2 s deadline")?;
+
+    assert_eq!(None, leader);
 
     Ok(())
 }
