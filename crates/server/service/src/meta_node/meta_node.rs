@@ -1388,7 +1388,8 @@ impl<SP: SpawnApi> MetaNode<SP> {
     }
 
     /// Try to get the leader from the latest metrics of the local raft node.
-    /// If leader is absent, wait for an metrics update in which a leader is set.
+    /// If leader is absent, wait up to 2 seconds for a metrics update in which
+    /// a leader is set, and return `None` if none comes.
     ///
     /// databend-meta requires every node (including the leader) to be in the
     /// effective membership. openraft 0.10-alpha.18 changed
@@ -1401,7 +1402,7 @@ impl<SP: SpawnApi> MetaNode<SP> {
     pub async fn get_leader(&self) -> Result<Option<NodeId>, RecvError> {
         let mut rx = self.raft.metrics();
 
-        let mut expire_at: Option<Instant> = None;
+        let expire_at = Instant::now() + Duration::from_millis(2_000);
 
         loop {
             let leader_id = {
@@ -1414,19 +1415,24 @@ impl<SP: SpawnApi> MetaNode<SP> {
                 return Ok(Some(l));
             }
 
-            if expire_at.is_none() {
-                let timeout = Duration::from_millis(2_000);
-                expire_at = Some(Instant::now() + timeout);
-            }
-            if Some(Instant::now()) > expire_at {
+            if Instant::now() >= expire_at {
                 warn!("timeout waiting for a leader");
                 return Ok(None);
             }
 
-            // Wait for metrics to change and re-fetch the leader id.
+            // Wait for metrics to change and re-fetch the leader id, but not past `expire_at`:
+            // the metrics may never change again. A node that is not a voter never campaigns,
+            // and when no leader contacts it either, its raft core stays idle and publishes no
+            // new metrics. Examples are a node that has not joined a cluster, and a node that
+            // installed a snapshot whose membership leaves it out. An unbounded `changed()` would
+            // block forever on such a node, and so would every request sent to it, because
+            // `handle_forwardable_request()` looks for a leader through `assume_leader()`, which
+            // calls this method.
             //
             // Note that when it returns, `changed()` will mark the most recent value as **seen**.
-            rx.changed().await?;
+            if let Ok(changed) = tokio::time::timeout_at(expire_at, rx.changed()).await {
+                changed?;
+            }
         }
     }
 
