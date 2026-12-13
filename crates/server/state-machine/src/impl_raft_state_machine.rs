@@ -101,15 +101,17 @@ impl<SP: SpawnApi> RaftStateMachine<TypeConfig> for RaftStateMachineStore<SP> {
 
         info!("snapshot meta: {:?}", meta);
 
-        // Replace state machine with the new one
-        let res = self.do_install_snapshot(db).await;
-        match res {
-            Ok(_) => {}
-            Err(e) => {
-                raft_metrics::storage::incr_raft_storage_fail("install_snapshot", true);
-                error!("error: {:?} when install_snapshot", e);
-            }
-        };
+        // Replace state machine with the new one.
+        //
+        // Pass a failure on to openraft, which then stops the state machine worker with a
+        // storage error. If this returned `Ok(())` instead, openraft would treat the snapshot as
+        // installed and apply the entries after it onto the old state, which misses every entry
+        // the snapshot covers.
+        if let Err(e) = self.do_install_snapshot(db).await {
+            raft_metrics::storage::incr_raft_storage_fail("install_snapshot", true);
+            error!("error: {:?} when install_snapshot", e);
+            return Err(e);
+        }
 
         Ok(())
     }
