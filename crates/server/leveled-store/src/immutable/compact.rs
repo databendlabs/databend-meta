@@ -16,23 +16,27 @@ use crate::immutable::Immutable;
 
 impl Immutable {
     /// Merge two immutable levels after their historical versions are no longer visible.
+    ///
+    /// The result keeps the `SysData` and the `LevelIndex` of the newer of the two, the one with
+    /// the greater `LevelIndex`, so they may come in either order. The `LevelIndex` tells them
+    /// apart even when both are at the same seq, because it also holds a counter that grows
+    /// with every new immutable level.
     pub fn compact(&self, other: &Self) -> Self {
-        // TODO: only allows a self to be newer and other to be older.
-        let new_level = self.level.compact(&other.level);
-
-        // Keep the greater LevelIndex of the two instances
-        let greater_index = if self.level_index() > other.level_index() {
-            *self.level_index()
+        let (newer, older) = if self.level_index() > other.level_index() {
+            (self, other)
         } else {
-            *other.level_index()
+            (other, self)
         };
 
-        Self::new_with_index(new_level, greater_index)
+        let new_level = newer.level.compact(&older.level);
+        Self::new_with_index(new_level, *newer.level_index())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::Endpoint;
+    use databend_meta_types::Node;
     use state_machine_api::UserKey;
 
     use super::*;
@@ -121,5 +125,35 @@ mod tests {
 
         assert_immutable_eq(&immutable2.compact(&immutable1), &want, "compact");
         assert_immutable_eq(&immutable1.compact(&immutable2), &want, "reverse_compact");
+    }
+
+    /// The compacted level keeps the `SysData` and the `LevelIndex` of the newer level, in
+    /// either order. The newer level only adds a node, so both levels are at seq 3.
+    #[test]
+    fn test_compact_keeps_the_sys_data_of_the_newer_level() {
+        let mut older = Level::default();
+        older.with_sys_data(|s| s.update_seq(3));
+        older
+            .kv
+            .insert(UserKey::new("k"), 3, (None, b("v")))
+            .unwrap();
+
+        let mut newer = older.new_level();
+        newer.with_sys_data(|s| {
+            let node = Node::new("n2", Endpoint::new("e2", 2));
+            s.nodes_mut().insert(2, node);
+        });
+        let want = newer.sys_data().clone();
+
+        let older = Immutable::new_from_level(older);
+        let newer = Immutable::new_from_level(newer);
+
+        let got = newer.compact(&older);
+        assert_eq!(got.sys_data(), &want, "newer_with_older");
+        assert_eq!(got.level_index(), newer.level_index());
+
+        let got = older.compact(&newer);
+        assert_eq!(got.sys_data(), &want, "older_with_newer");
+        assert_eq!(got.level_index(), newer.level_index());
     }
 }

@@ -110,9 +110,17 @@ impl Level {
         self.sys_data().nodes().clone()
     }
 
-    /// Merge two levels, retaining only each key's latest version.
+    /// Merge `self`, the newer level, with `older`, retaining only each key's latest version.
     ///
     /// Callers must ensure no active read still needs the merged history.
+    ///
+    /// The result keeps the `SysData` of `self`. A level starts with a copy of the `SysData` of
+    /// the level it is created from (`new_level()`) and only moves it forward, so the newer
+    /// level holds the current one. Comparing the seqs of the two cannot tell which is newer:
+    /// an entry that allocates no seq, such as a delete, an `AddNode` or a membership change,
+    /// still advances `last_applied`, and may change `nodes` or `last_membership`. For example,
+    /// when the only entry applied after a freeze is an `AddNode`, the new level is at the
+    /// seq of the frozen one, with one more node.
     ///
     /// The two levels may hold the same tombstone, and `mvcc::Table::compact()` keeps one
     /// copy of it. Before map-api 0.5.1 it panics on such a pair.
@@ -131,24 +139,22 @@ impl Level {
     /// For example: `put(k)` gets seq 1, and `delete(k)` writes `tombstone(1)`. After a
     /// freeze, a `MatchSeq::Any` delete of `k` writes `tombstone(1)` into the new level. When
     /// the in-memory compactor merges these two levels, both hold `tombstone(1)` for `k`.
-    pub fn compact(&self, other: &Self) -> Self {
-        let sys_data = if self.sys_data().curr_seq() > other.sys_data().curr_seq() {
-            self.sys_data().clone()
-        } else {
-            other.sys_data().clone()
-        };
+    pub fn compact(&self, older: &Self) -> Self {
         let full_compaction_seq = InternalSeq::new(u64::MAX);
 
         Level {
-            sys_data,
-            kv: mvcc::Table::compact(&self.kv, &other.kv, full_compaction_seq),
-            expire: mvcc::Table::compact(&self.expire, &other.expire, full_compaction_seq),
+            sys_data: self.sys_data().clone(),
+            kv: mvcc::Table::compact(&self.kv, &older.kv, full_compaction_seq),
+            expire: mvcc::Table::compact(&self.expire, &older.expire, full_compaction_seq),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use databend_meta_types::Endpoint;
+    use databend_meta_types::raft_types::new_log_id;
+
     use super::*;
 
     #[test]
@@ -228,8 +234,7 @@ mod tests {
         want.kv.insert(k2(), 15, v3()).unwrap();
         want.kv.insert_tombstone(k1(), 30).unwrap();
 
-        assert_level_eq(&level1.compact(&level2), &want, "merge");
-        assert_level_eq(&level2.compact(&level1), &want, "reverse_merge");
+        assert_level_eq(&level2.compact(&level1), &want, "merge");
     }
 
     #[test]
@@ -268,14 +273,13 @@ mod tests {
         want.expire.insert(ek2(), 15, ev3()).unwrap();
         want.expire.insert_tombstone(ek1(), 30).unwrap();
 
-        assert_level_eq(&level1.compact(&level2), &want, "expire_merge");
-        assert_level_eq(&level2.compact(&level1), &want, "reverse_expire_merge");
+        assert_level_eq(&level2.compact(&level1), &want, "expire_merge");
     }
 
     /// Two levels hold the same tombstone: `put(k)` got seq 1 and `delete(k)` wrote
     /// `tombstone(1)` in the older level; after a freeze, a `MatchSeq::Any` delete of the
     /// deleted `k` wrote `tombstone(1)` again in the newer one, because a tombstone takes the
-    /// current seq. Compaction keeps one copy, in either order.
+    /// current seq. Compaction keeps one copy.
     #[test]
     fn test_compact_levels_holding_the_same_tombstone() {
         let k = || UserKey::new("k");
@@ -293,6 +297,27 @@ mod tests {
         want.kv.insert_tombstone(k(), 1).unwrap();
 
         assert_level_eq(&newer.compact(&older), &want, "newer_with_older");
-        assert_level_eq(&older.compact(&newer), &want, "older_with_newer");
+    }
+
+    /// The compacted level keeps the `SysData` of the newer level, even if the newer level
+    /// allocated no seq: here it only adds a node and applies one more log entry, so both
+    /// levels are at seq 3.
+    #[test]
+    fn test_compact_keeps_the_sys_data_of_the_newer_level() {
+        let mut older = Level::default();
+        older.with_sys_data(|s| {
+            s.update_seq(3);
+            *s.last_applied_mut() = Some(new_log_id(1, 0, 9));
+        });
+
+        let mut newer = older.new_level();
+        newer.with_sys_data(|s| {
+            let node = Node::new("n2", Endpoint::new("e2", 2));
+            s.nodes_mut().insert(2, node);
+            *s.last_applied_mut() = Some(new_log_id(1, 0, 10));
+        });
+
+        let compacted = newer.compact(&older);
+        assert_eq!(compacted.sys_data(), newer.sys_data());
     }
 }
