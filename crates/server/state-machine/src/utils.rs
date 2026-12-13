@@ -24,23 +24,31 @@ use state_machine_api::UserKey;
 
 /// Return the right bound of the prefix, so that `p..right` will cover all strings with prefix `p`.
 ///
-/// If the right bound can not be built, return None.
+/// Return `None` when no right bound is needed, because every string not less than `p` starts
+/// with `p`: `p` is empty or consists only of `U+10FFFF`, the greatest char. A caller then scans
+/// `p..`.
 pub fn prefix_right_bound(p: &str) -> Option<String> {
     let mut chars = p.chars().collect::<Vec<_>>();
 
     // Start from the end of the character list and look for the first character that is not \u{10FFFF}
     for i in (0..chars.len()).rev() {
-        if chars[i] as u32 != 0x10FFFF {
-            // Try to increment the character
-            if let Some(next_char) = char::from_u32(chars[i] as u32 + 1) {
-                chars[i] = next_char;
-                // Remove all characters after the incremented one
-                chars.truncate(i + 1);
-                return Some(chars.iter().collect());
-            } else {
-                // If incrementing results in an invalid character, return None
-                return None;
-            }
+        let code = chars[i] as u32;
+        if code != 0x10FFFF {
+            // Replace the char with the next char. U+D800..=U+DFFF are UTF-16 surrogates, which
+            // are not chars, so the char after U+D7FF is U+E000. Keys compare by their UTF-8
+            // bytes, which sort like code points, so every string with prefix "a\u{D7FF}" sorts
+            // below "a\u{E000}".
+            //
+            // `char::from_u32(0xD800)` is `None`, and a `None` here would make a caller scan all
+            // keys from `p` on: a `DeleteByPrefix` of "a\u{D7FF}" would delete "a\u{E000}" and
+            // "b" as well.
+            let next_code = if code == 0xD7FF { 0xE000 } else { code + 1 };
+            chars[i] = char::from_u32(next_code).expect(
+                "every char other than U+D7FF and U+10FFFF is followed by the next code point",
+            );
+            // Remove all characters after the incremented one
+            chars.truncate(i + 1);
+            return Some(chars.iter().collect());
         }
     }
 
@@ -128,6 +136,20 @@ mod tests {
     fn test_prefix_right_bound_complex_string() {
         // Test with strings that require more complex boundary adjustments
         assert_eq!(prefix_right_bound("hello!"), Some(s("hello\"")));
+    }
+
+    #[test]
+    fn test_prefix_right_bound_surrogate_boundary() {
+        // U+D800..=U+DFFF are UTF-16 surrogates, which are not chars: the char after U+D7FF is
+        // U+E000.
+        assert_eq!(prefix_right_bound("\u{D7FF}"), Some(s("\u{E000}")));
+        assert_eq!(prefix_right_bound("a\u{D7FF}"), Some(s("a\u{E000}")));
+        assert_eq!(
+            prefix_right_bound("a\u{D7FF}\u{10FFFF}"),
+            Some(s("a\u{E000}"))
+        );
+        assert_eq!(prefix_right_bound("\u{D7FE}"), Some(s("\u{D7FF}")));
+        assert_eq!(prefix_right_bound("\u{E000}"), Some(s("\u{E001}")));
     }
 
     fn s(s: impl ToString) -> String {
