@@ -645,6 +645,50 @@ async fn test_eval_condition_keys_with_prefix() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `KeysWithPrefix(u64::MAX)` compares the key count with `u64::MAX`.
+///
+/// The condition reads at most `against_n + 1` keys. Computing that limit
+/// for `u64::MAX` overflows, and a build with overflow checks, such as a test
+/// build, panics.
+#[tokio::test]
+async fn test_eval_condition_keys_with_prefix_u64_max() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+
+    a.upsert_kv(&UpsertKV::update("pfx/a", b"1")).await?;
+
+    // count 1 < u64::MAX
+    let txn = kv_transaction::Transaction {
+        branches: vec![
+            kv_transaction::Branch::if_all([Predicate::keys_with_prefix(
+                "pfx/",
+                CompareOperator::Lt,
+                u64::MAX,
+            )])
+            .then([Operation::get("pfx/a")]),
+        ],
+    };
+    let r = a.apply_kv_transaction(&txn).await?;
+    assert_eq!(extract_branch(&r), Some(0));
+
+    // count 1 == u64::MAX → false
+    let txn = kv_transaction::Transaction {
+        branches: vec![
+            kv_transaction::Branch::if_all([Predicate::keys_with_prefix(
+                "pfx/",
+                CompareOperator::Eq,
+                u64::MAX,
+            )])
+            .then([Operation::get("pfx/a")]),
+        ],
+    };
+    let r = a.apply_kv_transaction(&txn).await?;
+    assert_eq!(extract_branch(&r), None);
+
+    a.commit().await?;
+    Ok(())
+}
+
 // === execute_op: Get ===
 
 #[tokio::test]
