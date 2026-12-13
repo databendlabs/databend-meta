@@ -918,6 +918,59 @@ async fn test_execute_delete_by_prefix_one_event_per_key() -> anyhow::Result<()>
     Ok(())
 }
 
+/// A prefix that ends with U+D7FF, the last char before the UTF-16 surrogate
+/// gap, matches only the keys that start with it.
+///
+/// The keys that start with `"a\u{D7FF}"` sort below `"a\u{E000}"`. A scan
+/// from `"a\u{D7FF}"` without that right bound also sees `"a\u{E000}keep"`
+/// and `"b_keep"`: `KeysWithPrefix` counts them, and `DeleteByPrefix` deletes
+/// them.
+#[tokio::test]
+async fn test_prefix_surrogate_boundary_isolation() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+
+    a.upsert_kv(&UpsertKV::update("a\u{D7FF}hit", b"1")).await?;
+    a.upsert_kv(&UpsertKV::update("a\u{E000}keep", b"2"))
+        .await?;
+    a.upsert_kv(&UpsertKV::update("b_keep", b"3")).await?;
+
+    // KeysWithPrefix sees only the key that has the prefix.
+    let txn = kv_transaction::Transaction {
+        branches: vec![
+            kv_transaction::Branch::if_all([Predicate::keys_with_prefix(
+                "a\u{D7FF}",
+                CompareOperator::Eq,
+                1,
+            )])
+            .then([Operation::get("a\u{D7FF}hit")]),
+        ],
+    };
+    let r = a.apply_kv_transaction(&txn).await?;
+    assert_eq!(extract_branch(&r), Some(0));
+
+    // DeleteByPrefix deletes only the key that has the prefix.
+    let txn = kv_transaction::Transaction {
+        branches: vec![
+            kv_transaction::Branch::else_().then([Operation::delete_by_prefix("a\u{D7FF}")]),
+        ],
+    };
+    let r = a.apply_kv_transaction(&txn).await?;
+    let dbp_resp = match &extract_reply(&r).responses[0].response {
+        Some(pb::txn_op_response::Response::DeleteByPrefix(r)) => r,
+        other => panic!("expected DeleteByPrefix, got {:?}", other),
+    };
+    assert_eq!(dbp_resp.count, 1);
+
+    a.commit().await?;
+
+    assert!(sm.get_maybe_expired_kv("a\u{D7FF}hit").await?.is_none());
+    assert!(sm.get_maybe_expired_kv("a\u{E000}keep").await?.is_some());
+    assert!(sm.get_maybe_expired_kv("b_keep").await?.is_some());
+
+    Ok(())
+}
+
 // === execute_op: FetchIncreaseU64 ===
 
 #[tokio::test]
