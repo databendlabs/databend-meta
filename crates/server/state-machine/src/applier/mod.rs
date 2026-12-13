@@ -17,7 +17,6 @@
 //! Applies committed raft log entries to the state machine including membership changes,
 //! KV operations, transactions, and TTL cleanup.
 
-use std::future::ready;
 use std::io;
 use std::time::Duration;
 
@@ -41,7 +40,6 @@ use databend_meta_types::sys_data::SysData;
 use display_more::DisplayUnixTimeStampExt;
 use fastrace::func_name;
 use futures::stream::TryStreamExt;
-use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use log::debug;
 use log::error;
@@ -415,9 +413,20 @@ where SM: StateMachineApi<SysData> + 'static
             }
             kv_transaction::Operand::KeysWithPrefix(against_n) => {
                 let against_n = *against_n;
-                let strm = self.list_kv_with_timing(&cond.key).await?;
-                let strm = strm.take((against_n + 1) as usize);
-                let count: u64 = strm.try_fold(0, |acc, _| ready(Ok(acc + 1))).await?;
+                let mut strm = self.list_kv_with_timing(&cond.key).await?;
+                // Stop counting once the count exceeds `against_n`: by then the comparison with
+                // `against_n` is decided for every operator. The loop needs no item limit such
+                // as `against_n + 1`, which overflows for `u64::MAX`, so that a build with
+                // overflow checks panics, and may not fit the `usize` that `take()` takes on a
+                // 32-bit target. For example, with 3 keys under the prefix, `Lt(u64::MAX)` reads
+                // all 3 keys and holds, while `Eq(1)` stops after the second key and fails.
+                let mut count: u64 = 0;
+                while count <= against_n {
+                    if strm.try_next().await?.is_none() {
+                        break;
+                    }
+                    count += 1;
+                }
                 Self::eval_compare(count, cond.op, against_n)
             }
         };
