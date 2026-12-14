@@ -297,18 +297,44 @@ impl RaftLogStorage<TypeConfig> for RaftLogStore {
     }
 }
 
+/// Convert `range` to the half-open `[start, end)` that `RaftLog::read()` takes.
+///
+/// Converting an inclusive end, or an exclusive start, adds 1 to the bound. The sum
+/// saturates instead of overflowing at `u64::MAX`, which would panic in a build with
+/// overflow checks. No log index reaches `u64::MAX`, and openraft never passes such a
+/// bound, so the saturated range reads the same entries: for example, `0..=u64::MAX`
+/// becomes `[0, u64::MAX)`, and `(Excluded(u64::MAX), Unbounded)` becomes the empty
+/// `[u64::MAX, u64::MAX)`.
 fn range_boundary<RB: RangeBounds<u64>>(range: RB) -> (u64, u64) {
     let start = match range.start_bound() {
         Bound::Included(&n) => n,
-        Bound::Excluded(&n) => n + 1,
+        Bound::Excluded(&n) => n.saturating_add(1),
         Bound::Unbounded => 0,
     };
 
     let end = match range.end_bound() {
-        Bound::Included(&n) => n + 1,
+        Bound::Included(&n) => n.saturating_add(1),
         Bound::Excluded(&n) => n,
         Bound::Unbounded => u64::MAX,
     };
 
     (start, end)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ops::Bound;
+
+    use super::range_boundary;
+
+    #[test]
+    fn test_range_boundary_saturates_at_u64_max() {
+        assert_eq!(range_boundary(0..=u64::MAX), (0, u64::MAX));
+        assert_eq!(
+            range_boundary((Bound::Excluded(u64::MAX), Bound::Unbounded)),
+            (u64::MAX, u64::MAX)
+        );
+        assert_eq!(range_boundary(10..=20), (10, 21));
+        assert_eq!(range_boundary(10..20), (10, 20));
+    }
 }
