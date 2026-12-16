@@ -123,22 +123,17 @@ impl Level {
     /// seq of the frozen one, with one more node.
     ///
     /// The two levels may hold the same tombstone, and `mvcc::Table::compact()` keeps one
-    /// copy of it. Before map-api 0.5.1 it panics on such a pair.
+    /// copy of it. Before map-api 0.5.1 it panicked on such a pair.
     ///
     /// A tombstone takes the current seq instead of allocating one
-    /// (`StateMachineView::set_typed()`). A delete of a key that is already a tombstone writes
-    /// another tombstone when its `MatchSeq` accepts seq 0, the seq a tombstone reports:
-    /// `MatchSeq::Any` or `Exact(0)`. The `UpsertKV` RPC and
-    /// `TxnOp::delete_exact(key, Some(0))` can send such a delete; `UpsertKV::delete()`
-    /// matches `GE(1)` and writes nothing for a deleted key. So two levels hold the same
-    /// `(key, tombstone(seq))` when all of these happen:
-    ///
-    /// - A key is deleted, then the writable level is frozen.
-    /// - The key is deleted again with such a `MatchSeq`, before any write allocates a seq.
-    ///
-    /// For example: `put(k)` gets seq 1, and `delete(k)` writes `tombstone(1)`. After a
-    /// freeze, a `MatchSeq::Any` delete of `k` writes `tombstone(1)` into the new level. When
-    /// the in-memory compactor merges these two levels, both hold `tombstone(1)` for `k`.
+    /// (`StateMachineView::set_typed()`), so a second tombstone of a key equals the first
+    /// when no write allocated a seq in between. Before map-api 0.5.2, a delete of a key that
+    /// was already a tombstone wrote such a second one when its `MatchSeq` accepted seq 0, the
+    /// seq a tombstone reports: `MatchSeq::Any` or `Exact(0)`, which the `UpsertKV` RPC and
+    /// `TxnOp::delete_exact(key, Some(0))` can send. For example: `put(k)` gets seq 1, and
+    /// `delete(k)` writes `tombstone(1)`. After a freeze, a `MatchSeq::Any` delete of `k`
+    /// wrote `tombstone(1)` into the new level. Since map-api 0.5.2, `fetch_and_set()`, through
+    /// which the state machine deletes, writes nothing over a tombstone.
     pub fn compact(&self, older: &Self) -> Self {
         let full_compaction_seq = InternalSeq::new(u64::MAX);
 
@@ -278,8 +273,8 @@ mod tests {
 
     /// Two levels hold the same tombstone: `put(k)` got seq 1 and `delete(k)` wrote
     /// `tombstone(1)` in the older level; after a freeze, a `MatchSeq::Any` delete of the
-    /// deleted `k` wrote `tombstone(1)` again in the newer one, because a tombstone takes the
-    /// current seq. Compaction keeps one copy.
+    /// deleted `k` wrote `tombstone(1)` again in the newer one, as it did before map-api 0.5.2,
+    /// because a tombstone takes the current seq. Compaction keeps one copy.
     #[test]
     fn test_compact_levels_holding_the_same_tombstone() {
         let k = || UserKey::new("k");

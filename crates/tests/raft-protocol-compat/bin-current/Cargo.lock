@@ -2252,8 +2252,8 @@ dependencies = [
 
 [[package]]
 name = "map-api"
-version = "0.5.1"
-source = "git+https://github.com/databendlabs/map-api?tag=v0.5.1#fd0d83693adce1e5f207d7350932ccaf16e49e01"
+version = "0.5.2"
+source = "git+https://github.com/databendlabs/map-api?tag=v0.5.2#dc1991f9ccd2c9c714193a8408f23325355feb67"
 dependencies = [
  "async-trait",
  "deepsize",

@@ -398,13 +398,15 @@ async fn test_three_levels_delete() -> anyhow::Result<()> {
     assert_eq!(prev, SeqMarked::new_normal(1, (None, b("a0"))));
     assert_eq!(result, SeqMarked::new_tombstone(7));
 
+    // `b` and `c` are already deleted: the delete writes no tombstone, and returns the one in
+    // the older level. Before map-api 0.5.2 it wrote `tombstone(7)` into the writable level.
     let (prev, result) = view.fetch_and_set(user_key("b"), None).await?;
     assert_eq!(prev, SeqMarked::new_tombstone(4));
-    assert_eq!(result, SeqMarked::new_tombstone(7));
+    assert_eq!(result, SeqMarked::new_tombstone(4));
 
     let (prev, result) = view.fetch_and_set(user_key("c"), None).await?;
     assert_eq!(prev, SeqMarked::new_tombstone(6));
-    assert_eq!(result, SeqMarked::new_tombstone(7));
+    assert_eq!(result, SeqMarked::new_tombstone(6));
 
     let (prev, result) = view.fetch_and_set(user_key("d"), None).await?;
     assert_eq!(prev, SeqMarked::new_normal(7, (None, b("d2"))));
@@ -426,8 +428,8 @@ async fn test_three_levels_delete() -> anyhow::Result<()> {
     assert_eq!(got, vec![
         //
         (user_key("a"), SeqMarked::new_tombstone(7)),
-        (user_key("b"), SeqMarked::new_tombstone(7)),
-        (user_key("c"), SeqMarked::new_tombstone(7)),
+        (user_key("b"), SeqMarked::new_tombstone(4)),
+        (user_key("c"), SeqMarked::new_tombstone(6)),
         (user_key("d"), SeqMarked::new_tombstone(7)),
         (user_key("e"), SeqMarked::new_tombstone(7)),
     ]);

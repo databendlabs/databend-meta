@@ -19,6 +19,8 @@ use databend_meta_leveled_store::leveled_map::LeveledMap;
 use databend_meta_types::Cmd;
 use databend_meta_types::CmdContext;
 use databend_meta_types::LogEntry;
+use databend_meta_types::MatchSeq;
+use databend_meta_types::Operation;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::normalize_meta::NormalizeMeta;
@@ -163,6 +165,38 @@ async fn test_two_level_upsert_get_range() -> anyhow::Result<()> {
     let strm = sm.list_kv("a", None).await?;
     let got = strm.try_collect::<Vec<_>>().await?.without_proposed_at();
     assert_eq!(got, vec![(s("a"), SeqV::new(1, b("a0"))),]);
+    Ok(())
+}
+
+/// A delete of a key that is already deleted writes no tombstone.
+///
+/// `put(k)` gets seq 1, and `delete(k)` writes `tombstone(1)`. After a freeze, a delete of `k`
+/// with `MatchSeq::Any` matches the seq 0 that the tombstone reports. Before map-api 0.5.2 it
+/// wrote `tombstone(1)` again, into the writable level, so two levels held the same entry.
+#[tokio::test]
+async fn test_delete_deleted_key_writes_no_tombstone() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let lm = sm.leveled_map().clone();
+
+    let mut a = sm.new_applier().await;
+    a.upsert_kv(&UpsertKV::update("k", b"v")).await?;
+    a.upsert_kv(&UpsertKV::delete("k")).await?;
+    a.commit().await?;
+
+    lm.freeze_writable_without_permit();
+
+    let mut a = sm.new_applier().await;
+    let delete_any = UpsertKV::new("k", MatchSeq::Any, Operation::Delete, None);
+    let (prev, result) = a.upsert_kv(&delete_any).await?;
+    a.commit().await?;
+
+    assert_eq!((prev, result), (None, None));
+    assert_eq!(
+        lm.writable_stat().to_string(),
+        "[writable](user=0, expire=0)",
+        "the delete writes nothing into the writable level"
+    );
+
     Ok(())
 }
 

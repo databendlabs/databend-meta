@@ -16,12 +16,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use databend_meta_leveled_store::leveled_map::LeveledMap;
-use databend_meta_types::MatchSeq;
-use databend_meta_types::Operation;
 use databend_meta_types::UpsertKV;
 use futures_util::TryStreamExt;
 use map_api::mvcc::RangeAtSeq;
 use map_api::mvcc::ViewRange;
+use map_api::mvcc::ViewSet;
 use pretty_assertions::assert_eq;
 use seq_marked::SeqMarked;
 use state_machine_api::ExpireKey;
@@ -244,10 +243,10 @@ async fn test_compact_does_not_wait_for_a_read_at_the_boundary() -> anyhow::Resu
 
 /// The compactor merges two levels that hold the same tombstone.
 ///
-/// `put(k)` gets seq 1, and `delete(k)` writes `tombstone(1)`. After a freeze, a delete of
-/// `k` with `MatchSeq::Any` matches the seq 0 that the tombstone reports, and writes
-/// `tombstone(1)` again in the next level, because a tombstone takes the current seq
-/// instead of allocating one. Larger levels on top make these two levels the smallest
+/// `put(k)` gets seq 1, and `delete(k)` writes `tombstone(1)`. After a freeze, the next level
+/// gets `tombstone(1)` too, because a tombstone takes the current seq instead of allocating
+/// one. Before map-api 0.5.2 a delete of `k` with `MatchSeq::Any` wrote it; this test writes it
+/// with `StateMachineView::set()`. Larger levels on top make these two levels the smallest
 /// adjacent pair, so the compactor merges them. With map-api 0.5.0, `Table::compact()`
 /// panicked on the two equal entries, and the panic ended the in-memory compactor task.
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
@@ -259,8 +258,11 @@ async fn test_compact_levels_holding_the_same_tombstone() -> anyhow::Result<()> 
     upsert(&sm, UpsertKV::delete("k")).await?;
     lm.freeze_writable_without_permit();
 
-    let delete_any = UpsertKV::new("k", MatchSeq::Any, Operation::Delete, None);
-    upsert(&sm, delete_any).await?;
+    // A delete of the deleted `k` writes nothing since map-api 0.5.2, so write the second
+    // tombstone directly.
+    let mut view = lm.to_view();
+    view.set(user_key("k"), None);
+    view.commit().await?;
     lm.freeze_writable_without_permit();
 
     for level in 0..3 {
