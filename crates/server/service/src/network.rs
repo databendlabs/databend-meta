@@ -1116,4 +1116,51 @@ mod tests {
         assert!(chunk.entries.is_empty());
         assert_eq!(chunk.leader_commit, Some(new_log_id(1, 1, 9)));
     }
+
+    mod proptests {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(128))]
+
+            /// `split_append_request_v002` must preserve every entry, vote, leader_commit,
+            /// and chain `prev_log_id` continuously across all emitted chunks.
+            #[test]
+            fn prop_split_append_request_v002_preserves_entries_and_chain(
+                n_entries in 0usize..=12,
+                start_idx in 1u64..100,
+                advisory in prop_oneof![Just(0usize), 1usize..512, Just(usize::MAX)],
+            ) {
+                let prev_log_id = Some(new_log_id(1, 1, start_idx - 1));
+                let entries: Vec<Entry> = (0..n_entries as u64)
+                    .map(|off| blank_entry(start_idx + off))
+                    .collect();
+                let req = AppendEntriesRequest {
+                    vote: Vote::new_committed(1, 1),
+                    prev_log_id,
+                    entries: entries.clone(),
+                    leader_commit: Some(new_log_id(1, 1, start_idx + n_entries as u64)),
+                };
+
+                let chunks = split_append_request_v002(req.clone(), advisory);
+                prop_assert!(!chunks.is_empty());
+
+                let mut expected_prev = req.prev_log_id;
+                let mut collected = Vec::new();
+                for chunk in chunks {
+                    let decoded = chunk.try_into_raft().unwrap();
+                    prop_assert_eq!(decoded.vote, req.vote);
+                    prop_assert_eq!(decoded.leader_commit, req.leader_commit);
+                    prop_assert_eq!(decoded.prev_log_id, expected_prev);
+                    if let Some(last) = decoded.entries.last() {
+                        expected_prev = Some(last.log_id);
+                    }
+                    collected.extend(decoded.entries);
+                }
+                prop_assert_eq!(collected, entries);
+            }
+        }
+    }
 }

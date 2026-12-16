@@ -160,4 +160,101 @@ mod tests {
     fn b(v: impl ToString) -> Vec<u8> {
         v.to_string().into_bytes()
     }
+
+    mod proptests {
+        use proptest::prelude::*;
+        use state_machine_api::ExpireKey;
+        use state_machine_api::KVMeta;
+        use state_machine_api::UserKey;
+
+        use super::*;
+        use crate::rotbl_codec::RotblCodec;
+
+        fn kv_meta_strategy() -> impl Strategy<Value = Option<KVMeta>> {
+            prop::option::of(
+                (
+                    prop::option::of(prop_oneof![
+                        Just(0u64),
+                        Just(100_000_000_000u64),
+                        Just(100_000_000_001u64),
+                        Just(u64::MAX),
+                        any::<u64>(),
+                    ]),
+                    prop::option::of(any::<u64>()),
+                )
+                    .prop_map(|(exp, prop_at)| KVMeta::new(exp, prop_at)),
+            )
+        }
+
+        fn value_bytes_strategy() -> impl Strategy<Value = Vec<u8>> {
+            prop_oneof![
+                // Edge lengths around bincode varint thresholds (250/251)
+                Just(Vec::new()),
+                prop::collection::vec(any::<u8>(), 1..32),
+                prop::collection::vec(any::<u8>(), 249..=253),
+            ]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+
+            /// The MetaValue codec must round trip, and write the persisted format byte for
+            /// byte: bincode of `(1u8, KVMeta as JSON, value)`. A rewrite of the codec must keep
+            /// both.
+            #[test]
+            fn prop_meta_value_wire_equiv_and_roundtrip(
+                meta in kv_meta_strategy(),
+                value in value_bytes_strategy(),
+            ) {
+                let encoded = (meta.clone(), value.clone()).encode_to().unwrap();
+
+                // Reference encoding via serde_json + bincode.
+                let st_meta: Option<st::KVMeta> = meta.clone().map(Into::into);
+                let json = serde_json::to_string(&st_meta).unwrap();
+                let reference = bincode::encode_to_vec((1u8, json, value.clone()), bincode_config()).unwrap();
+
+                prop_assert_eq!(&encoded, &reference);
+
+                let decoded = MetaValue::decode_from(encoded).unwrap();
+                prop_assert_eq!(decoded, (meta, value));
+            }
+
+            /// ExpireKey codec must roundtrip and preserve strict lexicographic ordering.
+            #[test]
+            fn prop_expire_key_roundtrip_and_order(
+                t1 in any::<u64>(),
+                s1 in any::<u64>(),
+                t2 in any::<u64>(),
+                s2 in any::<u64>(),
+            ) {
+                let k1 = ExpireKey::new(t1, s1);
+                let k2 = ExpireKey::new(t2, s2);
+                let e1 = RotblCodec::encode_key(&k1).unwrap();
+                let e2 = RotblCodec::encode_key(&k2).unwrap();
+
+                prop_assert_eq!(RotblCodec::decode_key::<ExpireKey>(&e1).unwrap(), k1);
+                prop_assert_eq!(RotblCodec::decode_key::<ExpireKey>(&e2).unwrap(), k2);
+                prop_assert_eq!(k1.cmp(&k2), e1.cmp(&e2));
+            }
+
+            /// UserKey codec must roundtrip, preserve order, and sort strictly after ExpireKey.
+            #[test]
+            fn prop_user_key_roundtrip_order_and_namespace(
+                a in ".*",
+                b in ".*",
+                t in any::<u64>(),
+                seq in any::<u64>(),
+            ) {
+                let u1 = UserKey::new(a);
+                let u2 = UserKey::new(b);
+                let e1 = RotblCodec::encode_key(&u1).unwrap();
+                let e2 = RotblCodec::encode_key(&u2).unwrap();
+                let exp = RotblCodec::encode_key(&ExpireKey::new(t, seq)).unwrap();
+
+                prop_assert_eq!(&RotblCodec::decode_key::<UserKey>(&e1).unwrap(), &u1);
+                prop_assert_eq!(u1.cmp(&u2), e1.cmp(&e2));
+                prop_assert!(exp < e1, "exp- namespace must always precede kv-- namespace");
+            }
+        }
+    }
 }

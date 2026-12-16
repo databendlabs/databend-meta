@@ -400,4 +400,66 @@ mod tests {
         ];
         assert_eq!(results, expected);
     }
+
+    mod proptests {
+        use std::collections::BTreeMap;
+
+        use proptest::prelude::*;
+
+        use super::*;
+
+        fn seg_strategy() -> impl Strategy<Value = String> {
+            prop_oneof![
+                Just("a".to_string()),
+                Just("b".to_string()),
+                Just("c".to_string()),
+                Just("aa".to_string()),
+                Just("dir".to_string()),
+            ]
+        }
+
+        fn key_strategy() -> impl Strategy<Value = String> {
+            prop::collection::vec(seg_strategy(), 1..=5).prop_map(|segs| segs.join("/"))
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(128))]
+
+            /// `count_prefix` must yield exact directory counts matching a reference BTreeMap
+            /// for any sorted key set and optional max depth.
+            #[test]
+            fn prop_count_prefix_matches_reference(
+                mut keys in prop::collection::vec(key_strategy(), 0..40),
+                depth in prop::option::of(0u32..=5),
+            ) {
+                keys.sort();
+                let max_depth = depth.unwrap_or(u32::MAX) as usize;
+
+                let mut expected: BTreeMap<String, u64> = BTreeMap::new();
+                for k in &keys {
+                    for (d, (idx, _)) in k.match_indices('/').enumerate() {
+                        if d < max_depth {
+                            *expected.entry(k[..idx].to_string()).or_default() += 1;
+                        }
+                    }
+                }
+                expected.insert(String::new(), keys.len() as u64);
+
+                let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+                let got_vec = rt.block_on(async {
+                    let strm = Box::pin(stream::iter(keys.into_iter().map(Ok)));
+                    collect_results(strm, KeysLayoutRequest { depth }).await.unwrap()
+                });
+
+                // Total entry "" must appear last, and every yielded prefix must be unique.
+                prop_assert_eq!(got_vec.last().map(|x| x.prefix.as_str()), Some(""));
+                let mut got_map: BTreeMap<String, u64> = BTreeMap::new();
+                for item in got_vec {
+                    let prev = got_map.insert(item.prefix, item.count);
+                    prop_assert!(prev.is_none(), "duplicate prefix emitted");
+                }
+                prop_assert_eq!(got_map, expected);
+            }
+        }
+    }
 }

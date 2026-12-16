@@ -73,6 +73,7 @@ databend-meta-types = { workspace = true, features = ["testing"] }
 databend-meta-version = { workspace = true }
 maplit = { workspace = true }
 pretty_assertions = { workspace = true }
+proptest = { workspace = true }
 regex = { workspace = true }
 test-harness = { workspace = true }
 toml = { workspace = true }

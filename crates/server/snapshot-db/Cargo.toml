@@ -22,6 +22,7 @@ state-machine-api = { workspace = true }
 
 [dev-dependencies]
 databend-meta-types = { workspace = true, features = ["testing"] }
+proptest = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 

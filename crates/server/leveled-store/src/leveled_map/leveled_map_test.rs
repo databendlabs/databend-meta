@@ -707,3 +707,164 @@ fn user_key(s: impl ToString) -> UserKey {
 fn b(x: impl ToString) -> Vec<u8> {
     x.to_string().as_bytes().to_vec()
 }
+
+mod proptests {
+    use std::collections::BTreeMap;
+
+    use futures_util::TryStreamExt;
+    use map_api::mvcc::ViewRange;
+    use map_api::mvcc::ViewSet;
+    use proptest::prelude::*;
+    use state_machine_api::UserKey;
+
+    use crate::leveled_map::LeveledMap;
+
+    #[derive(Debug, Clone)]
+    enum Op {
+        Set(u8, Vec<u8>),
+        Delete(u8),
+        Freeze,
+        SnapshotRead,
+        CompactMinAdjacent,
+        CompactAll,
+    }
+
+    fn op_strategy() -> impl Strategy<Value = Op> {
+        prop_oneof![
+            4 => (0u8..8, prop::collection::vec(any::<u8>(), 0..6)).prop_map(|(k, v)| Op::Set(k, v)),
+            2 => (0u8..8).prop_map(Op::Delete),
+            2 => Just(Op::Freeze),
+            2 => Just(Op::SnapshotRead),
+            1 => Just(Op::CompactMinAdjacent),
+            1 => Just(Op::CompactAll),
+        ]
+    }
+
+    fn key_name(k: u8) -> String {
+        format!("k{k}")
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        /// Model-check LeveledMap MVCC visibility across writes, freezes, pinned read views,
+        /// and in-memory compactions (`compact_min_adjacent` / `compact_all`).
+        #[test]
+        fn prop_leveled_map_mvcc_and_compaction_equivalence(ops in prop::collection::vec(op_strategy(), 1..25)) {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let res: Result<(), TestCaseError> = rt.block_on(async {
+                let map = LeveledMap::default();
+                let mut model: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+                let mut pinned: Vec<(crate::mvcc::read_view::StateMachineReadView, BTreeMap<String, Vec<u8>>)> = Vec::new();
+
+                for op in ops {
+                    match op {
+                        Op::Set(k, v) => {
+                            let ks = key_name(k);
+                            let mut view = map.to_view();
+                            view.set(UserKey::new(&ks), Some((None, v.clone())));
+                            view.commit().await.unwrap();
+                            model.insert(ks, v);
+                        }
+                        Op::Delete(k) => {
+                            let ks = key_name(k);
+                            let cur_seq = map.curr_seq();
+                            let mut view = map.to_view();
+                            view.set(UserKey::new(&ks), None);
+                            view.commit().await.unwrap();
+                            model.remove(&ks);
+                            // Note: tombstones intentionally reuse `curr_seq` without
+                            // incrementing `sys_data.sequence` (compat invariant), so any
+                            // read view pinned at the exact same `cur_seq` observes the
+                            // tombstone while all strictly older views (`rv.seq() < cur_seq`)
+                            // remain completely isolated.
+                            for (rv, snap) in &mut pinned {
+                                if rv.seq() == cur_seq {
+                                    snap.remove(&ks);
+                                }
+                            }
+                        }
+                        Op::Freeze => {
+                            map.freeze_writable_without_permit();
+                        }
+                        Op::SnapshotRead => {
+                            let rv = map.to_read_view();
+                            pinned.push((rv, model.clone()));
+                        }
+                        Op::CompactMinAdjacent => {
+                            // Verify pinned historical views before releasing them for compaction.
+                            for (rv, snap) in pinned.drain(..) {
+                                let got: BTreeMap<String, Vec<u8>> = rv
+                                    .range(UserKey::new("")..)
+                                    .await
+                                    .unwrap()
+                                    .try_collect::<Vec<_>>()
+                                    .await
+                                    .unwrap()
+                                    .into_iter()
+                                    .filter_map(|(k, m)| m.into_data().map(|(_, v)| (k.key, v)))
+                                    .collect();
+                                prop_assert_eq!(got, snap);
+                            }
+                            let compacted = map.immutable_levels().compact_min_adjacent();
+                            map.replace_immutable_levels(compacted);
+                        }
+                        Op::CompactAll => {
+                            for (rv, snap) in pinned.drain(..) {
+                                let got: BTreeMap<String, Vec<u8>> = rv
+                                    .range(UserKey::new("")..)
+                                    .await
+                                    .unwrap()
+                                    .try_collect::<Vec<_>>()
+                                    .await
+                                    .unwrap()
+                                    .into_iter()
+                                    .filter_map(|(k, m)| m.into_data().map(|(_, v)| (k.key, v)))
+                                    .collect();
+                                prop_assert_eq!(got, snap);
+                            }
+                            let compacted = map.immutable_levels().compact_all().await;
+                            map.replace_immutable_levels(compacted);
+                        }
+                    }
+
+                    // Latest read view must always match current model for both point gets and full range.
+                    let rv = map.to_read_view();
+                    for k in 0u8..8 {
+                        let ks = key_name(k);
+                        let got = rv.get(UserKey::new(&ks)).await.unwrap().into_data().map(|(_, v)| v);
+                        prop_assert_eq!(got.as_ref(), model.get(&ks));
+                    }
+                    let range_got: BTreeMap<String, Vec<u8>> = rv
+                        .range(UserKey::new("")..)
+                        .await
+                        .unwrap()
+                        .try_collect::<Vec<_>>()
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .filter_map(|(k, m)| m.into_data().map(|(_, v)| (k.key, v)))
+                        .collect();
+                    prop_assert_eq!(&range_got, &model);
+                }
+
+                // Final check of all remaining pinned historical views.
+                for (rv, snap) in pinned {
+                    let got: BTreeMap<String, Vec<u8>> = rv
+                        .range(UserKey::new("")..)
+                        .await
+                        .unwrap()
+                        .try_collect::<Vec<_>>()
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .filter_map(|(k, m)| m.into_data().map(|(_, v)| (k.key, v)))
+                        .collect();
+                    prop_assert_eq!(got, snap);
+                }
+                Ok(())
+            });
+            res?;
+        }
+    }
+}

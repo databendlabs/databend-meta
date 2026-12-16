@@ -1357,3 +1357,282 @@ fn extract_reply(r: &AppliedState) -> &kv_transaction::Reply {
         other => panic!("expected KvTransactionReply, got {:?}", other),
     }
 }
+
+mod proptests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+
+    use databend_meta_types::Cmd;
+    use databend_meta_types::MetaSpec;
+    use databend_meta_types::SeqV;
+    use databend_meta_types::UpsertKV;
+    use databend_meta_types::With;
+    use databend_meta_types::kv_transaction;
+    use databend_meta_types::kv_transaction::CompareOperator;
+    use futures_util::TryStreamExt;
+    use map_api::mvcc::ViewRange;
+    use proptest::prelude::*;
+    use state_machine_api::ExpireKey;
+    use state_machine_api::UserKey;
+
+    use super::extract_branch;
+    use super::extract_reply;
+    use super::normal_entry;
+    use crate::state_machine::StateMachine;
+
+    #[derive(Debug, Clone)]
+    enum Step {
+        Put {
+            key: String,
+            val: Vec<u8>,
+            ttl_ms: Option<u64>,
+        },
+        Delete {
+            key: String,
+        },
+        DeleteByPrefix {
+            prefix: String,
+        },
+        FetchInc {
+            key: String,
+            delta: i64,
+            floor: u64,
+        },
+        AdvanceTime {
+            dt_ms: u64,
+        },
+    }
+
+    fn key_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just("a/1".to_string()),
+            Just("a/2".to_string()),
+            Just("a\u{D7FF}x".to_string()),
+            Just("a\u{E000}x".to_string()),
+            Just("b/1".to_string()),
+            Just("cnt".to_string()),
+        ]
+    }
+
+    fn prefix_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just("a/".to_string()),
+            Just("a\u{D7FF}".to_string()),
+            Just("b/".to_string()),
+            Just("missing/".to_string()),
+        ]
+    }
+
+    fn step_strategy() -> impl Strategy<Value = Step> {
+        prop_oneof![
+            (
+                key_strategy(),
+                prop::collection::vec(any::<u8>(), 0..8),
+                prop::option::of(0u64..5000)
+            )
+                .prop_map(|(key, val, ttl_ms)| Step::Put { key, val, ttl_ms }),
+            key_strategy().prop_map(|key| Step::Delete { key }),
+            prefix_strategy().prop_map(|prefix| Step::DeleteByPrefix { prefix }),
+            (Just("cnt".to_string()), -100i64..=100, prop_oneof![
+                Just(0u64),
+                Just(50u64),
+                Just(u64::MAX - 5)
+            ])
+                .prop_map(|(key, delta, floor)| Step::FetchInc { key, delta, floor }),
+            (0u64..4000).prop_map(|dt_ms| Step::AdvanceTime { dt_ms }),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        /// Apply random KV commands, with TTL expiry, and check the state machine against a
+        /// model after each entry:
+        /// - the live keys, their values and their expire times match the model;
+        /// - the expire index holds exactly one entry per live key that expires;
+        /// - the entry emits one change per key that it removes as expired, and one per key
+        ///   that its command changes;
+        /// - `DeleteByPrefix` deletes, and reports, only the keys with the prefix;
+        /// - `KeysWithPrefix` of `"a\u{D7FF}"`, which ends with the char below the UTF-16
+        ///   surrogates, counts exactly the keys with that prefix;
+        /// - `FetchIncreaseU64` applies the floor before the delta, and saturates at
+        ///   `u64::MAX`.
+        #[test]
+        fn prop_applier_kv_expire_prefix_invariants(steps in prop::collection::vec(step_strategy(), 1..20)) {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let res: Result<(), TestCaseError> = rt.block_on(async {
+                let sm = StateMachine::default();
+                let changes: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+                {
+                    let changes = changes.clone();
+                    sm.set_on_change_applied(Box::new(move |(k, _prev, _res)| {
+                        changes.lock().unwrap().push(k);
+                    }));
+                }
+
+                // Reference model: key -> (value, expire_at_ms_opt)
+                let mut model: BTreeMap<String, (Vec<u8>, Option<u64>)> = BTreeMap::new();
+                let mut now_ms: u64 = 1_700_000_000_000;
+                let mut log_idx: u64 = 1;
+
+                for step in steps {
+                    if let Step::AdvanceTime { dt_ms } = step {
+                        now_ms = now_ms.saturating_add(dt_ms);
+                        continue;
+                    }
+
+                    // Before it applies an entry at `now_ms`, the applier removes every key that
+                    // expired before `now_ms`, each with one change.
+                    let mut want_changes: Vec<String> = model
+                        .iter()
+                        .filter(|(_, (_, exp))| exp.is_some_and(|e| e < now_ms))
+                        .map(|(k, _)| k.clone())
+                        .collect();
+                    model.retain(|_, (_, exp)| exp.is_none_or(|e| e >= now_ms));
+
+                    changes.lock().unwrap().clear();
+
+                    let cmd = match &step {
+                        Step::Put { key, val, ttl_ms } => {
+                            let mut u = UpsertKV::update(key, val);
+                            if let Some(ttl) = ttl_ms {
+                                u = u.with(MetaSpec::new_ttl(std::time::Duration::from_millis(*ttl)));
+                            }
+                            Cmd::UpsertKV(u)
+                        }
+                        Step::Delete { key } => Cmd::UpsertKV(UpsertKV::delete(key)),
+                        Step::DeleteByPrefix { prefix } => {
+                            Cmd::KvTransaction(kv_transaction::Transaction {
+                                branches: vec![kv_transaction::Branch {
+                                    predicate: kv_transaction::Predicate::always_true(),
+                                    operations: vec![kv_transaction::Operation::delete_by_prefix(prefix)],
+                                }],
+                            })
+                        }
+                        Step::FetchInc { key, delta, floor } => {
+                            Cmd::KvTransaction(kv_transaction::Transaction {
+                                branches: vec![kv_transaction::Branch {
+                                    predicate: kv_transaction::Predicate::always_true(),
+                                    operations: vec![kv_transaction::Operation::FetchIncreaseU64(
+                                        kv_transaction::operation::FetchIncreaseU64 {
+                                            target: kv_transaction::operation::KeyLookup::just(key),
+                                            delta: *delta,
+                                            floor: *floor,
+                                        },
+                                    )],
+                                }],
+                            })
+                        }
+                        Step::AdvanceTime { .. } => unreachable!(),
+                    };
+
+                    let mut a = sm.new_applier().await;
+                    let applied = a.apply(&normal_entry(log_idx, now_ms, cmd)).await.unwrap();
+                    a.commit().await.unwrap();
+                    log_idx += 1;
+
+                    match step {
+                        Step::Put { key, val, ttl_ms } => {
+                            let exp = ttl_ms.map(|t| now_ms.saturating_add(t));
+                            model.insert(key.clone(), (val, exp));
+                            want_changes.push(key);
+                        }
+                        Step::Delete { key } => {
+                            if model.remove(&key).is_some() {
+                                want_changes.push(key);
+                            }
+                        }
+                        Step::DeleteByPrefix { prefix } => {
+                            let to_del: Vec<String> = model
+                                .keys()
+                                .filter(|k| k.starts_with(&prefix))
+                                .cloned()
+                                .collect();
+                            for k in &to_del {
+                                model.remove(k);
+                            }
+                            let deleted = extract_reply(&applied).responses[0]
+                                .try_as_delete_by_prefix()
+                                .unwrap();
+                            prop_assert_eq!(deleted.count as usize, to_del.len());
+                            want_changes.extend(to_del);
+                        }
+                        Step::FetchInc { key, delta, floor } => {
+                            let before: u64 = model
+                                .get(&key)
+                                .and_then(|(v, _)| serde_json::from_slice::<u64>(v).ok())
+                                .unwrap_or(0);
+                            let after = before.max(floor).saturating_add_signed(delta);
+                            model.insert(key.clone(), (serde_json::to_vec(&after).unwrap(), None));
+                            want_changes.push(key);
+                        }
+                        Step::AdvanceTime { .. } => unreachable!(),
+                    }
+
+                    let mut got_changes = changes.lock().unwrap().clone();
+                    got_changes.sort();
+                    want_changes.sort();
+                    prop_assert_eq!(got_changes, want_changes);
+
+                    // Verify live user_map matches model exactly.
+                    let rv = sm.to_read_view();
+                    let live_user: BTreeMap<String, (Vec<u8>, Option<u64>)> = rv
+                        .range(UserKey::new("")..)
+                        .await
+                        .unwrap()
+                        .try_collect::<Vec<_>>()
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .filter_map(|(k, smv)| {
+                            let sv: Option<SeqV> = smv.into();
+                            sv.map(|v| {
+                                let exp = v.meta.as_ref().and_then(|m| m.get_expire_at_ms());
+                                (k.key, (v.data, exp))
+                            })
+                        })
+                        .collect();
+                    prop_assert_eq!(&live_user, &model);
+
+                    // Verify expire_map has exact 1-to-1 correspondence with expiring live keys.
+                    let live_exp: Vec<(ExpireKey, String)> = rv
+                        .range(..)
+                        .await
+                        .unwrap()
+                        .try_collect::<Vec<_>>()
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .filter_map(|(ek, smv)| smv.into_data().map(|k| (ek, k)))
+                        .collect();
+                    let expected_exp_count = model.values().filter(|(_, e)| e.is_some()).count();
+                    prop_assert_eq!(live_exp.len(), expected_exp_count);
+                    for (ek, k) in &live_exp {
+                        let (_, exp) = model.get(k).expect("expire index key must exist in user_map");
+                        prop_assert_eq!(*exp, Some(ek.time_ms));
+                    }
+
+                    // Verify that KeysWithPrefix counts the keys under the prefix exactly.
+                    let mut a = sm.new_applier().await;
+                    let check = kv_transaction::Transaction {
+                        branches: vec![kv_transaction::Branch {
+                            predicate: kv_transaction::Predicate::leaf(
+                                "a\u{D7FF}",
+                                CompareOperator::Eq,
+                                kv_transaction::Operand::KeysWithPrefix(
+                                    model.keys().filter(|k| k.starts_with("a\u{D7FF}")).count() as u64,
+                                ),
+                            ),
+                            operations: vec![],
+                        }],
+                    };
+                    let r = a.apply_kv_transaction(&check).await.unwrap();
+                    prop_assert_eq!(extract_branch(&r), Some(0));
+                }
+                Ok(())
+            });
+            res?;
+        }
+    }
+}

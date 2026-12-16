@@ -155,4 +155,55 @@ mod tests {
     fn s(s: impl ToString) -> String {
         s.to_string()
     }
+
+    mod proptests {
+        use proptest::prelude::*;
+
+        use super::prefix_right_bound;
+
+        fn boundary_char() -> impl Strategy<Value = char> {
+            prop_oneof![
+                Just('\0'),
+                Just('/'),
+                Just('a'),
+                Just('z'),
+                Just('\u{007F}'),
+                Just('\u{0080}'),
+                Just('\u{D7FE}'),
+                Just('\u{D7FF}'),
+                Just('\u{E000}'),
+                Just('\u{E001}'),
+                Just('\u{FFFF}'),
+                Just('😀'),
+                Just('\u{10FFFE}'),
+                Just('\u{10FFFF}'),
+                any::<char>(),
+            ]
+        }
+
+        fn boundary_string() -> impl Strategy<Value = String> {
+            prop::collection::vec(boundary_char(), 0..=8).prop_map(|cs| cs.into_iter().collect())
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+
+            /// Exactness theorem: for every UTF-8 prefix `p` and key `k`,
+            /// `k.starts_with(&p)` iff `k` lies in `[p, prefix_right_bound(&p))`.
+            #[test]
+            fn prop_prefix_right_bound_exactness(
+                p in boundary_string(),
+                k in boundary_string(),
+            ) {
+                let in_range = match prefix_right_bound(&p) {
+                    Some(right) => {
+                        prop_assert!(p < right, "right bound must strictly exceed prefix");
+                        k.as_str() >= p.as_str() && k.as_str() < right.as_str()
+                    }
+                    None => k.as_str() >= p.as_str(),
+                };
+                prop_assert_eq!(in_range, k.starts_with(&p));
+            }
+        }
+    }
 }

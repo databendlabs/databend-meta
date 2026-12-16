@@ -336,4 +336,171 @@ mod tests {
         // After until: not active
         assert!(!lt.is_active_at(Version::new(1, 2, 288)));
     }
+
+    mod proptests {
+        use std::collections::BTreeMap;
+
+        use proptest::prelude::*;
+
+        use super::*;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        enum TestFeat {
+            A,
+            B,
+            C,
+        }
+
+        impl FeatureSet for TestFeat {
+            fn all() -> &'static [Self] {
+                &[TestFeat::A, TestFeat::B, TestFeat::C]
+            }
+        }
+
+        fn v(n: u64) -> Version {
+            Version::new(1, 0, n)
+        }
+
+        #[derive(Debug, Clone)]
+        struct SpanPair {
+            feat: TestFeat,
+            s_since: Version,
+            s_until: Version,
+            c_since: Version,
+            c_until: Version,
+            c_opt: Option<Version>,
+        }
+
+        impl SpanPair {
+            fn into_spans(self) -> (FeatureSpan<TestFeat>, FeatureSpan<TestFeat>) {
+                let server = FeatureSpan::new(self.feat, self.s_since).until(self.s_until);
+                let mut client = FeatureSpan::new(self.feat, self.c_since).until(self.c_until);
+                client.optional_since = self.c_opt;
+                (server, client)
+            }
+        }
+
+        /// Generate a valid (server_span, client_span) pair over versions 0..=8:
+        /// either optional-only on client (`client.since == Version::max()`),
+        /// or required on `[c_since, c_until)` nested inside server `[s_since, s_until)`.
+        fn feat_pair(feat: TestFeat) -> impl Strategy<Value = SpanPair> {
+            prop_oneof![
+                // Optional-only client feature (guards dc77733 regression):
+                (0u64..=6, 1u64..=9).prop_map(move |(s_lo, s_hi_raw)| {
+                    let s_hi = (s_lo + 1).max(s_hi_raw);
+                    SpanPair {
+                        feat,
+                        s_since: v(s_lo),
+                        s_until: if s_hi >= 9 { Version::max() } else { v(s_hi) },
+                        c_since: Version::max(),
+                        c_until: Version::max(),
+                        c_opt: Some(v(s_lo)),
+                    }
+                }),
+                // Required feature where server provides a superset of client's required span:
+                (0u64..=4, 0u64..=2, 1u64..=3, 0u64..=2, any::<bool>()).prop_map(
+                    move |(s_lo, c_off, c_len, s_tail, infinite)| {
+                        let c_lo = s_lo + c_off;
+                        let c_hi = c_lo + c_len;
+                        let s_hi = c_hi + s_tail;
+                        SpanPair {
+                            feat,
+                            s_since: v(s_lo),
+                            s_until: if infinite { Version::max() } else { v(s_hi) },
+                            c_since: v(c_lo),
+                            c_until: if infinite { Version::max() } else { v(c_hi) },
+                            c_opt: None,
+                        }
+                    },
+                ),
+            ]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+
+            /// `compatible_server_range` and `compatible_client_range` must match brute-force
+            /// pointwise feature satisfaction across all versions, including optional-only features.
+            #[test]
+            fn prop_feature_spec_compat_ranges_sound(
+                pa in feat_pair(TestFeat::A),
+                pb in feat_pair(TestFeat::B),
+                pc in feat_pair(TestFeat::C),
+            ) {
+                let mut server_features = BTreeMap::new();
+                let mut client_features = BTreeMap::new();
+                for pair in [pa, pb, pc] {
+                    let (s, c) = pair.into_spans();
+                    server_features.insert(s.feature, s);
+                    client_features.insert(c.feature, c);
+                }
+
+                let spec = FeatureSpec {
+                    version: v(5),
+                    server_features,
+                    client_features,
+                };
+
+                let is_compatible = |srv: Version, cli: Version| -> bool {
+                    TestFeat::all().iter().all(|f| {
+                        let c = &spec.client_features[f];
+                        let s = &spec.server_features[f];
+                        !c.is_active_at(cli) || s.is_active_at(srv)
+                    })
+                };
+
+                for cli_n in 0u64..=10 {
+                    let cli = v(cli_n);
+                    let (lo, hi) = spec.compatible_server_range(cli);
+                    for srv_n in 0u64..=10 {
+                        let srv = v(srv_n);
+                        let in_range = lo <= srv && srv < hi;
+                        prop_assert_eq!(
+                            in_range,
+                            is_compatible(srv, cli),
+                            "server_range mismatch for cli={}, srv={}, range=[{}, {})",
+                            cli, srv, lo, hi
+                        );
+                    }
+                }
+
+                for srv_n in 0u64..=10 {
+                    let srv = v(srv_n);
+                    let (lo, hi) = spec.compatible_client_range(srv);
+                    // Self-compatibility: srv must always lie inside its own compatible client range.
+                    prop_assert!(lo <= srv && srv < hi, "srv={} not in [{}, {})", srv, lo, hi);
+
+                    // Soundness: every client in [lo, hi) must satisfy all required features.
+                    for cli_n in 0u64..=10 {
+                        let cli = v(cli_n);
+                        if lo <= cli && cli < hi {
+                            prop_assert!(
+                                is_compatible(srv, cli),
+                                "client_range unsound for srv={}, cli={}, range=[{}, {})",
+                                srv, cli, lo, hi
+                            );
+                        }
+                    }
+
+                    // Maximality: [lo, hi) must be the maximal contiguous compatible interval around srv
+                    // (the immediate versions just below `lo` and at `hi`, if finite, must be incompatible).
+                    if lo > v(0) && lo <= v(10) {
+                        let just_below = Version::new(lo.major(), lo.minor(), lo.patch() - 1);
+                        prop_assert!(
+                            !is_compatible(srv, just_below),
+                            "client_range lower bound {} could be looser for srv={} (below {} is compatible)",
+                            lo, srv, just_below
+                        );
+                    }
+                    if hi <= v(10) {
+                        prop_assert!(
+                            !is_compatible(srv, hi),
+                            "client_range upper bound {} could be looser for srv={} ({} is compatible)",
+                            hi, srv, hi
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
