@@ -138,31 +138,6 @@ pub(crate) struct Backoff {
     back_off_chances: u64,
 }
 
-impl Backoff {
-    /// Set exponential back off policy for meta service
-    ///
-    /// - `ratio`: delay increase ratio of meta
-    ///
-    ///   should be not smaller than 1.0
-    /// - `min_delay`: minimum back off duration, where the backoff duration vary starts from
-    /// - `max_delay`: maximum back off duration, if the backoff duration is larger than this, no backoff will be raised
-    /// - `chances`: maximum back off times, chances off backoff
-    #[allow(dead_code)]
-    pub fn with_back_off_policy(
-        mut self,
-        ratio: f32,
-        min_delay: Duration,
-        max_delay: Duration,
-        chances: u64,
-    ) -> Self {
-        self.back_off_ratio = ratio;
-        self.back_off_min_delay = min_delay;
-        self.back_off_max_delay = max_delay;
-        self.back_off_chances = chances;
-        self
-    }
-}
-
 impl Default for Backoff {
     fn default() -> Self {
         Self {
@@ -1060,16 +1035,6 @@ fn observe_snapshot_send_spent<T>(target: NodeId) -> impl Fn(&T, Duration, Durat
 /// Create a function that increases metric value of inflight snapshot sending.
 fn snapshot_send_inflight(target: NodeId) -> impl FnMut(i64) {
     move |i: i64| raft_metrics::network::incr_snapshot_sendto_inflight(&target, i)
-}
-
-#[allow(dead_code)]
-fn ensure_not_unimplemented<T>(res: &Result<T, tonic::Status>) -> Result<(), tonic::Status> {
-    match res {
-        Err(e) if e.code() == tonic::Code::Unimplemented || e.code() == tonic::Code::NotFound => {
-            Err(e.clone())
-        }
-        _ => Ok(()),
-    }
 }
 
 #[cfg(test)]

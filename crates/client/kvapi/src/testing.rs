@@ -16,7 +16,6 @@ use crate::Key;
 use crate::KeyCodec;
 use crate::StructKey;
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, KeyCodec)]
 pub(crate) struct FooKey {
     pub(crate) a: u64,
@@ -28,7 +27,6 @@ impl StructKey for FooKey {
     const PREFIX: &'static str = "pref";
 }
 
-#[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) struct FooValue;
 

@@ -25,7 +25,6 @@ use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
 use crate::message::ReadRequest;
-use crate::meta_node::meta_node::MetaRaft;
 use crate::meta_service::MetaNode;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
 use crate::raft_client::SecretRaftServiceClient;
@@ -38,15 +37,12 @@ use crate::store::RaftStore;
 /// Handle a request locally if it is leader. Otherwise, forward it to the leader.
 pub struct MetaForwarder<'a, SP: SpawnApi> {
     sto: &'a RaftStore<SP>,
-    #[allow(dead_code)]
-    raft: &'a MetaRaft<SP>,
 }
 
 impl<'a, SP: SpawnApi> MetaForwarder<'a, SP> {
     pub fn new(meta_node: &'a MetaNode<SP>) -> Self {
         Self {
             sto: &meta_node.raft_store,
-            raft: &meta_node.raft,
         }
     }
 

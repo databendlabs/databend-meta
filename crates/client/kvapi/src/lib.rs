@@ -26,6 +26,7 @@ mod pair;
 mod value;
 mod value_with_name;
 
+#[cfg(test)]
 pub(crate) mod testing;
 
 pub use api::ApiBuilder;

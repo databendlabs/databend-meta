@@ -105,7 +105,7 @@ impl ImmutableLevels {
         self.immutables = left;
     }
 
-    #[allow(dead_code)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn levels_mut(&mut self) -> &mut BTreeMap<LevelIndex, Immutable> {
         &mut self.immutables
     }

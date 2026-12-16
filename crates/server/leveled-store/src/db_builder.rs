@@ -26,7 +26,9 @@ use std::sync::Arc;
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::PersistedCodec;
 use databend_meta_types::sys_data::SysData;
+#[cfg(any(test, feature = "testing"))]
 use futures::Stream;
+#[cfg(any(test, feature = "testing"))]
 use futures_util::TryStreamExt;
 use rotbl::storage::impls::fs::FsStorage;
 use rotbl::v001::Rotbl;
@@ -66,7 +68,7 @@ impl DBBuilder {
     }
 
     /// This method is only used for test
-    #[allow(dead_code)]
+    #[cfg(any(test, feature = "testing"))]
     pub async fn append_kv_stream(
         &mut self,
         strm: impl Stream<Item = Result<(String, SeqMarked), io::Error>>,
