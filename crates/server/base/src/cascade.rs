@@ -38,10 +38,52 @@ pub fn link_key(cascade_id: u64, target_key: &str) -> String {
     format!("{prefix}{target_key}")
 }
 
+/// Splits a link key built by [`link_key()`] into its cascade id and target key.
+///
+/// Returns `None` if the key is not under [`CASCADE_PREFIX`], the id is not in
+/// canonical decimal, or the target key is empty.
+pub fn parse_link_key(link_key: &str) -> Option<(u64, &str)> {
+    let rest = link_key.strip_prefix(CASCADE_PREFIX)?;
+    let (id_str, target_key) = rest.split_once('/')?;
+    let cascade_id: u64 = id_str.parse().ok()?;
+
+    // `parse()` also accepts `007` and `+7`; one cascade has exactly one prefix.
+    if cascade_id.to_string() != id_str {
+        return None;
+    }
+    if target_key.is_empty() {
+        return None;
+    }
+    Some((cascade_id, target_key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::cascade_prefix;
     use super::link_key;
+    use super::parse_link_key;
+
+    #[test]
+    fn test_cascade_parse_link_key() {
+        let key = link_key(812, "a/b//c ");
+        assert_eq!(parse_link_key(&key), Some((812, "a/b//c ")));
+
+        assert_eq!(parse_link_key("__fd_cascade/0/t"), Some((0, "t")));
+
+        let invalid = [
+            "a/812/t",
+            "__fd_cascade/812",
+            "__fd_cascade/812/",
+            "__fd_cascade//t",
+            "__fd_cascade/0812/t",
+            "__fd_cascade/+812/t",
+            "__fd_cascade/x/t",
+            "__fd_cascade/18446744073709551616/t",
+        ];
+        for key in invalid {
+            assert_eq!(parse_link_key(key), None, "{key}");
+        }
+    }
 
     #[test]
     fn test_cascade_link_key_keeps_target() {

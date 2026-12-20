@@ -17,8 +17,10 @@
 //! Applies committed raft log entries to the state machine including membership changes,
 //! KV operations, transactions, and TTL cleanup.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::time::Duration;
+use std::time::Instant;
 
 use databend_meta_types::AppliedState;
 use databend_meta_types::Change;
@@ -316,6 +318,9 @@ where SM: StateMachineApi<SysData> + 'static
     /// key's link: it deletes the link under the old id and writes one under the
     /// new id. Binding, rebinding, deleting and expiring a bound key all go
     /// through here.
+    ///
+    /// When the write removes a record that owns a cascade, it ends the
+    /// cascade: see [`Self::clean_cascades()`].
     #[fastrace::trace]
     pub(crate) async fn upsert_kv_with_cascade(
         &mut self,
@@ -340,7 +345,88 @@ where SM: StateMachineApi<SysData> + 'static
             }
         }
 
+        if result.is_none() {
+            if let Some(id) = cascade_id(&prev) {
+                self.clean_cascades(id).await?;
+            }
+        }
+
         Ok((prev, result))
+    }
+
+    /// Ends the cascade `ended`: processes every link under its prefix with
+    /// [`Self::clean_link()`].
+    ///
+    /// A deleted target that owns a cascade ends that cascade too. Each id is
+    /// cleaned once, so chains and cycles of cascades end.
+    async fn clean_cascades(&mut self, ended: u64) -> Result<(), io::Error> {
+        let mut to_clean = vec![ended];
+        let mut cleaned = BTreeSet::new();
+
+        while let Some(id) = to_clean.pop() {
+            let first_seen = cleaned.insert(id);
+            if !first_seen {
+                continue;
+            }
+
+            let prefix = cascade::cascade_prefix(id);
+            let mut strm = self.list_kv_with_timing(&prefix).await?;
+            let mut link_count = 0;
+            let mut reads = TargetReads::default();
+            while let Some((link_key, _link)) = strm.try_next().await? {
+                let ended_by_target = self.clean_link(id, &link_key, &mut reads).await?;
+                to_clean.extend(ended_by_target);
+                link_count += 1;
+            }
+            if reads.count > 0 {
+                let details = format!("{} targets of cascade {id}", reads.count);
+                self.cmd_ctx.record_io("get", details, reads.time);
+            }
+            info!("cleaned cascade {id}: {link_count} links");
+        }
+
+        Ok(())
+    }
+
+    /// Deletes the target of a link of cascade `id` if the target is
+    /// still bound to it, then deletes the link.
+    ///
+    /// A target bound to another cascade, or absent, is kept with a warning.
+    /// Returns the cascade that the deleted target owns, if any. The read of
+    /// the target is added to `reads`, not recorded on its own.
+    async fn clean_link(
+        &mut self,
+        id: u64,
+        link_key: &str,
+        reads: &mut TargetReads,
+    ) -> Result<Option<u64>, io::Error> {
+        let mut ended = None;
+
+        if let Some((_id, target_key)) = cascade::parse_link_key(link_key) {
+            let start = Instant::now();
+            let target = self.sm.get_maybe_expired_kv(target_key).await?;
+            reads.count += 1;
+            reads.time += start.elapsed();
+            let target_owner = owner_cascade_id(&target);
+
+            if target_owner == Some(id) {
+                let delete = UpsertKV::delete(target_key);
+                let (prev, _result) = self
+                    .upsert_kv_record(&delete, CascadeOverride::default())
+                    .await?;
+                ended = cascade_id(&prev);
+            } else {
+                warn!("cascade {id} keeps target {target_key}: it is bound to {target_owner:?}");
+            }
+        } else {
+            warn!("cascade {id} deletes invalid link key {link_key}");
+        }
+
+        let link = UpsertKV::delete(link_key);
+        self.upsert_kv_record(&link, CascadeOverride::default())
+            .await?;
+
+        Ok(ended)
     }
 
     /// Writes one record and its expiration index, without touching links.
@@ -893,6 +979,14 @@ fn put_response_unchanged(key: &str, prev: Option<SeqV>) -> op_response::Put {
 }
 
 /// The cascade id that the record owns, if any.
+/// The target reads of one ended cascade, recorded as one I/O entry: an entry
+/// per target would make the log line of the apply list every target.
+#[derive(Default)]
+struct TargetReads {
+    count: u64,
+    time: Duration,
+}
+
 fn cascade_id(seq_v: &Option<SeqV>) -> Option<u64> {
     seq_v.as_ref()?.meta.as_ref()?.cascade_id()
 }

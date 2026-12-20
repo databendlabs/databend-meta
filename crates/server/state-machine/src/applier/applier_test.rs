@@ -37,6 +37,7 @@ use databend_meta_types::raft_types::EntryPayload;
 use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::new_log_id;
 use databend_meta_types::sys_data::SysData;
+use futures::TryStreamExt;
 use maplit::btreeset;
 use state_machine_api::KVMeta;
 use state_machine_api::StateMachineApi;
@@ -1841,6 +1842,297 @@ async fn test_cascade_target_expire_removes_link() -> anyhow::Result<()> {
     assert_eq!(sm.get_maybe_expired_kv("t").await?, None);
     assert_eq!(sm.get_maybe_expired_kv("__fd_cascade/2/t").await?, None);
     assert!(sm.get_maybe_expired_kv("o").await?.is_some());
+
+    Ok(())
+}
+
+// === Cleanup of an ended cascade ===
+
+/// Runs `ops` as one branch, whatever their responses.
+async fn apply_ops<SM>(
+    a: &mut Applier<SM>,
+    ops: impl IntoIterator<Item = Operation>,
+) -> anyhow::Result<()>
+where
+    SM: StateMachineApi<SysData> + 'static,
+{
+    let txn = kv_transaction::Transaction {
+        branches: vec![kv_transaction::Branch::else_().then(ops)],
+    };
+    a.apply_kv_transaction(&txn).await?;
+    Ok(())
+}
+
+/// Writes `owner`, enables its cascade and binds `targets` to it.
+fn bind_ops(owner: &str, targets: &[&str]) -> Vec<Operation> {
+    let mut ops = vec![
+        Operation::put(owner, b("ov")),
+        Operation::enable_cascade(owner),
+    ];
+    for t in targets {
+        ops.push(Operation::put_cascade_key(*t, b("tv"), owner));
+    }
+    ops
+}
+
+/// The cascade id that `key` owns.
+async fn owned_id<SM>(a: &Applier<SM>, key: &str) -> anyhow::Result<u64>
+where SM: StateMachineApi<SysData> + 'static {
+    let seq_v = a.sm.get_maybe_expired_kv(key).await?.unwrap();
+    Ok(seq_v.meta.unwrap().cascade_id.unwrap())
+}
+
+/// All keys in the state machine, links included.
+async fn all_keys<SM>(a: &Applier<SM>) -> anyhow::Result<Vec<String>>
+where SM: StateMachineApi<SysData> + 'static {
+    let strm = a.sm.list_kv("").await?;
+    let items: Vec<(String, SeqV)> = strm.try_collect().await?;
+    Ok(items.into_iter().map(|(k, _)| k).collect())
+}
+
+/// Deleting the owner deletes its targets and their links, and emits one
+/// change for each.
+#[tokio::test]
+async fn test_cascade_owner_delete_removes_targets() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let mut ops = bind_ops("o", &["t1", "a/t2"]);
+    ops.push(Operation::put("x", b("xv")));
+    apply_ops(&mut a, ops).await?;
+    let id = owned_id(&a, "o").await?;
+
+    a.changes.clear();
+    let txn = kv_transaction::Transaction {
+        branches: vec![kv_transaction::Branch::else_().then([Operation::delete("o")])],
+    };
+    a.apply_kv_transaction(&txn).await?;
+
+    let deleted: Vec<String> = a
+        .changes
+        .iter()
+        .map(|(k, prev, result)| {
+            assert!(prev.is_some() && result.is_none(), "{k}");
+            k.clone()
+        })
+        .collect();
+    assert_eq!(deleted, vec![
+        s("o"),
+        s("a/t2"),
+        cascade::link_key(id, "a/t2"),
+        s("t1"),
+        cascade::link_key(id, "t1"),
+    ]);
+
+    assert_eq!(all_keys(&a).await?, vec![s("x")]);
+    a.commit().await?;
+    assert_eq!(sm.get_maybe_expired_kv("t1").await?, None);
+
+    Ok(())
+}
+
+/// `DeleteByPrefix` ends the cascade of a key under its prefix. Its count
+/// covers the keys under the prefix when it starts, including a target that
+/// the cascade deletes first, and no target outside the prefix.
+#[tokio::test]
+async fn test_cascade_owner_delete_by_prefix() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    apply_ops(&mut a, bind_ops("p/o", &["q/t1", "p/t2"])).await?;
+    apply_ops(&mut a, [Operation::put("p/x", b("xv"))]).await?;
+
+    a.changes.clear();
+    let txn = kv_transaction::Transaction {
+        branches: vec![kv_transaction::Branch::else_().then([Operation::delete_by_prefix("p/")])],
+    };
+    let r = a.apply_kv_transaction(&txn).await?;
+    let reply = extract_reply(&r);
+    let resp = reply.responses[0].try_as_delete_by_prefix().unwrap();
+    assert_eq!(resp.count, 3);
+
+    let p_t2_changes = a.changes.iter().filter(|(k, _, _)| k == "p/t2").count();
+    assert_eq!(p_t2_changes, 1);
+
+    assert_eq!(all_keys(&a).await?, Vec::<String>::new());
+
+    Ok(())
+}
+
+/// The expiration cleanup that removes the owner ends its cascade.
+#[tokio::test]
+async fn test_cascade_owner_expire_removes_targets() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+
+    let bind = kv_transaction::Transaction {
+        branches: vec![kv_transaction::Branch::else_().then([
+            Operation::put("o", b("ov")).ttl_ms(1_000),
+            Operation::enable_cascade("o"),
+            Operation::put_cascade_key("t", b("tv"), "o"),
+        ])],
+    };
+    a.apply(&normal_entry(1, NOW_MS, Cmd::KvTransaction(bind)))
+        .await?;
+    assert_eq!(all_keys(&a).await?.len(), 3);
+
+    let later = Cmd::UpsertKV(UpsertKV::update("other", b"v"));
+    a.apply(&normal_entry(2, NOW_MS + 2_000, later)).await?;
+
+    assert_eq!(all_keys(&a).await?, vec![s("other")]);
+
+    Ok(())
+}
+
+/// Ending a cascade records the reads of its targets as one I/O entry, so the
+/// log line of the apply does not grow with the number of targets.
+#[tokio::test]
+async fn test_cascade_cleanup_records_one_target_read() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let targets: Vec<String> = (0..1_000).map(|i| format!("t{i:04}")).collect();
+    let targets: Vec<&str> = targets.iter().map(String::as_str).collect();
+    apply_ops(&mut a, bind_ops("o", &targets)).await?;
+    let id = owned_id(&a, "o").await?;
+
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+    apply_ops(&mut a, [Operation::delete("o")]).await?;
+    assert_eq!(all_keys(&a).await?, Vec::<String>::new());
+
+    let timing = without_millis(&a.cmd_ctx.io_timing().to_string());
+    assert_eq!(
+        timing,
+        format!("list(__fd_cascade/{id}/*:_ms), get(1000 targets of cascade {id}:_ms)")
+    );
+
+    Ok(())
+}
+
+/// `timing` with every `:<n>ms` replaced by `:_ms`.
+fn without_millis(timing: &str) -> String {
+    let mut out = String::new();
+    let mut rest = timing;
+    while let Some(i) = rest.find(':') {
+        out.push_str(&rest[..=i]);
+        rest = &rest[i + 1..];
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 && rest[digits..].starts_with("ms") {
+            out.push('_');
+            rest = &rest[digits..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Writing the owner with an expiration in the past deletes it, and ends its
+/// cascade.
+#[tokio::test]
+async fn test_cascade_owner_write_expired_removes_targets() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    apply_ops(&mut a, bind_ops("o", &["t"])).await?;
+
+    let expired = UpsertKV::update("o", b"ov2").with(MetaSpec::new_expire(NOW_MS - 1_000));
+    let (_prev, result) = a.upsert_kv(&expired).await?;
+    assert_eq!(result, None);
+
+    assert_eq!(all_keys(&a).await?, Vec::<String>::new());
+
+    Ok(())
+}
+
+/// An owner rewritten with a new value and expiration keeps its cascade, and
+/// deleting it later still cleans up.
+#[tokio::test]
+async fn test_cascade_owner_renewed_then_deleted() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    apply_ops(&mut a, bind_ops("o", &["t"])).await?;
+    let id = owned_id(&a, "o").await?;
+
+    let renew = Operation::put("o", b("ov2")).ttl_ms(100_000);
+    apply_ops(&mut a, [renew]).await?;
+    assert_eq!(owned_id(&a, "o").await?, id);
+    assert_eq!(all_keys(&a).await?.len(), 3);
+
+    apply_ops(&mut a, [Operation::delete("o")]).await?;
+    assert_eq!(all_keys(&a).await?, Vec::<String>::new());
+
+    Ok(())
+}
+
+/// A target rebound to another owner is not deleted by its old owner, even
+/// through a stale link; the stale link and an invalid one are deleted.
+#[tokio::test]
+async fn test_cascade_rebound_target_kept() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let mut ops = bind_ops("o1", &["t"]);
+    ops.extend(bind_ops("o2", &[]));
+    ops.push(Operation::put_cascade_key("t", b("tv2"), "o2"));
+    apply_ops(&mut a, ops).await?;
+    let id1 = owned_id(&a, "o1").await?;
+    let id2 = owned_id(&a, "o2").await?;
+
+    // Only a write that skips `CheckCascade` stores these.
+    let stale = cascade::link_key(id1, "t");
+    let invalid = format!("__fd_cascade/{id1}/");
+    a.upsert_kv(&UpsertKV::update(&stale, b"")).await?;
+    a.upsert_kv(&UpsertKV::update(&invalid, b"")).await?;
+
+    apply_ops(&mut a, [Operation::delete("o1")]).await?;
+
+    assert_eq!(all_keys(&a).await?, vec![
+        cascade::link_key(id2, "t"),
+        s("o2"),
+        s("t"),
+    ]);
+    let t = a.sm.get_maybe_expired_kv("t").await?.unwrap();
+    assert_eq!(t.data, b("tv2"));
+
+    Ok(())
+}
+
+/// A deleted target that owns a cascade ends it too; a cycle of cascades ends.
+#[tokio::test]
+async fn test_cascade_chain_and_cycle() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    // Chain: o -> t1 -> t2.
+    let mut ops = bind_ops("o", &["t1"]);
+    ops.push(Operation::enable_cascade("t1"));
+    ops.push(Operation::put_cascade_key("t2", b("tv"), "t1"));
+    apply_ops(&mut a, ops).await?;
+    assert_eq!(all_keys(&a).await?.len(), 5);
+
+    apply_ops(&mut a, [Operation::delete("o")]).await?;
+    assert_eq!(all_keys(&a).await?, Vec::<String>::new());
+
+    // Cycle: c1 -> c2 -> c1.
+    let mut ops = bind_ops("c1", &["c2"]);
+    ops.push(Operation::enable_cascade("c2"));
+    ops.push(Operation::put_cascade_key("c1", b("cv"), "c2"));
+    apply_ops(&mut a, ops).await?;
+    let c1 = a.sm.get_maybe_expired_kv("c1").await?.unwrap();
+    let c1_meta = c1.meta.unwrap();
+    assert!(c1_meta.cascade_id.is_some());
+    assert_eq!(c1_meta.owner_cascade_id, Some(owned_id(&a, "c2").await?));
+
+    apply_ops(&mut a, [Operation::delete("c1")]).await?;
+    assert_eq!(all_keys(&a).await?, Vec::<String>::new());
 
     Ok(())
 }
