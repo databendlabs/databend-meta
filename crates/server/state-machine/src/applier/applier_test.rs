@@ -1962,7 +1962,13 @@ async fn test_cascade_owner_delete_by_prefix() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The expiration cleanup that removes the owner ends its cascade.
+/// The expiration cleanup that removes the owner ends its cascade, at the
+/// first log applied after the expiry. It deletes every target with its
+/// link: a target the client named, one that `PutSequential` generated, one
+/// that expires later, and the target of a target that owns a cascade too.
+/// A target that expires in the same cleanup, before or after the owner, is
+/// deleted once. Each deleted key emits one change; a key bound to another
+/// owner and the counter of `PutSequential` stay.
 #[tokio::test]
 async fn test_cascade_owner_expire_removes_targets() -> anyhow::Result<()> {
     let sm = StateMachine::default();
@@ -1972,17 +1978,67 @@ async fn test_cascade_owner_expire_removes_targets() -> anyhow::Result<()> {
         branches: vec![kv_transaction::Branch::else_().then([
             Operation::put("o", b("ov")).ttl_ms(1_000),
             Operation::enable_cascade("o"),
-            Operation::put_cascade_key("t", b("tv"), "o"),
+            Operation::put_cascade_key("t1", b("tv"), "o"),
+            Operation::put_cascade_key("a/t2", b("tv"), "o").ttl_ms(60_000),
+            Operation::put_cascade_key("t3", b("tv"), "o").ttl_ms(500),
+            Operation::put_cascade_key("t4", b("tv"), "o").ttl_ms(1_500),
+            Operation::put_sequential("q/", "q_seq", b("g")).with_owner("o"),
+            Operation::enable_cascade("t1"),
+            Operation::put_cascade_key("t5", b("tv"), "t1"),
+            Operation::put("p", b("pv")),
+            Operation::enable_cascade("p"),
+            Operation::put_cascade_key("u", b("uv"), "p"),
         ])],
     };
     a.apply(&normal_entry(1, NOW_MS, Cmd::KvTransaction(bind)))
         .await?;
-    assert_eq!(all_keys(&a).await?.len(), 3);
+    let id = owned_id(&a, "o").await?;
+    let t1_id = owned_id(&a, "t1").await?;
+    let p_id = owned_id(&a, "p").await?;
 
+    let mut want = vec![s("o"), s("t5"), cascade::link_key(t1_id, "t5")];
+    for t in [s("t1"), s("a/t2"), s("t3"), s("t4"), q_key(0)] {
+        want.push(cascade::link_key(id, &t));
+        want.push(t);
+    }
+    want.sort();
+    for key in &want {
+        assert!(a.sm.get_maybe_expired_kv(key).await?.is_some(), "{key}");
+    }
+    a.commit().await?;
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    sm.set_on_change_applied(Box::new({
+        let seen = seen.clone();
+        move |change| seen.lock().unwrap().push(change)
+    }));
+
+    let mut a = sm.new_applier().await;
     let later = Cmd::UpsertKV(UpsertKV::update("other", b"v"));
     a.apply(&normal_entry(2, NOW_MS + 2_000, later)).await?;
 
-    assert_eq!(all_keys(&a).await?, vec![s("other")]);
+    assert_eq!(all_keys(&a).await?, vec![
+        cascade::link_key(p_id, "u"),
+        s("other"),
+        s("p"),
+        s("q_seq"),
+        s("u"),
+    ]);
+    a.commit().await?;
+
+    let seen = seen.lock().unwrap().clone();
+    let mut deleted: Vec<String> = seen
+        .iter()
+        .filter(|(_k, _prev, result)| result.is_none())
+        .map(|(k, prev, _result)| {
+            assert!(prev.is_some(), "{k}");
+            k.clone()
+        })
+        .collect();
+    deleted.sort();
+    assert_eq!(deleted, want);
+    // The only other change is the write of `other`.
+    assert_eq!(seen.len(), want.len() + 1);
 
     Ok(())
 }
