@@ -33,7 +33,14 @@ impl pb::PutSequential {
             value,
             expires_at_ms: None,
             ttl_ms: None,
+            owner: None,
         }
+    }
+
+    /// Bind the generated key to `owner_key`, which must already have a cascade id.
+    pub fn with_owner(mut self, owner_key: impl ToString) -> Self {
+        self.owner = Some(pb::KeyLookup::new(owner_key, None));
+        self
     }
 
     pub fn with_ttl(mut self, ttl: Duration) -> Self {
@@ -64,6 +71,9 @@ impl fmt::Display for pb::PutSequential {
         if let Some(ttl_ms) = self.ttl_ms {
             write!(f, ", ttl: {:?}", Duration::from_millis(ttl_ms))?;
         }
+        if let Some(owner) = &self.owner {
+            write!(f, ", owner: {}", owner)?;
+        }
         write!(f, " }}")?;
         Ok(())
     }
@@ -81,6 +91,7 @@ mod tests {
             value: b"v1".to_vec(),
             expires_at_ms: None,
             ttl_ms: None,
+            owner: None,
         };
         assert_eq!(req.to_string(), "PutSequential{ key=k1/{next_seq(__seq)} }");
 
@@ -90,6 +101,7 @@ mod tests {
             value: b"v1".to_vec(),
             expires_at_ms: Some(1751431243640),
             ttl_ms: None,
+            owner: None,
         };
         assert_eq!(
             req.to_string(),
@@ -102,10 +114,21 @@ mod tests {
             value: b"v1".to_vec(),
             expires_at_ms: Some(1751431243640),
             ttl_ms: Some(1000),
+            owner: None,
         };
         assert_eq!(
             req.to_string(),
             "PutSequential{ key=k1/{next_seq(__seq)}, expires_at_ms: 2025-07-02T04:40:43.640, ttl: 1s }"
+        );
+    }
+
+    #[test]
+    fn test_cascade_put_sequential_owner() {
+        let req = pb::PutSequential::new("k1/", "__seq", b"v1".to_vec()).with_owner("o");
+        assert_eq!(req.owner, Some(pb::KeyLookup::new("o", None)));
+        assert_eq!(
+            req.to_string(),
+            "PutSequential{ key=k1/{next_seq(__seq)}, owner: o }"
         );
     }
 }

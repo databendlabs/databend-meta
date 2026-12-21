@@ -149,6 +149,13 @@ pub struct PutSequential {
     /// The key holding the auto-increment counter.
     pub sequence_key: String,
     pub payload: Payload,
+    /// The owner to bind the generated key to, as [`PutCascadeKey`] does.
+    ///
+    /// The owner must already hold a `cascade_id`. If it is missing, holds
+    /// none, or its seq does not match, nothing is written and the counter
+    /// does not increase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<KeyLookup>,
 }
 
 impl PutSequential {
@@ -242,6 +249,7 @@ mod tests {
             prefix: "q/".to_string(),
             sequence_key: "q_seq".to_string(),
             payload: Payload::just(b"v"),
+            owner: None,
         };
         assert_eq!(op.build_key(12), "q/000_000_000_000_000_000_012");
     }

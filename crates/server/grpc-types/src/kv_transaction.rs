@@ -171,6 +171,7 @@ fn operation_from_pb(op: pb::TxnOp) -> Result<Operation, String> {
             value,
             expires_at_ms,
             ttl_ms,
+            owner,
         }) => Operation::PutSequential(operation::PutSequential {
             prefix,
             sequence_key,
@@ -179,6 +180,9 @@ fn operation_from_pb(op: pb::TxnOp) -> Result<Operation, String> {
                 expire_at_ms: expires_at_ms,
                 ttl_ms,
             },
+            // Absent: the generated key is not bound.
+            owner: owner
+                .map(|pb::KeyLookup { key, match_seq }| operation::KeyLookup::new(key, match_seq)),
         }),
         Request::PutCascadeKey(pb::PutCascadeKey {
             target,
@@ -356,12 +360,14 @@ mod to_pb {
                         expire_at_ms,
                         ttl_ms,
                     },
+                owner,
             }) => Request::PutSequential(pb::PutSequential {
                 prefix,
                 sequence_key,
                 value,
                 expires_at_ms: expire_at_ms,
                 ttl_ms,
+                owner: owner.map(key_lookup_to_pb),
             }),
             Operation::PutCascadeKey(operation::PutCascadeKey {
                 target,

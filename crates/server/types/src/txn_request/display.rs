@@ -229,6 +229,9 @@ impl fmt::Display for PutSequential {
         if let Some(ttl_ms) = self.ttl_ms {
             write!(f, ", ttl: {:?}", Duration::from_millis(ttl_ms))?;
         }
+        if let Some(owner) = &self.owner {
+            write!(f, ", owner: {}", owner)?;
+        }
         write!(f, " }}")?;
         Ok(())
     }

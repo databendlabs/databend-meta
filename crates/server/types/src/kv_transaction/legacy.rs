@@ -149,6 +149,9 @@ impl From<txn_request::TxnOp> for Operation {
                     prefix: p.prefix,
                     sequence_key: p.sequence_key,
                     payload: operation::Payload::new(p.value, p.expires_at_ms, p.ttl_ms),
+                    owner: p.owner.map(|txn_request::KeyLookup { key, match_seq }| {
+                        operation::KeyLookup::new(key, match_seq)
+                    }),
                 })
             }
             Some(txn_op::Request::PutCascadeKey(p)) => {

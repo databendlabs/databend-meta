@@ -142,12 +142,14 @@ fn txn_op(v: pb::TxnOp) -> tr::TxnOp {
             value,
             expires_at_ms,
             ttl_ms,
+            owner,
         }) => T::PutSequential(tr::PutSequential {
             prefix,
             sequence_key,
             value,
             expires_at_ms,
             ttl_ms,
+            owner: owner.map(key_lookup),
         }),
         P::PutCascadeKey(pb::PutCascadeKey {
             target,
