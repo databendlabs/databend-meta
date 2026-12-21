@@ -271,11 +271,18 @@ impl GrpcSpec {
             // 🖥 server: refuse Operation::AsIs, which AppendV002 cannot replicate
             remove(&mut srv, F::OperationAsIs, ver(261129, 0, 0));
 
+            // 2026-12-21: since 261129.1.0:
+            // 🖥 server: accept EnableCascade, PutCascadeKey and
+            // PutSequential.owner once the state-machine feature `cascade_key`
+            // is on, and return both cascade ids in KvMeta.
+            add(&mut srv, F::CascadeKey, ver(261129, 1, 0));
+
             // client not yet using these features
             add(&mut cli, F::ExportV1, Version::max());
             add(&mut cli, F::ProposedAtMs, Version::max());
             add(&mut cli, F::FetchIncreaseU64, Version::max());
             add(&mut cli, F::KvList, Version::max());
+            add(&mut cli, F::CascadeKey, Version::max());
         }
 
         FeatureSpec::build(version, srv, cli)

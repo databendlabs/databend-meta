@@ -153,8 +153,17 @@ impl RaftSpec {
             add_optional(&mut cli, F::SnapshotKvCascade, ver(261129, 1, 0));
 
             // 2026-12-21: since 261129.1.0:
-            // `RaftLogTxnOp` carries `PutCascadeKey` and `EnableCascade`.
-            // 🖥 raft server: decodes both ops in an `AppendV002` entry.
+            // `RaftLogTxnOp` carries `PutCascadeKey` and `EnableCascade`, and
+            // `RaftLogPutSequential` carries `owner`.
+            // 🖥 raft server: decodes all three in an `AppendV002` entry.
+            //
+            // The JSON forms of a log entry, in `Forward` and the legacy
+            // `AppendEntries`, carry them as new variants of the raft JSON
+            // `TxnOp` and `Operation`, and as `PutSequential.owner`, which is
+            // left out while unset. A peer without them fails to decode an
+            // entry with a new variant, and drops `owner`, since no JSON type
+            // denies unknown fields. No entry holds any of them before
+            // `cascade_key` is on, so no JSON form needs its own feature.
             add(&mut srv, F::LogTxnCascade, ver(261129, 1, 0));
             // 📡 raft client: optional, because no log entry holds either op
             // before every node has this feature and `cascade_key` is enabled,

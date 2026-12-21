@@ -1378,6 +1378,32 @@ impl<SP: SpawnApi> MetaNode<SP> {
         Ok(resp)
     }
 
+    /// Refuses a request with a cascade operation while the state-machine
+    /// feature [`StateMachineFeature::CascadeKey`] is off on this node.
+    ///
+    /// A node older than these operations reads them as another operation,
+    /// so they must not enter the log before every node has them. The switch
+    /// is turned on only then, and a node sees it on only after it applied
+    /// that switch, so a node that sees it on never proposes an operation an
+    /// older voter cannot read.
+    pub(crate) fn refuse_cascade_if_disabled(&self) -> Result<(), Status> {
+        let feature = StateMachineFeature::CascadeKey.to_string();
+        let sm = self.raft_store.get_state_machine();
+        let enabled = sm
+            .leveled_map()
+            .with_sys_data(|s| s.feature_enabled(&feature));
+        if enabled {
+            return Ok(());
+        }
+
+        let msg = format!(
+            "cascade operations need the state-machine feature `{feature}`, which is off; \
+             enable it with the admin API `/v1/features/set?feature={feature}&enable=true` \
+             after every node runs a version that has it"
+        );
+        Err(Status::failed_precondition(msg))
+    }
+
     /// Propose a log entry to set a feature.
     pub async fn set_feature(
         &self,
@@ -1673,6 +1699,10 @@ impl<SP: SpawnApi> MetaNode<SP> {
         txn: kv_transaction::Transaction,
     ) -> Result<kv_transaction::Reply, Status> {
         let leader = self.leader_or_forward().await?;
+
+        if txn.has_cascade_operation() {
+            self.refuse_cascade_if_disabled()?;
+        }
 
         let entry = LogEntry::new(Cmd::KvTransaction(txn));
         let applied = match leader.write(entry).await {
