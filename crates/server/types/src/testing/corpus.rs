@@ -308,6 +308,7 @@ fn txn_ops_full() -> Vec<tr::TxnOp> {
             value: b("v6"),
             expires_at_ms: Some(TIME_MS + 20_000),
             ttl_ms: Some(600),
+            owner: None,
         })),
     ]
 }
@@ -346,6 +347,7 @@ fn txn_ops_minimal() -> Vec<tr::TxnOp> {
             value: vec![],
             expires_at_ms: None,
             ttl_ms: None,
+            owner: None,
         })),
         tr::TxnOp { request: None },
     ]
@@ -426,6 +428,12 @@ pub fn txn_requests() -> Cases<tr::TxnRequest> {
             if_then: txn_ops_cascade(),
             else_then: vec![],
         }),
+        ("cascade_owner", tr::TxnRequest {
+            operations: vec![],
+            condition: vec![],
+            if_then: txn_ops_cascade_owner(),
+            else_then: vec![],
+        }),
     ])
 }
 
@@ -473,6 +481,26 @@ fn txn_ops_cascade() -> Vec<tr::TxnOp> {
     ]
 }
 
+/// `PutSequential` with an owner, with and without its `match_seq`.
+fn txn_ops_cascade_owner() -> Vec<tr::TxnOp> {
+    use tr::txn_op::Request;
+
+    let put_sequential = |owner| {
+        txn_op(Request::PutSequential(tr::PutSequential {
+            prefix: s("q/"),
+            sequence_key: s("q_seq"),
+            value: b("v7"),
+            expires_at_ms: Some(TIME_MS + 40_000),
+            ttl_ms: Some(800),
+            owner,
+        }))
+    };
+    vec![
+        put_sequential(key_lookup_tr("o", Some(9))),
+        put_sequential(key_lookup_tr("o", None)),
+    ]
+}
+
 fn key_lookup(key: &str, match_seq: Option<u64>) -> operation::KeyLookup {
     operation::KeyLookup {
         key: s(key),
@@ -514,6 +542,7 @@ fn kv_operations(full: bool) -> Vec<kv_transaction::Operation> {
             prefix: s("q/"),
             sequence_key: s("q_seq"),
             payload: payload(if full { "v6" } else { "" }, at(20_000), seq(600)),
+            owner: None,
         }),
     ]
 }
@@ -557,6 +586,12 @@ pub fn kv_transactions() -> Cases<kv_transaction::Transaction> {
         ("cascade", kv_transaction::Transaction {
             branches: vec![branch(Predicate::And(vec![]), kv_operations_cascade())],
         }),
+        ("cascade_owner", kv_transaction::Transaction {
+            branches: vec![branch(
+                Predicate::And(vec![]),
+                kv_operations_cascade_owner(),
+            )],
+        }),
     ])
 }
 
@@ -581,6 +616,24 @@ fn kv_operations_cascade() -> Vec<kv_transaction::Operation> {
             owner: key_lookup("o", None),
             payload: payload("", None, None),
         }),
+    ]
+}
+
+/// `PutSequential` with an owner, with and without its `match_seq`.
+fn kv_operations_cascade_owner() -> Vec<kv_transaction::Operation> {
+    use kv_transaction::Operation as Op;
+
+    let put_sequential = |owner| {
+        Op::PutSequential(operation::PutSequential {
+            prefix: s("q/"),
+            sequence_key: s("q_seq"),
+            payload: payload("v7", Some(TIME_MS + 40_000), Some(800)),
+            owner: Some(owner),
+        })
+    };
+    vec![
+        put_sequential(key_lookup("o", Some(9))),
+        put_sequential(key_lookup("o", None)),
     ]
 }
 

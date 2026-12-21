@@ -31,6 +31,7 @@ use databend_meta_types::kv_transaction::CompareOperator;
 use databend_meta_types::kv_transaction::Operation;
 use databend_meta_types::kv_transaction::Predicate;
 use databend_meta_types::kv_transaction::op_response;
+use databend_meta_types::kv_transaction::operation;
 use databend_meta_types::node::Node;
 use databend_meta_types::normalize_meta::NormalizeMeta;
 use databend_meta_types::raft_types::EntryPayload;
@@ -2090,6 +2091,131 @@ async fn test_cascade_chain_and_cycle() -> anyhow::Result<()> {
 
     apply_ops(&mut a, [Operation::delete("c1")]).await?;
     assert_eq!(all_keys(&a).await?, Vec::<String>::new());
+
+    Ok(())
+}
+
+// === PutSequential with an owner ===
+
+/// The key that the `n`-th `PutSequential` under `q/` generates.
+fn q_key(n: u64) -> String {
+    format!("q/{}", operation::PutSequential::format_seq_number(n))
+}
+
+/// The generated key is bound to the owner, with its link, and the owner is
+/// unchanged.
+#[tokio::test]
+async fn test_cascade_put_sequential_binds_generated_key() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    apply_ops(&mut a, bind_ops("o", &[])).await?;
+    let owner_before = a.sm.get_maybe_expired_kv("o").await?;
+    let id = owned_id(&a, "o").await?;
+
+    let op = Operation::put_sequential("q/", "q_seq", b("v"))
+        .with_owner("o")
+        .match_owner_seq(id);
+    let resp = run_ops(&mut a, [op]).await?;
+
+    let meta = cascade_meta(None, Some(id));
+    assert_eq!(resp, vec![op_response::Put {
+        key: q_key(0),
+        prev_value: None,
+        current: seq_v(4, meta.clone(), "v"),
+    }]);
+
+    assert_eq!(a.sm.get_maybe_expired_kv("o").await?, owner_before);
+    let link_key = cascade::link_key(id, &q_key(0));
+    let link = a.sm.get_maybe_expired_kv(&link_key).await?;
+    assert_eq!(link, seq_v(5, cascade_meta(None, None), ""));
+
+    apply_ops(&mut a, [Operation::delete("o")]).await?;
+    assert_eq!(all_keys(&a).await?, vec![s("q_seq")]);
+
+    Ok(())
+}
+
+/// A missing owner, an owner without a cascade id, a seq mismatch or an
+/// empty owner key writes nothing, and the counter stays.
+#[tokio::test]
+async fn test_cascade_put_sequential_owner_no_write() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let mut ops = bind_ops("o", &[]);
+    ops.push(Operation::put("plain", b("pv")));
+    ops.push(Operation::put_sequential("q/", "q_seq", b("v")));
+    apply_ops(&mut a, ops).await?;
+    let id = owned_id(&a, "o").await?;
+    let before = all_keys(&a).await?;
+    let counter = a.sm.get_maybe_expired_kv("q_seq").await?;
+
+    let put = |owner: &str| Operation::put_sequential("q/", "q_seq", b("v")).with_owner(owner);
+    let cases = [
+        ("missing owner", put("absent")),
+        ("no cascade id", put("plain")),
+        ("seq mismatch", put("o").match_owner_seq(id + 1)),
+        ("empty owner key", put("")),
+    ];
+    for (name, op) in cases {
+        a.changes.clear();
+        let resp = run_ops(&mut a, [op]).await?;
+        assert_eq!(
+            resp,
+            vec![op_response::Put {
+                key: s(""),
+                prev_value: None,
+                current: None,
+            }],
+            "{name}"
+        );
+        assert!(a.changes.is_empty(), "{name}");
+        assert_eq!(all_keys(&a).await?, before, "{name}");
+        assert_eq!(a.sm.get_maybe_expired_kv("q_seq").await?, counter, "{name}");
+    }
+
+    Ok(())
+}
+
+/// The owner can be the counter itself: its seq is checked before the
+/// counter increases, and the counter keeps its cascade id.
+#[tokio::test]
+async fn test_cascade_put_sequential_owner_is_sequence_key() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let ops = [
+        Operation::put_sequential("q/", "q_seq", b("v0")),
+        Operation::enable_cascade("q_seq"),
+    ];
+    apply_ops(&mut a, ops).await?;
+    let id = owned_id(&a, "q_seq").await?;
+    let counter_seq = a.sm.get_maybe_expired_kv("q_seq").await?.unwrap().seq;
+
+    let op = Operation::put_sequential("q/", "q_seq", b("v1"))
+        .with_owner("q_seq")
+        .match_owner_seq(counter_seq);
+    let resp = run_ops(&mut a, [op]).await?;
+    assert_eq!(resp[0].key, q_key(1));
+    let current = resp[0].current.as_ref().unwrap();
+    assert_eq!(current.meta.as_ref().unwrap().owner_cascade_id, Some(id));
+
+    let counter = a.sm.get_maybe_expired_kv("q_seq").await?.unwrap();
+    assert_eq!(counter.data, b("2"));
+    assert_eq!(counter.meta.unwrap().cascade_id, Some(id));
+
+    // The counter's seq moved, so the old seq no longer matches.
+    let op = Operation::put_sequential("q/", "q_seq", b("v2"))
+        .with_owner("q_seq")
+        .match_owner_seq(counter_seq);
+    let resp = run_ops(&mut a, [op]).await?;
+    assert_eq!(resp[0].key, "");
+    let counter_after = a.sm.get_maybe_expired_kv("q_seq").await?.unwrap();
+    assert_eq!(counter_after.data, b("2"));
 
     Ok(())
 }

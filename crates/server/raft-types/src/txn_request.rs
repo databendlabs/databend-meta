@@ -124,6 +124,8 @@ pub struct PutSequential {
     pub value: Vec<u8>,
     pub expires_at_ms: Option<u64>,
     pub ttl_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<KeyLookup>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -503,6 +505,7 @@ impl From<tr::PutSequential> for PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner,
         } = v;
 
         Self {
@@ -511,6 +514,7 @@ impl From<tr::PutSequential> for PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner: owner.map(Into::into),
         }
     }
 }
@@ -523,6 +527,7 @@ impl From<PutSequential> for tr::PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner,
         } = v;
 
         Self {
@@ -531,6 +536,7 @@ impl From<PutSequential> for tr::PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner: owner.map(Into::into),
         }
     }
 }

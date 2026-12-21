@@ -156,6 +156,28 @@ impl pb::TxnOp {
         }
     }
 
+    /// Bind the key that a `PutSequential` generates to `owner_key`, which must
+    /// already have a cascade id.
+    ///
+    /// See `pb::PutSequential::owner`.
+    pub fn with_owner(mut self, owner_key: impl ToString) -> Self {
+        let req = self
+            .request
+            .as_mut()
+            .expect("TxnOp must have a non-None request field");
+
+        match req {
+            pb::txn_op::Request::PutSequential(p) => {
+                p.owner = Some(pb::KeyLookup::new(owner_key, None));
+            }
+            _ => {
+                unreachable!("Not support with_owner for: {}", req)
+            }
+        }
+
+        self
+    }
+
     /// Put `key` and bind it to `owner_key`, which must already have a cascade id.
     ///
     /// See `pb::PutCascadeKey`.
@@ -221,6 +243,11 @@ impl pb::TxnOp {
         match req {
             pb::txn_op::Request::PutCascadeKey(p) => {
                 p.owner.get_or_insert_default().match_seq = seq;
+            }
+            pb::txn_op::Request::PutSequential(p) => {
+                let owner = p.owner.as_mut();
+                let owner = owner.expect("match_owner_seq needs TxnOp::with_owner()");
+                owner.match_seq = seq;
             }
             _ => {
                 unreachable!("Not support match_owner_seq for: {}", req)
@@ -528,6 +555,14 @@ mod tests {
             }),
             owner: Some(pb::KeyLookup::new("o", Some(7))),
         });
+
+        let op = pb::TxnOp::put_sequential("p/", "seq", b"v".to_vec())
+            .with_owner("o")
+            .match_owner_seq(Some(4));
+        let Some(pb::txn_op::Request::PutSequential(put)) = op.request else {
+            panic!("expected PutSequential");
+        };
+        assert_eq!(put.owner, Some(pb::KeyLookup::new("o", Some(4))));
     }
 
     #[test]

@@ -186,9 +186,13 @@ impl fmt::Display for operation::PutSequential {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(
             f,
-            "PutSequential({}, seq_key={}, {})",
+            "PutSequential({}, seq_key={}, {}",
             self.prefix, self.sequence_key, self.payload
-        )
+        )?;
+        if let Some(owner) = &self.owner {
+            write!(f, ", owner({})", owner)?;
+        }
+        write!(f, ")")
     }
 }
 
@@ -293,6 +297,14 @@ mod tests {
                 .expire_at_ms(9999)
                 .to_string(),
             "PutSequential(log/, seq_key=seq, 5B, expire_at=1970-01-01T00:00:09.999, ttl=None)"
+        );
+
+        assert_eq!(
+            Operation::put_sequential("log/", "seq", b("entry"))
+                .with_owner("o")
+                .match_owner_seq(3)
+                .to_string(),
+            "PutSequential(log/, seq_key=seq, 5B, expire_at=None, ttl=None, owner(o, match_seq=3))"
         );
 
         assert_eq!(

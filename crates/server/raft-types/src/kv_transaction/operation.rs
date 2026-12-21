@@ -63,6 +63,8 @@ pub struct PutSequential {
     pub prefix: String,
     pub sequence_key: String,
     pub payload: Payload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<KeyLookup>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -227,12 +229,14 @@ impl From<op::PutSequential> for PutSequential {
             prefix,
             sequence_key,
             payload,
+            owner,
         } = v;
 
         Self {
             prefix,
             sequence_key,
             payload: payload.into(),
+            owner: owner.map(Into::into),
         }
     }
 }
@@ -243,12 +247,14 @@ impl From<PutSequential> for op::PutSequential {
             prefix,
             sequence_key,
             payload,
+            owner,
         } = v;
 
         Self {
             prefix,
             sequence_key,
             payload: payload.into(),
+            owner: owner.map(Into::into),
         }
     }
 }

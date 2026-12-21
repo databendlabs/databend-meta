@@ -85,6 +85,7 @@ meta.PutCascadeKey.owner: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.KeyLookup
 meta.PutCascadeKey.target: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.KeyLookup
 meta.PutCascadeKey.value: 2 LABEL_OPTIONAL TYPE_BYTES
 meta.PutSequential.expires_at_ms: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.PutSequential.owner: 6 LABEL_OPTIONAL TYPE_MESSAGE .meta.KeyLookup
 meta.PutSequential.prefix: 1 LABEL_OPTIONAL TYPE_STRING
 meta.PutSequential.sequence_key: 2 LABEL_OPTIONAL TYPE_STRING
 meta.PutSequential.ttl_ms: 5 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
