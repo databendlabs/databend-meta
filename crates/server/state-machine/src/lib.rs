@@ -38,6 +38,8 @@ mod impl_raft_state_machine;
 #[cfg(test)]
 mod acquire_compactor_test;
 #[cfg(test)]
+mod cascade_test;
+#[cfg(test)]
 mod compact_with_db_test;
 #[cfg(test)]
 pub(crate) mod state_machine_test;
