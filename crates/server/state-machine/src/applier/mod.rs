@@ -718,6 +718,22 @@ where SM: StateMachineApi<SysData> + 'static
         &mut self,
         op: &operation::PutSequential,
     ) -> Result<op_response::Put, io::Error> {
+        // Step 0. Check the owner before the counter changes.
+
+        let owner_id = match &op.owner {
+            None => None,
+            Some(owner) => {
+                let Some(id) = self.owner_cascade_id_to_bind(owner).await? else {
+                    return Ok(op_response::Put {
+                        key: String::new(),
+                        prev_value: None,
+                        current: None,
+                    });
+                };
+                Some(id)
+            }
+        };
+
         // Step 1. Get next sequence number
 
         let fetch_op = operation::FetchIncreaseU64 {
@@ -735,13 +751,52 @@ where SM: StateMachineApi<SysData> + 'static
 
         let upsert = UpsertKV::update(&key, &op.payload.value).with(op.payload.to_meta_spec());
 
-        let (prev, result) = self.upsert_kv(&upsert).await?;
+        let (prev, result) = match owner_id {
+            None => self.upsert_kv(&upsert).await?,
+            Some(owner_id) => {
+                let owner_key = op.owner.as_ref().map(|o| o.key.as_str());
+                if owner_key == Some(key.as_str()) {
+                    // Only a reset counter can generate a key that exists.
+                    warn!("{}: generated key is its owner: {}", func_name!(), key);
+                    let prev = self.get_maybe_expired_kv_with_timing(&key).await?;
+                    return Ok(put_response_unchanged(&key, prev));
+                }
+                let cascade = CascadeOverride {
+                    cascade_id: None,
+                    owner_cascade_id: Some(owner_id),
+                };
+                self.upsert_kv_with_cascade(&upsert, cascade).await?
+            }
+        };
 
         Ok(op_response::Put {
             key,
             prev_value: prev,
             current: result,
         })
+    }
+
+    /// Returns the cascade id of `owner` if a key can be bound to it: the owner
+    /// exists, its key is not empty, its seq matches, and it holds a `cascade_id`.
+    ///
+    /// `PutCascadeKey` and `PutSequential` with an owner bind through it.
+    async fn owner_cascade_id_to_bind(
+        &self,
+        owner: &operation::KeyLookup,
+    ) -> Result<Option<u64>, io::Error> {
+        if owner.key.is_empty() {
+            warn!("{}: empty owner key", func_name!());
+            return Ok(None);
+        }
+
+        let owner_seq_v = self.get_maybe_expired_kv_with_timing(&owner.key).await?;
+        let Some(seq_v) = &owner_seq_v else {
+            return Ok(None);
+        };
+        if owner.match_seq.is_some_and(|s| s != seq_v.seq) {
+            return Ok(None);
+        }
+        Ok(cascade_id(&owner_seq_v))
     }
 
     /// Assign a cascade id to an existing owner key; see [`operation::EnableCascade`].
@@ -825,14 +880,7 @@ where SM: StateMachineApi<SysData> + 'static
             return Ok(put_response_unchanged(key, prev));
         }
 
-        let owner = self.get_maybe_expired_kv_with_timing(owner_key).await?;
-        let Some(owner_seq_v) = &owner else {
-            return Ok(put_response_unchanged(key, prev));
-        };
-        if op.owner.match_seq.is_some_and(|s| s != owner_seq_v.seq) {
-            return Ok(put_response_unchanged(key, prev));
-        }
-        let Some(owner_id) = cascade_id(&owner) else {
+        let Some(owner_id) = self.owner_cascade_id_to_bind(&op.owner).await? else {
             return Ok(put_response_unchanged(key, prev));
         };
 

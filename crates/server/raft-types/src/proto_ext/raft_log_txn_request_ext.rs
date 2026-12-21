@@ -429,6 +429,7 @@ impl From<PutSequential> for pb::RaftLogPutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner,
         } = x;
         pb::RaftLogPutSequential {
             prefix,
@@ -436,6 +437,7 @@ impl From<PutSequential> for pb::RaftLogPutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner: owner.map(Into::into),
         }
     }
 }
@@ -448,6 +450,7 @@ impl From<pb::RaftLogPutSequential> for PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner,
         } = x;
         PutSequential {
             prefix,
@@ -455,6 +458,7 @@ impl From<pb::RaftLogPutSequential> for PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+            owner: owner.map(Into::into),
         }
     }
 }

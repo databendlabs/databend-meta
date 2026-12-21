@@ -279,7 +279,17 @@ impl Operation {
             prefix: prefix.into(),
             sequence_key: sequence_key.into(),
             payload: operation::Payload::just(value),
+            owner: None,
         })
+    }
+
+    /// Binds the key that a `PutSequential` generates to `owner_key`.
+    pub fn with_owner(mut self, owner_key: impl Into<String>) -> Self {
+        match &mut self {
+            Operation::PutSequential(p) => p.owner = Some(operation::KeyLookup::just(owner_key)),
+            _ => unreachable!("with_owner only applies to PutSequential"),
+        }
+        self
     }
 
     pub fn fetch_increase_u64(key: impl Into<String>, delta: i64) -> Self {
@@ -353,7 +363,12 @@ impl Operation {
     pub fn match_owner_seq(mut self, seq: u64) -> Self {
         match &mut self {
             Operation::PutCascadeKey(p) => p.owner.match_seq = Some(seq),
-            _ => unreachable!("match_owner_seq only applies to PutCascadeKey"),
+            Operation::PutSequential(p) => {
+                let owner = p.owner.as_mut();
+                let owner = owner.expect("match_owner_seq needs PutSequential::with_owner()");
+                owner.match_seq = Some(seq);
+            }
+            _ => unreachable!("match_owner_seq only applies to PutCascadeKey/PutSequential"),
         }
         self
     }
@@ -677,6 +692,18 @@ mod tests {
                 prefix: "log/".to_string(),
                 sequence_key: "seq".to_string(),
                 payload: operation::Payload::just(b("v")),
+                owner: None,
+            }),
+        );
+        assert_eq!(
+            Operation::put_sequential("log/", "seq", b("v"))
+                .with_owner("o")
+                .match_owner_seq(3),
+            Operation::PutSequential(operation::PutSequential {
+                prefix: "log/".to_string(),
+                sequence_key: "seq".to_string(),
+                payload: operation::Payload::just(b("v")),
+                owner: Some(operation::KeyLookup::new("o", Some(3))),
             }),
         );
     }

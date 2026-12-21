@@ -77,6 +77,7 @@ mod tests {
                 value: b("v"),
                 expires_at_ms: Some(2_000_000_000_000),
                 ttl_ms: Some(500),
+                owner: Some(pb::KeyLookup::new("o", Some(9))),
             })),
             pb::TxnOp { request: None },
             op(txn_op::Request::PutCascadeKey(pb::PutCascadeKey {

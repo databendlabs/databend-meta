@@ -275,12 +275,14 @@ impl From<Operation> for pb::RaftLogTxnOp {
                         expire_at_ms,
                         ttl_ms,
                     },
+                owner,
             }) => Request::PutSequential(pb::RaftLogPutSequential {
                 prefix,
                 sequence_key,
                 value,
                 expires_at_ms: expire_at_ms,
                 ttl_ms,
+                owner: owner.map(key_lookup_to_raft_log),
             }),
             // `meta` is sent only with an expiration, as a client sends it.
             Operation::PutCascadeKey(operation::PutCascadeKey {
@@ -374,15 +376,22 @@ impl From<pb::RaftLogTxnOp> for Operation {
                 value,
                 expires_at_ms,
                 ttl_ms,
-            })) => Operation::PutSequential(operation::PutSequential {
-                prefix,
-                sequence_key,
-                payload: operation::Payload {
-                    value,
-                    expire_at_ms: expires_at_ms,
-                    ttl_ms,
-                },
-            }),
+                owner,
+            })) => {
+                Operation::PutSequential(operation::PutSequential {
+                    prefix,
+                    sequence_key,
+                    payload: operation::Payload {
+                        value,
+                        expire_at_ms: expires_at_ms,
+                        ttl_ms,
+                    },
+                    // Absent: the generated key is not bound.
+                    owner: owner.map(|pb::RaftLogKeyLookup { key, match_seq }| {
+                        operation::KeyLookup { key, match_seq }
+                    }),
+                })
+            }
             Some(Request::PutCascadeKey(pb::RaftLogPutCascadeKey {
                 target,
                 value,

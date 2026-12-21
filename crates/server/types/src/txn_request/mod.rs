@@ -207,6 +207,10 @@ pub struct PutSequential {
     pub value: Vec<u8>,
     pub expires_at_ms: Option<u64>,
     pub ttl_ms: Option<u64>,
+    /// The owner to bind the generated key to; see
+    /// `kv_transaction::operation::PutSequential::owner`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<KeyLookup>,
 }
 
 /// A key, optionally pinned to one version.

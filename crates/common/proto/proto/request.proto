@@ -137,6 +137,12 @@ message PutSequential {
   // Time to live in milliseconds (relative expire time since raft-log proposal, the time on raft-leader).
   // If set, `expires_at_ms` is ignored.
   optional uint64 ttl_ms = 5;
+
+  // If set, bind the generated key to this owner, as `PutCascadeKey.owner`
+  // does. The owner must already have a cascade id. If it is missing, has
+  // none, or `match_seq` fails, nothing is written, the counter does not
+  // increase, and the reply's `key` is empty.
+  KeyLookup owner = 6;
 }
 
 // Put request and response
