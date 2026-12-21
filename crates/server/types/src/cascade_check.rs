@@ -53,7 +53,9 @@ impl CheckCascade for txn_request::TxnOp {
             Request::Delete(d) => check_key("Delete", &d.key),
             Request::DeleteByPrefix(d) => check_delete_by_prefix(&d.prefix),
             Request::FetchIncreaseU64(f) => check_key("FetchIncreaseU64", &f.key),
-            Request::PutSequential(p) => check_put_sequential(&p.prefix, &p.sequence_key),
+            Request::PutSequential(p) => {
+                check_put_sequential(&p.prefix, &p.sequence_key, Lookup::legacy(&p.owner))
+            }
             Request::PutCascadeKey(p) => {
                 check_put_cascade_key(Lookup::legacy(&p.target), Lookup::legacy(&p.owner))
             }
@@ -85,7 +87,10 @@ impl CheckCascade for kv_transaction::Operation {
             Operation::Delete(d) => check_key("Delete", &d.target.key),
             Operation::DeleteByPrefix(d) => check_delete_by_prefix(&d.prefix),
             Operation::FetchIncreaseU64(f) => check_key("FetchIncreaseU64", &f.target.key),
-            Operation::PutSequential(p) => check_put_sequential(&p.prefix, &p.sequence_key),
+            Operation::PutSequential(p) => {
+                let owner = p.owner.as_ref().and_then(Lookup::of);
+                check_put_sequential(&p.prefix, &p.sequence_key, owner)
+            }
             Operation::PutCascadeKey(p) => {
                 check_put_cascade_key(Lookup::of(&p.target), Lookup::of(&p.owner))
             }
@@ -172,10 +177,20 @@ fn check_owner(request: &str, owner: &Lookup) -> Result<(), InvalidArgument> {
 }
 
 /// A generated key is `prefix` followed by digits and `_`, so it is reserved
-/// only if `prefix` is.
-fn check_put_sequential(prefix: &str, sequence_key: &str) -> Result<(), InvalidArgument> {
+/// only if `prefix` is. `owner`, if any, is checked as the owner of a
+/// `PutCascadeKey`. The generated key cannot equal the owner: it ends with
+/// the digits of a seq the counter has not produced yet.
+fn check_put_sequential(
+    prefix: &str,
+    sequence_key: &str,
+    owner: Option<Lookup>,
+) -> Result<(), InvalidArgument> {
     check_key("PutSequential prefix", prefix)?;
-    check_key("PutSequential sequence_key", sequence_key)
+    check_key("PutSequential sequence_key", sequence_key)?;
+    if let Some(owner) = owner {
+        check_owner("PutSequential", &owner)?;
+    }
+    Ok(())
 }
 
 /// Rejects a write or a delete of a key under [`CASCADE_PREFIX`].
@@ -250,6 +265,18 @@ mod tests {
             value: b("v"),
             expires_at_ms: None,
             ttl_ms: None,
+            owner: None,
+        }))
+    }
+
+    fn put_sequential_owned(owner: Option<KeyLookup>) -> TxnOp {
+        op(Request::PutSequential(PutSequential {
+            prefix: "log/".to_string(),
+            sequence_key: "seq".to_string(),
+            value: b("v"),
+            expires_at_ms: None,
+            ttl_ms: None,
+            owner,
         }))
     }
 
@@ -336,6 +363,30 @@ mod tests {
             let got = op.check_cascade().map_err(|e| e.to_string());
             assert_eq!(got, want, "op: {op:?}");
         }
+    }
+
+    #[test]
+    fn test_cascade_check_put_sequential_owner() {
+        check_both(vec![
+            (put_sequential_owned(None), Ok(())),
+            (put_sequential_owned(lookup("o", None)), Ok(())),
+            (put_sequential_owned(lookup("seq", Some(3))), Ok(())),
+            (
+                put_sequential_owned(lookup("", None)),
+                Err(invalid("PutSequential", "owner key is empty")),
+            ),
+            (
+                put_sequential_owned(lookup("__fd_cascade/1/o", None)),
+                Err(reserved(r#"PutSequential owner "__fd_cascade/1/o""#)),
+            ),
+            (
+                put_sequential_owned(lookup("o", Some(0))),
+                Err(invalid(
+                    "PutSequential",
+                    r#"owner "o" with match_seq=0 must not exist, but an owner must exist"#,
+                )),
+            ),
+        ]);
     }
 
     /// The message of the error that `check_cascade()` returns for an invalid

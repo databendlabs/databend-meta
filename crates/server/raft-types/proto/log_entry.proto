@@ -219,6 +219,9 @@ message RaftLogPutSequential {
   bytes value = 3;
   optional uint64 expires_at_ms = 4;
   optional uint64 ttl_ms = 5;
+
+  // Added with `RaftFeature::LogTxnCascade`.
+  RaftLogKeyLookup owner = 6;
 }
 
 // Raft log form of `KeyLookup`.

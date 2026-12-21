@@ -73,6 +73,7 @@ meta.RaftLogPutCascadeKey.owner: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogKeyL
 meta.RaftLogPutCascadeKey.target: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogKeyLookup
 meta.RaftLogPutCascadeKey.value: 2 LABEL_OPTIONAL TYPE_BYTES
 meta.RaftLogPutSequential.expires_at_ms: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogPutSequential.owner: 6 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogKeyLookup
 meta.RaftLogPutSequential.prefix: 1 LABEL_OPTIONAL TYPE_STRING
 meta.RaftLogPutSequential.sequence_key: 2 LABEL_OPTIONAL TYPE_STRING
 meta.RaftLogPutSequential.ttl_ms: 5 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
