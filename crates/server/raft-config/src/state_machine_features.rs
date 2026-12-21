@@ -31,6 +31,15 @@ pub enum StateMachineFeature {
     Dummy,
     /// Enable another dummy feature
     DummyFeature2,
+    /// Accept the cascade operations from clients: `EnableCascade`,
+    /// `PutCascadeKey` and `PutSequential.owner`.
+    ///
+    /// Off by default. A node older than these operations reads them as
+    /// another operation, so enable it only after every node runs a version
+    /// that has it, and let no older node join afterwards. Turning it off
+    /// only refuses new requests: cascades that exist still end when their
+    /// owner is deleted or expires.
+    CascadeKey,
 }
 
 impl StateMachineFeature {
@@ -54,7 +63,7 @@ mod tests {
 
     #[test]
     fn test_display() {
-        let expected = ["dummy", "dummy_feature2"];
+        let expected = ["dummy", "dummy_feature2", "cascade_key"];
         for (i, feat) in StateMachineFeature::all().into_iter().enumerate() {
             let feat_str = feat.to_string();
             let expected_str = expected[i];
@@ -78,7 +87,8 @@ mod tests {
         let all_features = StateMachineFeature::all();
         assert_eq!(all_features, vec![
             StateMachineFeature::Dummy,
-            StateMachineFeature::DummyFeature2
+            StateMachineFeature::DummyFeature2,
+            StateMachineFeature::CascadeKey,
         ]);
     }
 }

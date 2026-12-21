@@ -35,6 +35,15 @@ pub struct Transaction {
     pub branches: Vec<Branch>,
 }
 
+impl Transaction {
+    /// Whether an operation of any branch is a cascade operation; see
+    /// [`Operation::is_cascade()`].
+    pub fn has_cascade_operation(&self) -> bool {
+        let mut ops = self.branches.iter().flat_map(|b| b.operations.iter());
+        ops.any(Operation::is_cascade)
+    }
+}
+
 /// A branch: optional predicate + operations.
 /// No predicate means unconditional (always matches). Use as "else" at the end.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
@@ -253,6 +262,23 @@ impl Predicate {
 }
 
 impl Operation {
+    /// Whether this operation binds keys to a cascade: `EnableCascade`,
+    /// `PutCascadeKey`, or `PutSequential` with an owner.
+    ///
+    /// A node older than these operations reads them as another operation,
+    /// so the service accepts them only while the `cascade_key` feature is on.
+    pub fn is_cascade(&self) -> bool {
+        match self {
+            Operation::EnableCascade(_) | Operation::PutCascadeKey(_) => true,
+            Operation::PutSequential(p) => p.owner.is_some(),
+            Operation::Get(_)
+            | Operation::Put(_)
+            | Operation::Delete(_)
+            | Operation::DeleteByPrefix(_)
+            | Operation::FetchIncreaseU64(_) => false,
+        }
+    }
+
     pub fn get(key: impl Into<String>) -> Self {
         Operation::Get(operation::Get { key: key.into() })
     }
