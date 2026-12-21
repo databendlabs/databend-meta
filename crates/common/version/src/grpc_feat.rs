@@ -144,6 +144,15 @@ pub enum GrpcFeature {
     /// it: turning either of them into a redirect is what would make this
     /// removable on the client, and only then may a server drop it.
     ServerSideForward,
+
+    /// Cascade operations in `TxnOp`: `EnableCascade`, `PutCascadeKey` and
+    /// `PutSequential.owner`, and `KvMeta.cascade_id` and
+    /// `KvMeta.owner_cascade_id` in replies.
+    ///
+    /// A server that has it refuses these operations with
+    /// `FailedPrecondition` until its state-machine feature `cascade_key` is
+    /// on.
+    CascadeKey,
 }
 
 impl GrpcFeature {
@@ -183,6 +192,7 @@ impl GrpcFeature {
             GrpcFeature::KvTransactionPutMatchSeq,
             GrpcFeature::RaftReplyError,
             GrpcFeature::ServerSideForward,
+            GrpcFeature::CascadeKey,
         ]
     }
 
@@ -222,6 +232,7 @@ impl GrpcFeature {
             GrpcFeature::KvTransactionPutMatchSeq => "kv_transaction/put_match_seq",
             GrpcFeature::RaftReplyError => "raft_reply/error",
             GrpcFeature::ServerSideForward => "server_side_forward",
+            GrpcFeature::CascadeKey => "cascade_key",
         }
     }
 }

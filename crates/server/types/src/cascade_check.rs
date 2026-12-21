@@ -389,6 +389,34 @@ mod tests {
         ]);
     }
 
+    /// Both forms of a transaction name the same operations as cascade
+    /// operations.
+    #[test]
+    fn test_cascade_is_cascade() {
+        let cases = [
+            (enable(lookup("o", None)), true),
+            (put_cascade(lookup("t", None), lookup("o", None)), true),
+            (put_sequential_owned(lookup("o", None)), true),
+            (put_sequential_owned(None), false),
+            (fetch_add("k"), false),
+        ];
+
+        for (op, want) in cases {
+            assert_eq!(op.is_cascade(), want, "{op:?}");
+
+            let kv_op = kv_transaction::Operation::from(op.clone());
+            assert_eq!(kv_op.is_cascade(), want, "{kv_op:?}");
+
+            let txn = TxnRequest::new(vec![], vec![fetch_add("c"), op.clone()]);
+            assert_eq!(txn.has_cascade_operation(), want, "{txn:?}");
+
+            let kv_txn = kv_transaction::Transaction {
+                branches: vec![kv_transaction::Branch::else_().then([kv_op])],
+            };
+            assert_eq!(kv_txn.has_cascade_operation(), want);
+        }
+    }
+
     /// The message of the error that `check_cascade()` returns for an invalid
     /// cascade op.
     fn invalid(request: &str, reason: &str) -> String {

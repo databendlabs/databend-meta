@@ -277,6 +277,14 @@ impl TxnRequest {
         let mut ops = branches.chain([&self.if_then, &self.else_then]).flatten();
         ops.any(|op| op.request.is_none())
     }
+
+    /// Whether an operation of any branch is a cascade operation; see
+    /// [`TxnOp::is_cascade()`].
+    pub fn has_cascade_operation(&self) -> bool {
+        let branches = self.operations.iter().map(|b| &b.operations);
+        let mut ops = branches.chain([&self.if_then, &self.else_then]).flatten();
+        ops.any(TxnOp::is_cascade)
+    }
 }
 
 impl TxnCondition {
@@ -300,6 +308,22 @@ impl TxnCondition {
 }
 
 impl TxnOp {
+    /// Whether this operation binds keys to a cascade: `EnableCascade`,
+    /// `PutCascadeKey`, or `PutSequential` with an owner.
+    pub fn is_cascade(&self) -> bool {
+        use txn_op::Request;
+
+        match &self.request {
+            Some(Request::EnableCascade(_)) | Some(Request::PutCascadeKey(_)) => true,
+            Some(Request::PutSequential(p)) => p.owner.is_some(),
+            Some(Request::Get(_))
+            | Some(Request::Put(_))
+            | Some(Request::Delete(_))
+            | Some(Request::DeleteByPrefix(_))
+            | Some(Request::FetchIncreaseU64(_))
+            | None => false,
+        }
+    }
     /// Put a record.
     pub fn put(key: impl ToString, value: Vec<u8>) -> Self {
         Self::put_with_ttl(key, value, None)
