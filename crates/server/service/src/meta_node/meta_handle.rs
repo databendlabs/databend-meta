@@ -269,12 +269,17 @@ impl<SP: SpawnApi> MetaHandle<SP> {
         if let Err(e) = txn.check_cascade() {
             return Ok(Err(GrpcHelper::invalid_arg(e)));
         }
+        let has_cascade = txn.has_cascade_operation();
 
         self.request(move |meta_node| {
             let ent = LogEntry::new(Cmd::Transaction(txn));
             let forward_req = ForwardRequest::new(1, ForwardRequestBody::Write(ent));
 
             let fu = async move {
+                if has_cascade {
+                    meta_node.refuse_cascade_if_disabled()?;
+                }
+
                 let (ep, forward_resp) = meta_node
                     .handle_forwardable_request(forward_req)
                     .log_elapsed_info(txn_desc)

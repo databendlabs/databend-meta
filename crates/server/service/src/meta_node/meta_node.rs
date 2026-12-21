@@ -44,10 +44,14 @@ use databend_meta_state_machine::utils::seq_marked_to_seqv;
 use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
+use databend_meta_types::InvalidArgument;
 use databend_meta_types::LogEntry;
 use databend_meta_types::MetaAPIError;
+use databend_meta_types::MetaDataError;
+use databend_meta_types::MetaDataReadError;
 use databend_meta_types::MetaError;
 use databend_meta_types::MetaNetworkError;
+use databend_meta_types::cascade;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::ClientWriteError;
@@ -1378,18 +1382,97 @@ impl<SP: SpawnApi> MetaNode<SP> {
         Ok(resp)
     }
 
+    /// Refuses a request with a cascade operation while the state-machine
+    /// feature [`StateMachineFeature::CascadeKey`] is off on this node.
+    ///
+    /// A node older than these operations reads them as another operation,
+    /// so they must not enter the log before every node has them. The switch
+    /// is turned on only then, and a node sees it on only after it applied
+    /// that switch, so a node that sees it on never proposes an operation an
+    /// older voter cannot read.
+    pub(crate) fn refuse_cascade_if_disabled(&self) -> Result<(), Status> {
+        let feature = StateMachineFeature::CascadeKey.to_string();
+        let sm = self.raft_store.get_state_machine();
+        let enabled = sm
+            .leveled_map()
+            .with_sys_data(|s| s.feature_enabled(&feature));
+        if enabled {
+            return Ok(());
+        }
+
+        let msg = format!(
+            "cascade operations need the state-machine feature `{feature}`, which is off; \
+             enable it with the admin API `/v1/features/set?feature={feature}&enable=true` \
+             after every node runs a version that has it"
+        );
+        Err(Status::failed_precondition(msg))
+    }
+
     /// Propose a log entry to set a feature.
+    ///
+    /// Enabling [`StateMachineFeature::CascadeKey`] fails while a key under
+    /// [`cascade::CASCADE_PREFIX`] is not a link: a version before the cascade
+    /// operations let clients write there, and cleanup would take such a key
+    /// for a link and delete it. Clients cannot write there on this version,
+    /// so once the switch was on, every key under the prefix is a link, and
+    /// the switch can be enabled again while cascades exist.
     pub async fn set_feature(
         &self,
         feature: StateMachineFeature,
         enable: bool,
     ) -> Result<(), MetaAPIError> {
+        if feature == StateMachineFeature::CascadeKey && enable {
+            self.refuse_keys_under_cascade_prefix().await?;
+        }
+
         let cmd = Cmd::SetFeature {
             feature: feature.to_string(),
             enable,
         };
 
         self.write(LogEntry::new(cmd)).await?;
+        Ok(())
+    }
+
+    /// Fails on the first key under [`cascade::CASCADE_PREFIX`] that is not a
+    /// link.
+    ///
+    /// A link `<prefix><id>/<target>` names a target whose record is bound to
+    /// cascade `<id>`. No record holds an id before the switch is first on,
+    /// so a key that an older version let a client write never passes. The
+    /// target is read even if it expired, as cleanup reads it. This reads
+    /// every key under the prefix and the target of each.
+    async fn refuse_keys_under_cascade_prefix(&self) -> Result<(), MetaAPIError> {
+        let prefix = cascade::CASCADE_PREFIX;
+        let sm = self.raft_store.get_state_machine();
+        let read_err =
+            |key: &str, e: io::Error| MetaDataError::from(MetaDataReadError::new("read", key, &e));
+
+        let mut keys = sm
+            .list_kv(prefix, None)
+            .await
+            .map_err(|e| read_err(prefix, e))?;
+        while let Some((key, _)) = keys.try_next().await.map_err(|e| read_err(prefix, e))? {
+            if let Some((id, target)) = cascade::parse_link_key(&key) {
+                let record = sm
+                    .get_maybe_expired_kv(target)
+                    .await
+                    .map_err(|e| read_err(target, e))?;
+                let owner = record.and_then(|v| v.meta?.owner_cascade_id);
+                if owner == Some(id) {
+                    continue;
+                }
+            }
+
+            let reason = format!(
+                "key {key:?} under {prefix} is not a link of a cascade, and cleanup would \
+                 delete it as one; move every key under {prefix} that is not a link to \
+                 another prefix first"
+            );
+            let err = InvalidArgument::new(AnyError::error(reason), "enable cascade_key");
+            return Err(MetaNetworkError::from(err).into());
+        }
+
         Ok(())
     }
 
@@ -1673,6 +1756,10 @@ impl<SP: SpawnApi> MetaNode<SP> {
         txn: kv_transaction::Transaction,
     ) -> Result<kv_transaction::Reply, Status> {
         let leader = self.leader_or_forward().await?;
+
+        if txn.has_cascade_operation() {
+            self.refuse_cascade_if_disabled()?;
+        }
 
         let entry = LogEntry::new(Cmd::KvTransaction(txn));
         let applied = match leader.write(entry).await {
