@@ -22,6 +22,26 @@ use display_more::DisplayOptionExt;
 use crate::protobuf as pb;
 
 impl pb::TxnOp {
+    /// Whether this operation binds keys to a cascade: `EnableCascade`,
+    /// `PutCascadeKey`, or `PutSequential` with an owner.
+    ///
+    /// A server provides them only since `GrpcFeature::CascadeKey`; an older
+    /// one reads them as another operation.
+    pub fn is_cascade(&self) -> bool {
+        use pb::txn_op::Request;
+
+        match &self.request {
+            Some(Request::EnableCascade(_)) | Some(Request::PutCascadeKey(_)) => true,
+            Some(Request::PutSequential(p)) => p.owner.is_some(),
+            Some(Request::Get(_))
+            | Some(Request::Put(_))
+            | Some(Request::Delete(_))
+            | Some(Request::DeleteByPrefix(_))
+            | Some(Request::FetchIncreaseU64(_))
+            | None => false,
+        }
+    }
+
     /// Create a txn operation that puts a record.
     pub fn put(key: impl ToString, value: Vec<u8>) -> pb::TxnOp {
         pb::TxnOp {

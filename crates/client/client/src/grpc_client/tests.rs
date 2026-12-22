@@ -244,6 +244,15 @@ impl<T> Drop for AbortOnDrop<T> {
 
 /// A handshake-capable peer that fails read response establishment.
 async fn failing_peer(code: Code) -> (String, Arc<AtomicUsize>, AbortOnDrop<()>) {
+    failing_peer_at(code, MIN_SERVER_VERSION).await
+}
+
+/// A server of `version` that answers every RPC but the handshake with `code`
+/// and counts them.
+async fn failing_peer_at(
+    code: Code,
+    version: databend_meta_version::Version,
+) -> (String, Arc<AtomicUsize>, AbortOnDrop<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let requests = Arc::new(AtomicUsize::new(0));
@@ -284,7 +293,7 @@ async fn failing_peer(code: Code) -> (String, Arc<AtomicUsize>, AbortOnDrop<()>)
                                 let headers = http::Response::builder().header("content-type", "application/grpc").body(()).unwrap();
                                 let mut send = response.send_response(headers, false).unwrap();
                                 if handshake {
-                                    let message = HandshakeResponse { protocol_version: MIN_SERVER_VERSION.to_digit(), payload: vec![] };
+                                    let message = HandshakeResponse { protocol_version: version.to_digit(), payload: vec![] };
                                     let mut data = BytesMut::new();
                                     data.put_u8(0);
                                     data.put_u32(message.encoded_len() as u32);
@@ -354,6 +363,66 @@ async fn test_transaction_loops_do_not_replay_unknown_write_outcomes() {
                 .unwrap_err();
             assert_eq!(requests.load(Ordering::SeqCst), expected, "{error}");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// A cascade operation never reaches a server older than 261129.1.0, which
+/// would read it as another operation; it reaches a newer one.
+#[tokio::test]
+async fn test_cascade_refused_by_old_server_version() {
+    use databend_meta_version::Version;
+
+    use crate::types::TxnRequest;
+    use crate::types::pb;
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let cascade_ops = [
+            pb::TxnOp::enable_cascade("o"),
+            pb::TxnOp::put_cascade_key("t", b"v".to_vec(), "o"),
+            pb::TxnOp::put_sequential("q/", "seq", b"v".to_vec()).with_owner("o"),
+        ];
+        let cases = [
+            (Version::new(260217, 0, 0), 0),
+            (Version::new(261129, 0, 0), 0),
+            (Version::new(261129, 1, 0), 1),
+        ];
+
+        for (version, want_sent) in cases {
+            for op in &cascade_ops {
+                let txn = TxnRequest::new(vec![], vec![op.clone()]);
+                let (address, requests, _server) =
+                    failing_peer_at(Code::FailedPrecondition, version).await;
+                let client = worker(&address, Duration::from_secs(2));
+                let error = client.transaction(txn).await.unwrap_err();
+                assert_eq!(requests.load(Ordering::SeqCst), want_sent, "{version} {op}");
+                if want_sent == 0 {
+                    assert!(error.to_string().contains("cascade_key"), "{error}");
+                }
+
+                let kv_txn = pb::KvTransactionRequest {
+                    branches: vec![pb::ConditionalOperation::new(None, [op.clone()])],
+                };
+                let (address, requests, _server) =
+                    failing_peer_at(Code::FailedPrecondition, version).await;
+                let client = worker(&address, Duration::from_secs(2));
+                client.transaction_v2(kv_txn).await.unwrap_err();
+                assert_eq!(requests.load(Ordering::SeqCst), want_sent, "{version} {op}");
+            }
+        }
+
+        // A transaction without a cascade operation is sent to an old server.
+        let (address, requests, _server) =
+            failing_peer_at(Code::FailedPrecondition, Version::new(260217, 0, 0)).await;
+        let client = worker(&address, Duration::from_secs(2));
+        let txn = TxnRequest::new(vec![], vec![pb::TxnOp::put_sequential(
+            "q/",
+            "seq",
+            b"v".to_vec(),
+        )]);
+        client.transaction(txn).await.unwrap_err();
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
     })
     .await
     .unwrap();
