@@ -17,6 +17,7 @@ use std::fmt::Display;
 use std::fmt::Formatter;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::task::Poll;
 use std::time::Duration;
 use std::time::Instant;
@@ -26,6 +27,8 @@ use databend_base::futures::ElapsedFutureExt;
 use databend_meta_runtime_api::ClientMetricsApi;
 use databend_meta_runtime_api::RuntimeApi;
 use databend_meta_runtime_api::TlsConfig;
+use databend_meta_version::GrpcFeature;
+use databend_meta_version::GrpcSpec;
 use databend_meta_version::Version;
 use fastrace::Span;
 use fastrace::func_name;
@@ -863,12 +866,16 @@ impl<RT: RuntimeApi> MetaGrpcClient<RT> {
     pub(crate) async fn transaction(&self, txn: TxnRequest) -> Result<TxnReply, MetaClientError> {
         debug!("{self}::transaction request: {txn}");
 
+        let has_cascade = txn.has_cascade_operation();
         let mut rpc_handler = RpcHandler::new(self);
 
         for _i in 0..RPC_RETRIES {
             let req = RT::prepare_request(Request::new(txn.clone()));
 
             let established = rpc_handler.new_established_client().await?;
+            if has_cascade {
+                refuse_cascade_if_unsupported(established)?;
+            }
 
             let result = established
                 .transaction(req)
@@ -900,12 +907,16 @@ impl<RT: RuntimeApi> MetaGrpcClient<RT> {
     ) -> Result<pb::KvTransactionReply, MetaClientError> {
         debug!("{self}::transaction_v2 request: {txn:?}");
 
+        let has_cascade = txn.has_cascade_operation();
         let mut rpc_handler = RpcHandler::new(self);
 
         for _i in 0..RPC_RETRIES {
             let req = RT::prepare_request(Request::new(txn.clone()));
 
             let established = rpc_handler.new_established_client().await?;
+            if has_cascade {
+                refuse_cascade_if_unsupported(established)?;
+            }
 
             let result = established
                 .kv_transaction(req)
@@ -1079,6 +1090,31 @@ where T: Debug {
             msg, total, busy, output
         );
     }
+}
+
+/// Refuses to send a cascade operation to a server that does not provide
+/// [`GrpcFeature::CascadeKey`], with `FailedPrecondition`, the code a server
+/// that provides it returns while its `cascade_key` switch is off.
+///
+/// A server from 260217.0.0 to 261129.0.0 reads a cascade operation as
+/// another operation, such as `get("")`, and reports success for a write
+/// that never ran. It does not list `cascade_key` as a feature the client
+/// requires: that would refuse those servers for every request.
+fn refuse_cascade_if_unsupported(established: &EstablishedClient) -> Result<(), MetaClientError> {
+    static SPEC: LazyLock<GrpcSpec> = LazyLock::new(GrpcSpec::load);
+
+    let server_version = Version::from_digit(established.server_protocol_version());
+    if SPEC.server_provides(GrpcFeature::CascadeKey, server_version) {
+        return Ok(());
+    }
+
+    let msg = format!(
+        "server {} at version {server_version} does not provide `{}`: \
+         cascade operations need databend-meta 261129.1.0 or later",
+        established.target_endpoint(),
+        GrpcFeature::CascadeKey,
+    );
+    Err(Status::failed_precondition(msg).into())
 }
 
 #[cfg(test)]

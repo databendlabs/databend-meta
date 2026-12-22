@@ -302,6 +302,16 @@ mod tests {
     }
 
     #[test]
+    fn test_server_provides_cascade_key() {
+        let spec = GrpcSpec::load();
+        let f = GrpcFeature::CascadeKey;
+
+        assert!(!spec.server_provides(f, Version::new(260217, 0, 0)));
+        assert!(!spec.server_provides(f, Version::new(261129, 0, 0)));
+        assert!(spec.server_provides(f, Version::new(261129, 1, 0)));
+    }
+
+    #[test]
     fn test_min_compatible_server_version() {
         let spec = GrpcSpec::load();
         let min_server = spec.min_compatible_server_version();
