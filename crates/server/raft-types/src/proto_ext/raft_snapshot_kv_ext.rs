@@ -182,7 +182,7 @@ mod tests {
     fn test_cascade_fields_dropped_by_old_decoder() {
         let kv = pb::RaftSnapshotKv::new(s("k"), Some(pb::RaftSnapshotSeqV::from(cascade_seq_v())));
 
-        let item = StreamItem::decode(kv.encode_to_vec().as_slice()).unwrap();
+        let item = old::StreamItem::decode(kv.encode_to_vec().as_slice()).unwrap();
         let resent = pb::RaftSnapshotKv::decode(item.encode_to_vec().as_slice()).unwrap();
 
         let meta = SeqV::from(resent.value.unwrap()).meta.unwrap();
@@ -190,5 +190,35 @@ mod tests {
         assert_eq!(meta.proposed_at_ms, Some(1_723_102_800_000));
         assert_eq!(meta.cascade_id, None);
         assert_eq!(meta.owner_cascade_id, None);
+    }
+
+    /// `StreamItem`, `SeqV` and `KVMeta` as a node without `SnapshotKvCascade`
+    /// declares them in `InstallEntryV004`: `KVMeta` has no cascade field.
+    mod old {
+        #[derive(Clone, PartialEq, prost::Message)]
+        pub struct KvMeta {
+            #[prost(uint64, optional, tag = "1")]
+            pub expire_at: Option<u64>,
+            #[prost(uint64, optional, tag = "2")]
+            pub proposed_at_ms: Option<u64>,
+        }
+
+        #[derive(Clone, PartialEq, prost::Message)]
+        pub struct SeqV {
+            #[prost(uint64, tag = "1")]
+            pub seq: u64,
+            #[prost(bytes = "vec", tag = "2")]
+            pub data: Vec<u8>,
+            #[prost(message, optional, tag = "3")]
+            pub meta: Option<KvMeta>,
+        }
+
+        #[derive(Clone, PartialEq, prost::Message)]
+        pub struct StreamItem {
+            #[prost(string, tag = "1")]
+            pub key: String,
+            #[prost(message, optional, tag = "2")]
+            pub value: Option<SeqV>,
+        }
     }
 }

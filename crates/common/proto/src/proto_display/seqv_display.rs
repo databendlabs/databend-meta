@@ -25,29 +25,34 @@ impl fmt::Display for KvMeta {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "[")?;
 
-        let mut need_comma = self.expire_at.is_some();
+        let mut sep = "";
 
         if let Some(e) = self.expire_at {
             write!(
                 f,
-                "expire={}",
+                "{sep}expire={}",
                 flexible_timestamp_to_duration(e).display_unix_timestamp_short()
             )?;
+            sep = ", ";
         }
 
         if let Some(p) = self.proposed_at_ms {
-            if need_comma {
-                write!(f, ", ")?;
-            }
             write!(
                 f,
-                "proposed={}",
+                "{sep}proposed={}",
                 Duration::from_millis(p).display_unix_timestamp_short()
             )?;
-            need_comma = true;
+            sep = ", ";
         }
 
-        let _ = need_comma;
+        if let Some(id) = self.cascade_id {
+            write!(f, "{sep}cascade_id={id}")?;
+            sep = ", ";
+        }
+
+        if let Some(id) = self.owner_cascade_id {
+            write!(f, "{sep}owner_cascade_id={id}")?;
+        }
 
         write!(f, "]")?;
         Ok(())
@@ -85,6 +90,8 @@ mod tests {
         let meta = KvMeta {
             expire_at: Some(1723102819),
             proposed_at_ms: Some(1_723_102_800_000),
+            cascade_id: None,
+            owner_cascade_id: None,
         };
         assert_eq!(
             meta.to_string(),
@@ -94,10 +101,28 @@ mod tests {
         let meta = KvMeta {
             expire_at: Some(1_723_102_819_000),
             proposed_at_ms: Some(1_723_102_800_000),
+            cascade_id: None,
+            owner_cascade_id: None,
         };
         assert_eq!(
             meta.to_string(),
             "[expire=2024-08-08T07:40:19.000, proposed=2024-08-08T07:40:00.000]"
+        );
+
+        let meta = KvMeta {
+            cascade_id: Some(812),
+            owner_cascade_id: Some(700),
+            ..KvMeta::default()
+        };
+        assert_eq!(meta.to_string(), "[cascade_id=812, owner_cascade_id=700]");
+
+        let meta = KvMeta {
+            owner_cascade_id: Some(700),
+            ..KvMeta::new(Some(1_723_102_819_000), None)
+        };
+        assert_eq!(
+            meta.to_string(),
+            "[expire=2024-08-08T07:40:19.000, owner_cascade_id=700]"
         );
     }
 
@@ -115,6 +140,8 @@ mod tests {
             meta: Some(KvMeta {
                 expire_at: Some(1723102819),
                 proposed_at_ms: Some(1_723_102_800_000),
+                cascade_id: None,
+                owner_cascade_id: None,
             }),
             data: vec![65, 66, 67],
         };
@@ -128,6 +155,8 @@ mod tests {
             meta: Some(KvMeta {
                 expire_at: Some(1_723_102_819_000),
                 proposed_at_ms: Some(1_723_102_800_000),
+                cascade_id: None,
+                owner_cascade_id: None,
             }),
             data: vec![65, 66, 67],
         };
@@ -141,6 +170,8 @@ mod tests {
             meta: Some(KvMeta {
                 expire_at: Some(1723102819),
                 proposed_at_ms: Some(1_723_102_800_000),
+                cascade_id: None,
+                owner_cascade_id: None,
             }),
             data: vec![0, 159, 146, 150],
         };
@@ -155,6 +186,8 @@ mod tests {
                 // in millis
                 expire_at: Some(1_723_102_819_000),
                 proposed_at_ms: Some(1_723_102_800_000),
+                cascade_id: None,
+                owner_cascade_id: None,
             }),
             data: vec![0, 159, 146, 150],
         };

@@ -43,6 +43,8 @@ fn pb_seq_v(seq: u64, data: &str, with_meta: bool) -> pb::SeqV {
         meta: with_meta.then_some(pb::KvMeta {
             expire_at: Some(TIME_MS + 10_000),
             proposed_at_ms: Some(TIME_MS),
+            cascade_id: None,
+            owner_cascade_id: None,
         }),
     }
 }

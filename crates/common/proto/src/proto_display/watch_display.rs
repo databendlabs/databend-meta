@@ -62,6 +62,8 @@ mod tests {
                     meta: Some(KvMeta {
                         expire_at: Some(1723102819),
                         proposed_at_ms: Some(1_723_102_800_000),
+                        cascade_id: None,
+                        owner_cascade_id: None,
                     }),
                 }),
                 current: Some(SeqV {

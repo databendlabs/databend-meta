@@ -25,20 +25,34 @@ use crate::protobuf as pb;
 
 impl From<KVMeta> for pb::KvMeta {
     fn from(m: KVMeta) -> Self {
+        let KVMeta {
+            expire_at,
+            proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
+        } = m;
         Self {
-            expire_at: m.expire_at,
-            proposed_at_ms: m.proposed_at_ms,
+            expire_at,
+            proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }
 
 impl From<pb::KvMeta> for KVMeta {
     fn from(m: pb::KvMeta) -> Self {
+        let pb::KvMeta {
+            expire_at,
+            proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
+        } = m;
         Self {
-            expire_at: m.expire_at,
-            proposed_at_ms: m.proposed_at_ms,
-            cascade_id: None,
-            owner_cascade_id: None,
+            expire_at,
+            proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }
@@ -48,6 +62,8 @@ impl pb::KvMeta {
         Self {
             expire_at,
             proposed_at_ms,
+            cascade_id: None,
+            owner_cascade_id: None,
         }
     }
 
@@ -56,6 +72,8 @@ impl pb::KvMeta {
         Self {
             expire_at: Some(expire_at),
             proposed_at_ms: None,
+            cascade_id: None,
+            owner_cascade_id: None,
         }
     }
 
@@ -167,5 +185,22 @@ mod tests {
         );
 
         assert!(e1.close_to(&e2, Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn test_cascade_kv_meta_round_trip() {
+        let meta = KVMeta {
+            cascade_id: Some(812),
+            owner_cascade_id: Some(700),
+            ..KVMeta::new(Some(1_723_102_819_000), Some(1_723_102_800_000))
+        };
+        let seq_v = SeqV::new(812, b"v".to_vec()).with_meta(Some(meta));
+
+        let pb_seq_v = pb::SeqV::from(seq_v.clone());
+        let pb_meta = pb_seq_v.meta.unwrap();
+        assert_eq!(pb_meta.cascade_id, Some(812));
+        assert_eq!(pb_meta.owner_cascade_id, Some(700));
+
+        assert_eq!(SeqV::from(pb_seq_v), seq_v);
     }
 }

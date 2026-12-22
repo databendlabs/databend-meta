@@ -25,9 +25,11 @@ use databend_meta_types::Change;
 use databend_meta_types::Cmd;
 use databend_meta_types::CmdContext;
 use databend_meta_types::MatchSeq;
+use databend_meta_types::MetaSpec;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::With;
+use databend_meta_types::cascade;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::kv_transaction::OpResponse;
 use databend_meta_types::kv_transaction::op_response;
@@ -309,8 +311,40 @@ where SM: StateMachineApi<SysData> + 'static
     }
 
     /// Like [`Self::upsert_kv()`], but stores the cascade fields that `cascade` sets.
+    ///
+    /// When the write changes the key's `owner_cascade_id`, it also moves the
+    /// key's link: it deletes the link under the old id and writes one under the
+    /// new id. Binding, rebinding, deleting and expiring a bound key all go
+    /// through here.
     #[fastrace::trace]
     pub(crate) async fn upsert_kv_with_cascade(
+        &mut self,
+        upsert_kv: &UpsertKV,
+        cascade: CascadeOverride,
+    ) -> Result<(Option<SeqV>, Option<SeqV>), io::Error> {
+        let (prev, result) = self.upsert_kv_record(upsert_kv, cascade).await?;
+
+        let prev_owner = owner_cascade_id(&prev);
+        let owner = owner_cascade_id(&result);
+
+        if prev_owner != owner {
+            if let Some(id) = prev_owner {
+                let link = UpsertKV::delete(cascade::link_key(id, &upsert_kv.key));
+                self.upsert_kv_record(&link, CascadeOverride::default())
+                    .await?;
+            }
+            if let Some(id) = owner {
+                let link = UpsertKV::update(cascade::link_key(id, &upsert_kv.key), b"");
+                self.upsert_kv_record(&link, CascadeOverride::default())
+                    .await?;
+            }
+        }
+
+        Ok((prev, result))
+    }
+
+    /// Writes one record and its expiration index, without touching links.
+    async fn upsert_kv_record(
         &mut self,
         upsert_kv: &UpsertKV,
         cascade: CascadeOverride,
@@ -479,6 +513,12 @@ where SM: StateMachineApi<SysData> + 'static
             kv_transaction::Operation::PutSequential(op) => {
                 OpResponse::new(self.execute_put_sequential(op).await?)
             }
+            kv_transaction::Operation::PutCascadeKey(op) => {
+                OpResponse::new(self.execute_put_cascade_key(op).await?)
+            }
+            kv_transaction::Operation::EnableCascade(op) => {
+                OpResponse::new(self.execute_enable_cascade(op).await?)
+            }
         };
 
         Ok(resp)
@@ -633,6 +673,113 @@ where SM: StateMachineApi<SysData> + 'static
         })
     }
 
+    /// Assign a cascade id to an existing owner key; see [`operation::EnableCascade`].
+    ///
+    /// The owner is rewritten with its value and expiration unchanged, and the
+    /// new id is the seq this rewrite takes. An owner that already has an id
+    /// keeps it: a new id would leave the keys bound to the old one unowned.
+    async fn execute_enable_cascade(
+        &mut self,
+        op: &operation::EnableCascade,
+    ) -> Result<op_response::Put, io::Error> {
+        let key = op.key();
+        let prev = self.get_maybe_expired_kv_with_timing(key).await?;
+
+        if key.is_empty() {
+            warn!("{}: owner key is empty: {}", func_name!(), op);
+            return Ok(put_response_unchanged(key, prev));
+        }
+
+        let Some(owner) = &prev else {
+            return Ok(put_response_unchanged(key, prev));
+        };
+        if op.owner.match_seq.is_some_and(|s| s != owner.seq) {
+            return Ok(put_response_unchanged(key, prev));
+        }
+        if cascade_id(&prev).is_some() {
+            return Ok(put_response_unchanged(key, prev));
+        }
+
+        // Writing the owner takes the next seq, which no other write can take
+        // first: an apply holds the state machine exclusively.
+        let curr_seq = self.sm.with_sys_data(|s| s.curr_seq());
+        let new_cascade_id = curr_seq.checked_add(1).ok_or_else(|| {
+            let msg = format!("seq overflow when enabling cascade on key: {key}");
+            io::Error::new(io::ErrorKind::InvalidData, msg)
+        })?;
+
+        let expire_at = owner.meta.as_ref().and_then(|m| m.expire_at);
+        let upsert = UpsertKV::update(key, &owner.data)
+            .with(MatchSeq::Exact(owner.seq))
+            .with(MetaSpec::new(expire_at, None));
+        let cascade = CascadeOverride {
+            cascade_id: Some(new_cascade_id),
+            owner_cascade_id: None,
+        };
+
+        let (prev, result) = self.upsert_kv_with_cascade(&upsert, cascade).await?;
+
+        if result.seq() != new_cascade_id {
+            let msg = format!(
+                "EnableCascade on key {key}: cascade_id {new_cascade_id} != new seq {}",
+                result.seq()
+            );
+            return Err(io::Error::new(io::ErrorKind::InvalidData, msg));
+        }
+
+        Ok(op_response::Put {
+            key: key.to_string(),
+            prev_value: prev,
+            current: result,
+        })
+    }
+
+    /// Write a target key bound to an owner; see [`operation::PutCascadeKey`].
+    ///
+    /// The owner is only read, so binding keys never changes its seq.
+    async fn execute_put_cascade_key(
+        &mut self,
+        op: &operation::PutCascadeKey,
+    ) -> Result<op_response::Put, io::Error> {
+        let key = op.key();
+        let prev = self.get_maybe_expired_kv_with_timing(key).await?;
+
+        let owner_key = &op.owner.key;
+        if key.is_empty() || owner_key.is_empty() || key == owner_key {
+            warn!("{}: invalid target or owner: {}", func_name!(), op);
+            return Ok(put_response_unchanged(key, prev));
+        }
+
+        if op.target.match_seq.is_some_and(|s| s != prev.seq()) {
+            return Ok(put_response_unchanged(key, prev));
+        }
+
+        let owner = self.get_maybe_expired_kv_with_timing(owner_key).await?;
+        let Some(owner_seq_v) = &owner else {
+            return Ok(put_response_unchanged(key, prev));
+        };
+        if op.owner.match_seq.is_some_and(|s| s != owner_seq_v.seq) {
+            return Ok(put_response_unchanged(key, prev));
+        }
+        let Some(owner_id) = cascade_id(&owner) else {
+            return Ok(put_response_unchanged(key, prev));
+        };
+
+        let upsert = UpsertKV::update(key, &op.payload.value).with(op.payload.to_meta_spec());
+        let cascade = CascadeOverride {
+            cascade_id: None,
+            owner_cascade_id: Some(owner_id),
+        };
+
+        let (prev, result) = self.upsert_kv_with_cascade(&upsert, cascade).await?;
+
+        Ok(op_response::Put {
+            key: key.to_string(),
+            prev_value: prev,
+            current: result,
+        })
+    }
+
     /// Before applying, list expired keys to clean.
     ///
     /// All expired keys will be removed before applying a log.
@@ -734,4 +881,23 @@ where SM: StateMachineApi<SysData> + 'static
             _ => 0,
         }
     }
+}
+
+/// The response of a cascade op that writes nothing: `current` is `prev`.
+fn put_response_unchanged(key: &str, prev: Option<SeqV>) -> op_response::Put {
+    op_response::Put {
+        key: key.to_string(),
+        prev_value: prev.clone(),
+        current: prev,
+    }
+}
+
+/// The cascade id that the record owns, if any.
+fn cascade_id(seq_v: &Option<SeqV>) -> Option<u64> {
+    seq_v.as_ref()?.meta.as_ref()?.cascade_id()
+}
+
+/// The cascade id of the owner that the record is bound to, if any.
+fn owner_cascade_id(seq_v: &Option<SeqV>) -> Option<u64> {
+    seq_v.as_ref()?.meta.as_ref()?.owner_cascade_id()
 }

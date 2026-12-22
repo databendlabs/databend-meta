@@ -18,13 +18,18 @@
 use std::fmt;
 use std::time::Duration;
 
+use databend_meta_base::flexible_timestamp::flexible_timestamp_to_duration;
 use display_more::DisplayOptionExt;
 use display_more::DisplaySliceExt;
 use display_more::DisplayUnixTimeStampExt;
 
 use super::BooleanExpression;
 use super::ConditionalOperation;
+use super::EnableCascade;
 use super::FetchIncreaseU64;
+use super::KeyLookup;
+use super::MetaSpec;
+use super::PutCascadeKey;
 use super::PutSequential;
 use super::TxnCondition;
 use super::TxnDeleteByPrefixRequest;
@@ -149,6 +154,8 @@ impl fmt::Display for Request {
             Self::DeleteByPrefix(r) => write!(f, "DeleteByPrefix({})", r),
             Self::FetchIncreaseU64(r) => write!(f, "FetchIncreaseU64({})", r),
             Self::PutSequential(r) => write!(f, "PutSequential({})", r),
+            Self::PutCascadeKey(r) => write!(f, "PutCascadeKey({})", r),
+            Self::EnableCascade(r) => write!(f, "EnableCascade({})", r),
         }
     }
 }
@@ -223,6 +230,52 @@ impl fmt::Display for PutSequential {
             write!(f, ", ttl: {:?}", Duration::from_millis(ttl_ms))?;
         }
         write!(f, " }}")?;
+        Ok(())
+    }
+}
+
+impl fmt::Display for KeyLookup {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.key)?;
+        if let Some(match_seq) = self.match_seq {
+            write!(f, "(match_seq={})", match_seq)?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for MetaSpec {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let mut sep = "";
+        if let Some(expire_at) = self.expire_at {
+            let expire_at = flexible_timestamp_to_duration(expire_at);
+            write!(f, "expire_at={}", expire_at.display_unix_timestamp_short())?;
+            sep = " ";
+        }
+        if let Some(ttl_ms) = self.ttl_ms {
+            write!(f, "{sep}ttl={:?}", Duration::from_millis(ttl_ms))?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for EnableCascade {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "EnableCascade key={}", self.owner.display())
+    }
+}
+
+impl fmt::Display for PutCascadeKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "PutCascadeKey key={} owner={}",
+            self.target.display(),
+            self.owner.display()
+        )?;
+        if let Some(meta) = &self.meta {
+            write!(f, " {}", meta)?;
+        }
         Ok(())
     }
 }

@@ -50,19 +50,26 @@ impl pb::TxnOp {
         match &mut self.request {
             Some(pb::txn_op::Request::Put(p)) => p.ttl_ms = ttl_ms,
             Some(pb::txn_op::Request::PutSequential(p)) => p.ttl_ms = ttl_ms,
+            Some(pb::txn_op::Request::PutCascadeKey(p)) => {
+                if ttl_ms.is_some() || p.meta.is_some() {
+                    p.meta.get_or_insert_default().ttl_ms = ttl_ms;
+                }
+            }
             _ => {}
         }
         self
     }
 
     pub fn with_expires_at(mut self, expires_at: Option<Duration>) -> Self {
+        let expires_at_ms = expires_at.map(|d| d.as_millis() as u64);
         match &mut self.request {
             // Require 1.2.770 that support expire_at in milliseconds
-            Some(pb::txn_op::Request::Put(p)) => {
-                p.expire_at = expires_at.map(|d| d.as_millis() as u64)
-            }
-            Some(pb::txn_op::Request::PutSequential(p)) => {
-                p.expires_at_ms = expires_at.map(|d| d.as_millis() as u64)
+            Some(pb::txn_op::Request::Put(p)) => p.expire_at = expires_at_ms,
+            Some(pb::txn_op::Request::PutSequential(p)) => p.expires_at_ms = expires_at_ms,
+            Some(pb::txn_op::Request::PutCascadeKey(p)) => {
+                if expires_at_ms.is_some() || p.meta.is_some() {
+                    p.meta.get_or_insert_default().expire_at = expires_at_ms;
+                }
             }
             _ => {}
         }
@@ -149,9 +156,33 @@ impl pb::TxnOp {
         }
     }
 
+    /// Put `key` and bind it to `owner_key`, which must already have a cascade id.
+    ///
+    /// See `pb::PutCascadeKey`.
+    pub fn put_cascade_key(key: impl ToString, value: Vec<u8>, owner_key: impl ToString) -> Self {
+        let put = pb::PutCascadeKey::new(key, value, owner_key);
+        pb::TxnOp {
+            request: Some(pb::txn_op::Request::PutCascadeKey(put)),
+        }
+    }
+
+    /// Assign a cascade id to the existing `key`, so that it can own keys put by
+    /// [`Self::put_cascade_key()`].
+    ///
+    /// See `pb::EnableCascade`.
+    pub fn enable_cascade(key: impl ToString) -> Self {
+        let enable = pb::EnableCascade::new(key);
+        pb::TxnOp {
+            request: Some(pb::txn_op::Request::EnableCascade(enable)),
+        }
+    }
+
     /// Add a match-sequence-number condition to the operation.
     ///
     /// If the sequence number does not match, the operation won't be take place.
+    ///
+    /// For `PutCascadeKey` it checks the target; see [`Self::match_owner_seq()`]
+    /// for the owner. For `EnableCascade` it checks the owner.
     pub fn match_seq(mut self, seq: Option<u64>) -> Self {
         let req = self
             .request
@@ -164,8 +195,35 @@ impl pb::TxnOp {
             }
             pb::txn_op::Request::Delete(p) => p.match_seq = seq,
             pb::txn_op::Request::FetchIncreaseU64(d) => d.match_seq = seq,
+            pb::txn_op::Request::PutCascadeKey(p) => {
+                p.target.get_or_insert_default().match_seq = seq;
+            }
+            pb::txn_op::Request::EnableCascade(e) => {
+                e.owner.get_or_insert_default().match_seq = seq;
+            }
             _ => {
                 unreachable!("Not support match_seq for: {}", req)
+            }
+        }
+
+        self
+    }
+
+    /// Add a match-sequence-number condition on the owner of a `PutCascadeKey`.
+    ///
+    /// If the owner's sequence number does not match, nothing is written.
+    pub fn match_owner_seq(mut self, seq: Option<u64>) -> Self {
+        let req = self
+            .request
+            .as_mut()
+            .expect("TxnOp must have a non-None request field");
+
+        match req {
+            pb::txn_op::Request::PutCascadeKey(p) => {
+                p.owner.get_or_insert_default().match_seq = seq;
+            }
+            _ => {
+                unreachable!("Not support match_owner_seq for: {}", req)
             }
         }
 
@@ -430,5 +488,57 @@ mod tests {
         let _ = format!("{}", get_op);
         let _ = format!("{}", delete_op);
         let _ = format!("{}", fetch_add_op);
+    }
+
+    #[test]
+    fn test_cascade_builders() {
+        let op = pb::TxnOp::enable_cascade("o").match_seq(Some(3));
+        let Some(pb::txn_op::Request::EnableCascade(enable)) = op.request else {
+            panic!("expected EnableCascade");
+        };
+        assert_eq!(enable.owner, Some(pb::KeyLookup::new("o", Some(3))));
+
+        let op = pb::TxnOp::put_cascade_key("k", b"v".to_vec(), "o");
+        let Some(pb::txn_op::Request::PutCascadeKey(put)) = &op.request else {
+            panic!("expected PutCascadeKey");
+        };
+        assert_eq!(put, &pb::PutCascadeKey::new("k", b"v".to_vec(), "o"));
+
+        // No expiration given: `meta` stays absent.
+        let op = op.with_ttl(None).with_expires_at(None);
+        let Some(pb::txn_op::Request::PutCascadeKey(put)) = &op.request else {
+            panic!("expected PutCascadeKey");
+        };
+        assert_eq!(put.meta, None);
+
+        let op = op
+            .with_ttl(Some(Duration::from_millis(500)))
+            .with_expires_at_ms(Some(9_000))
+            .match_seq(Some(0))
+            .match_owner_seq(Some(7));
+        let Some(pb::txn_op::Request::PutCascadeKey(put)) = op.request else {
+            panic!("expected PutCascadeKey");
+        };
+        assert_eq!(put, pb::PutCascadeKey {
+            target: Some(pb::KeyLookup::new("k", Some(0))),
+            value: b"v".to_vec(),
+            meta: Some(pb::MetaSpec {
+                expire_at: Some(9_000),
+                ttl_ms: Some(500),
+            }),
+            owner: Some(pb::KeyLookup::new("o", Some(7))),
+        });
+    }
+
+    #[test]
+    fn test_cascade_display_txn_op() {
+        let op = pb::TxnOp::enable_cascade("o");
+        assert_eq!(op.to_string(), "EnableCascade(EnableCascade key=o)");
+
+        let op = pb::TxnOp::put_cascade_key("k", b"v".to_vec(), "o").match_owner_seq(Some(7));
+        assert_eq!(
+            op.to_string(),
+            "PutCascadeKey(PutCascadeKey key=k owner=o(match_seq=7))"
+        );
     }
 }

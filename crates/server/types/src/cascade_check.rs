@@ -54,6 +54,10 @@ impl CheckCascade for txn_request::TxnOp {
             Request::DeleteByPrefix(d) => check_delete_by_prefix(&d.prefix),
             Request::FetchIncreaseU64(f) => check_key("FetchIncreaseU64", &f.key),
             Request::PutSequential(p) => check_put_sequential(&p.prefix, &p.sequence_key),
+            Request::PutCascadeKey(p) => {
+                check_put_cascade_key(Lookup::legacy(&p.target), Lookup::legacy(&p.owner))
+            }
+            Request::EnableCascade(e) => check_enable_cascade(Lookup::legacy(&e.owner)),
         }
     }
 }
@@ -82,6 +86,10 @@ impl CheckCascade for kv_transaction::Operation {
             Operation::DeleteByPrefix(d) => check_delete_by_prefix(&d.prefix),
             Operation::FetchIncreaseU64(f) => check_key("FetchIncreaseU64", &f.target.key),
             Operation::PutSequential(p) => check_put_sequential(&p.prefix, &p.sequence_key),
+            Operation::PutCascadeKey(p) => {
+                check_put_cascade_key(Lookup::of(&p.target), Lookup::of(&p.owner))
+            }
+            Operation::EnableCascade(e) => check_enable_cascade(Lookup::of(&e.owner)),
         }
     }
 }
@@ -94,6 +102,73 @@ impl CheckCascade for kv_transaction::Transaction {
         }
         Ok(())
     }
+}
+
+/// A key and the seq it is pinned to, in either form of a request. `None`
+/// is a `KeyLookup` missing from a legacy request.
+struct Lookup<'a> {
+    key: &'a str,
+    match_seq: Option<u64>,
+}
+
+impl<'a> Lookup<'a> {
+    fn legacy(k: &'a Option<txn_request::KeyLookup>) -> Option<Self> {
+        k.as_ref().map(|k| Self {
+            key: &k.key,
+            match_seq: k.match_seq,
+        })
+    }
+
+    fn of(k: &'a kv_transaction::operation::KeyLookup) -> Option<Self> {
+        Some(Self {
+            key: &k.key,
+            match_seq: k.match_seq,
+        })
+    }
+}
+
+fn check_enable_cascade(owner: Option<Lookup>) -> Result<(), InvalidArgument> {
+    let request = "EnableCascade";
+    let owner = owner.ok_or_else(|| invalid(request, "owner is missing"))?;
+    check_owner(request, &owner)
+}
+
+fn check_put_cascade_key(
+    target: Option<Lookup>,
+    owner: Option<Lookup>,
+) -> Result<(), InvalidArgument> {
+    let request = "PutCascadeKey";
+    let target = target.ok_or_else(|| invalid(request, "target is missing"))?;
+    let owner = owner.ok_or_else(|| invalid(request, "owner is missing"))?;
+
+    if target.key.is_empty() {
+        return Err(invalid(request, "target key is empty"));
+    }
+    check_key("PutCascadeKey target", target.key)?;
+    check_owner(request, &owner)?;
+
+    if target.key == owner.key {
+        let reason = format!("target and owner are the same key {:?}", target.key);
+        return Err(invalid(request, &reason));
+    }
+    Ok(())
+}
+
+/// An owner must exist, so it must have a key and cannot be asked to be absent.
+fn check_owner(request: &str, owner: &Lookup) -> Result<(), InvalidArgument> {
+    if owner.key.is_empty() {
+        return Err(invalid(request, "owner key is empty"));
+    }
+    check_key(&format!("{request} owner"), owner.key)?;
+
+    if owner.match_seq == Some(0) {
+        let reason = format!(
+            "owner {:?} with match_seq=0 must not exist, but an owner must exist",
+            owner.key
+        );
+        return Err(invalid(request, &reason));
+    }
+    Ok(())
 }
 
 /// A generated key is `prefix` followed by digits and `_`, so it is reserved
@@ -129,12 +204,20 @@ fn reserved(request: String) -> InvalidArgument {
     InvalidArgument::new(source, request)
 }
 
+fn invalid(request: &str, reason: &str) -> InvalidArgument {
+    let source = AnyError::error(reason);
+    InvalidArgument::new(source, request)
+}
+
 #[cfg(test)]
 mod tests {
     use super::CheckCascade;
     use crate::UpsertKV;
     use crate::kv_transaction;
+    use crate::txn_request::EnableCascade;
     use crate::txn_request::FetchIncreaseU64;
+    use crate::txn_request::KeyLookup;
+    use crate::txn_request::PutCascadeKey;
     use crate::txn_request::PutSequential;
     use crate::txn_request::TxnDeleteByPrefixRequest;
     use crate::txn_request::TxnOp;
@@ -255,6 +338,132 @@ mod tests {
         }
     }
 
+    /// The message of the error that `check_cascade()` returns for an invalid
+    /// cascade op.
+    fn invalid(request: &str, reason: &str) -> String {
+        format!("InvalidArgument: {request} source: {reason}")
+    }
+
+    fn lookup(key: &str, match_seq: Option<u64>) -> Option<KeyLookup> {
+        Some(KeyLookup {
+            key: key.to_string(),
+            match_seq,
+        })
+    }
+
+    fn enable(owner: Option<KeyLookup>) -> TxnOp {
+        op(Request::EnableCascade(EnableCascade { owner }))
+    }
+
+    fn put_cascade(target: Option<KeyLookup>, owner: Option<KeyLookup>) -> TxnOp {
+        op(Request::PutCascadeKey(PutCascadeKey {
+            target,
+            value: b("v"),
+            meta: None,
+            owner,
+        }))
+    }
+
+    /// Each case is checked in the legacy form and, if it has every
+    /// `KeyLookup`, in the `kv_transaction` form.
+    fn check_both(cases: Vec<(TxnOp, Result<(), String>)>) {
+        for (op, want) in cases {
+            let got = op.check_cascade().map_err(|e| e.to_string());
+            assert_eq!(got, want, "op: {op:?}");
+
+            let missing = match &op.request {
+                Some(Request::EnableCascade(e)) => e.owner.is_none(),
+                Some(Request::PutCascadeKey(p)) => p.target.is_none() || p.owner.is_none(),
+                _ => false,
+            };
+            if missing {
+                continue;
+            }
+
+            let kv_op = kv_transaction::Operation::from(op);
+            let got = kv_op.check_cascade().map_err(|e| e.to_string());
+            assert_eq!(got, want, "kv_transaction op: {kv_op:?}");
+        }
+    }
+
+    #[test]
+    fn test_cascade_check_enable_cascade() {
+        check_both(vec![
+            (enable(lookup("o", None)), Ok(())),
+            (enable(lookup("o", Some(3))), Ok(())),
+            (
+                enable(None),
+                Err(invalid("EnableCascade", "owner is missing")),
+            ),
+            (
+                enable(lookup("", None)),
+                Err(invalid("EnableCascade", "owner key is empty")),
+            ),
+            (
+                enable(lookup("__fd_cascade/1/o", None)),
+                Err(reserved(r#"EnableCascade owner "__fd_cascade/1/o""#)),
+            ),
+            (
+                enable(lookup("o", Some(0))),
+                Err(invalid(
+                    "EnableCascade",
+                    r#"owner "o" with match_seq=0 must not exist, but an owner must exist"#,
+                )),
+            ),
+        ]);
+    }
+
+    #[test]
+    fn test_cascade_check_put_cascade_key() {
+        let put_key = |k: &str, o: &str| put_cascade(lookup(k, None), lookup(o, None));
+
+        check_both(vec![
+            (put_key("a/b", "o"), Ok(())),
+            (
+                put_cascade(lookup("a/b", Some(0)), lookup("o", Some(3))),
+                Ok(()),
+            ),
+            (
+                put_cascade(None, lookup("o", None)),
+                Err(invalid("PutCascadeKey", "target is missing")),
+            ),
+            (
+                put_cascade(lookup("a/b", None), None),
+                Err(invalid("PutCascadeKey", "owner is missing")),
+            ),
+            (
+                put_key("", "o"),
+                Err(invalid("PutCascadeKey", "target key is empty")),
+            ),
+            (
+                put_key("a/b", ""),
+                Err(invalid("PutCascadeKey", "owner key is empty")),
+            ),
+            (
+                put_key("__fd_cascade/1/a", "o"),
+                Err(reserved(r#"PutCascadeKey target "__fd_cascade/1/a""#)),
+            ),
+            (
+                put_key("a/b", "__fd_cascade/1/o"),
+                Err(reserved(r#"PutCascadeKey owner "__fd_cascade/1/o""#)),
+            ),
+            (
+                put_key("a/b", "a/b"),
+                Err(invalid(
+                    "PutCascadeKey",
+                    r#"target and owner are the same key "a/b""#,
+                )),
+            ),
+            (
+                put_cascade(lookup("a/b", None), lookup("o", Some(0))),
+                Err(invalid(
+                    "PutCascadeKey",
+                    r#"owner "o" with match_seq=0 must not exist, but an owner must exist"#,
+                )),
+            ),
+        ]);
+    }
+
     #[test]
     fn test_cascade_check_delete_by_prefix() {
         let cases = [
@@ -308,7 +517,10 @@ mod tests {
                 Operation::fetch_increase_u64("__fd_cascade/1/a", 1),
                 Err(reserved(r#"FetchIncreaseU64 "__fd_cascade/1/a""#)),
             ),
-            (Operation::put_sequential("__fd_cascade", "seq", b("v")), Ok(())),
+            (
+                Operation::put_sequential("__fd_cascade", "seq", b("v")),
+                Ok(()),
+            ),
             (
                 Operation::put_sequential("__fd_cascade/log/", "seq", b("v")),
                 Err(reserved(r#"PutSequential prefix "__fd_cascade/log/""#)),

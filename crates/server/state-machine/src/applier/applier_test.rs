@@ -24,26 +24,36 @@ use databend_meta_types::MatchSeq;
 use databend_meta_types::MetaSpec;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
+use databend_meta_types::With;
+use databend_meta_types::cascade;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::kv_transaction::CompareOperator;
 use databend_meta_types::kv_transaction::Operation;
 use databend_meta_types::kv_transaction::Predicate;
+use databend_meta_types::kv_transaction::op_response;
 use databend_meta_types::node::Node;
 use databend_meta_types::normalize_meta::NormalizeMeta;
 use databend_meta_types::raft_types::EntryPayload;
 use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::new_log_id;
+use databend_meta_types::sys_data::SysData;
 use maplit::btreeset;
 use state_machine_api::KVMeta;
 use state_machine_api::StateMachineApi;
 
+use super::Applier;
 use crate::state_machine::StateMachine;
 use crate::state_machine_api_ext::CascadeOverride;
+use crate::state_machine_api_ext::StateMachineApiExt;
 
 type Entry = databend_meta_types::raft_types::Entry;
 
 fn b(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
+}
+
+fn s(x: &str) -> String {
+    x.to_string()
 }
 
 /// Helper: create a normal entry with a command and log time.
@@ -1385,31 +1395,33 @@ async fn test_cascade_write_keeps_fields() -> anyhow::Result<()> {
     let ttl_spec = MetaSpec::new_ttl(ttl);
     let update_meta = UpsertKV::new("k", MatchSeq::GE(0), as_is, Some(ttl_spec));
 
+    // The first write of `k` binds it to owner 900, so it also writes the
+    // link of `k`, which takes seq 2.
     let cases = [
         (
             "upsert with ttl",
             Cmd::UpsertKV(renew),
-            SeqV::new_with_meta(2, Some(meta_with_ttl.clone()), b("8")),
+            SeqV::new_with_meta(3, Some(meta_with_ttl.clone()), b("8")),
         ),
         (
             "put",
             txn(Operation::put("k", b("8"))),
-            SeqV::new_with_meta(2, Some(meta.clone()), b("8")),
+            SeqV::new_with_meta(3, Some(meta.clone()), b("8")),
         ),
         (
             "fetch_increase_u64",
             txn(Operation::fetch_increase_u64("k", 1)),
-            SeqV::new_with_meta(2, Some(meta.clone()), b("8")),
+            SeqV::new_with_meta(3, Some(meta.clone()), b("8")),
         ),
         (
             "put_sequential counter",
             txn(Operation::put_sequential("log/", "k", b("v"))),
-            SeqV::new_with_meta(2, Some(meta), b("8")),
+            SeqV::new_with_meta(3, Some(meta), b("8")),
         ),
         (
             "metadata only",
             Cmd::UpsertKV(update_meta),
-            SeqV::new_with_meta(2, Some(meta_with_ttl), b("7")),
+            SeqV::new_with_meta(3, Some(meta_with_ttl), b("7")),
         ),
     ];
 
@@ -1458,7 +1470,8 @@ async fn test_cascade_override_one_field() -> anyhow::Result<()> {
         cascade_id: Some(812),
         owner_cascade_id: Some(901),
     };
-    let want = SeqV::new_with_meta(2, Some(meta), b("v"));
+    // Seq 2 is the link of `k` under owner 900, written by the first write.
+    let want = SeqV::new_with_meta(3, Some(meta), b("v"));
     assert_eq!(got, Some(want));
 
     let id = CascadeOverride {
@@ -1474,10 +1487,361 @@ async fn test_cascade_override_one_field() -> anyhow::Result<()> {
         cascade_id: Some(813),
         owner_cascade_id: Some(901),
     };
-    let want = SeqV::new_with_meta(3, Some(meta), b("v"));
+    // Rebinding to owner 901 wrote the new link at seq 4; deleting the old
+    // link takes no seq.
+    let want = SeqV::new_with_meta(5, Some(meta), b("v"));
     assert_eq!(got, Some(want));
 
     a.commit().await?;
+    Ok(())
+}
+
+// === EnableCascade and PutCascadeKey ===
+
+const NOW_MS: u64 = 1_723_102_800_000;
+
+/// Runs `ops` as one branch and returns their responses.
+async fn run_ops<SM>(
+    a: &mut Applier<SM>,
+    ops: impl IntoIterator<Item = Operation>,
+) -> anyhow::Result<Vec<op_response::Put>>
+where
+    SM: StateMachineApi<SysData> + 'static,
+{
+    let branch = kv_transaction::Branch::else_().then(ops);
+    let txn = kv_transaction::Transaction {
+        branches: vec![branch],
+    };
+    let r = a.apply_kv_transaction(&txn).await?;
+    let reply = extract_reply(&r);
+    let responses = reply.responses.iter();
+    let responses = responses.map(|r| r.try_as_put().unwrap().clone());
+    Ok(responses.collect())
+}
+
+fn cascade_meta(cascade_id: Option<u64>, owner_cascade_id: Option<u64>) -> KVMeta {
+    KVMeta {
+        expire_at: None,
+        proposed_at_ms: Some(NOW_MS),
+        cascade_id,
+        owner_cascade_id,
+    }
+}
+
+fn seq_v(seq: u64, meta: KVMeta, data: &str) -> Option<SeqV> {
+    Some(SeqV::new_with_meta(seq, Some(meta), b(data)))
+}
+
+/// The owner keeps its value and expiration, and its new seq is its cascade id.
+#[tokio::test]
+async fn test_cascade_enable_cascade_assigns_new_seq() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let expire_at = NOW_MS + 100_000;
+    let owner = UpsertKV::update("o", b"ov").with(MetaSpec::new_expire(expire_at));
+    a.upsert_kv(&owner).await?;
+
+    let resp = run_ops(&mut a, [Operation::enable_cascade("o")]).await?;
+
+    let prev_meta = KVMeta {
+        expire_at: Some(expire_at),
+        ..cascade_meta(None, None)
+    };
+    let meta = KVMeta {
+        cascade_id: Some(2),
+        ..prev_meta.clone()
+    };
+    assert_eq!(resp, vec![op_response::Put {
+        key: s("o"),
+        prev_value: seq_v(1, prev_meta, "ov"),
+        current: seq_v(2, meta.clone(), "ov"),
+    }]);
+
+    a.commit().await?;
+
+    let got = sm.get_maybe_expired_kv("o").await?;
+    assert_eq!(got, Some(SeqV::new_with_meta(2, Some(meta), b("ov"))));
+
+    Ok(())
+}
+
+/// `EnableCascade` writes nothing when the owner is absent, does not match
+/// `match_seq`, or already owns a cascade.
+#[tokio::test]
+async fn test_cascade_enable_cascade_no_write() -> anyhow::Result<()> {
+    let cases = [
+        ("absent", "x", None),
+        ("match_seq mismatch", "o", Some(1)),
+        ("already enabled", "o", None),
+    ];
+
+    for (name, key, match_seq) in cases {
+        let sm = StateMachine::default();
+        let mut a = sm.new_applier().await;
+        a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+        a.upsert_kv(&UpsertKV::update("o", b"ov")).await?;
+        run_ops(&mut a, [Operation::enable_cascade("o")]).await?;
+
+        a.changes.clear();
+        let seq_before = a.sm.with_sys_data(|s| s.curr_seq());
+
+        let mut op = Operation::enable_cascade(key);
+        if let Some(seq) = match_seq {
+            op = op.match_seq(seq);
+        }
+        let resp = run_ops(&mut a, [op]).await?;
+
+        assert_eq!(resp[0].prev_value, resp[0].current, "{name}");
+        assert!(a.changes.is_empty(), "{name}");
+        assert_eq!(a.sm.with_sys_data(|s| s.curr_seq()), seq_before, "{name}");
+
+        a.commit().await?;
+        let got = sm.get_maybe_expired_kv("o").await?;
+        let want = SeqV::new_with_meta(2, Some(cascade_meta(Some(2), None)), b("ov"));
+        assert_eq!(got, Some(want), "{name}");
+    }
+
+    Ok(())
+}
+
+/// `PutCascadeKey` writes the target and its link, and leaves the owner as it is.
+#[tokio::test]
+async fn test_cascade_put_cascade_key_binds_target() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    a.upsert_kv(&UpsertKV::update("o", b"ov")).await?;
+    run_ops(&mut a, [Operation::enable_cascade("o")]).await?;
+
+    let resp = run_ops(&mut a, [Operation::put_cascade_key("a/b", b("tv"), "o")]).await?;
+
+    let target_meta = cascade_meta(None, Some(2));
+    assert_eq!(resp, vec![op_response::Put {
+        key: s("a/b"),
+        prev_value: None,
+        current: seq_v(3, target_meta.clone(), "tv"),
+    }]);
+
+    a.commit().await?;
+
+    let owner = sm.get_maybe_expired_kv("o").await?;
+    let owner_meta = cascade_meta(Some(2), None);
+    assert_eq!(
+        owner,
+        Some(SeqV::new_with_meta(2, Some(owner_meta), b("ov")))
+    );
+
+    let target = sm.get_maybe_expired_kv("a/b").await?;
+    assert_eq!(
+        target,
+        Some(SeqV::new_with_meta(3, Some(target_meta), b("tv")))
+    );
+
+    let link = sm.get_maybe_expired_kv("__fd_cascade/2/a/b").await?;
+    let link_meta = cascade_meta(None, None);
+    assert_eq!(link, Some(SeqV::new_with_meta(4, Some(link_meta), b(""))));
+
+    Ok(())
+}
+
+/// Binding never changes the owner's seq, so one `owner.match_seq` holds for
+/// every bind in a transaction.
+#[tokio::test]
+async fn test_cascade_put_cascade_key_same_owner_seq_twice() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    a.upsert_kv(&UpsertKV::update("o", b"ov")).await?;
+    run_ops(&mut a, [Operation::enable_cascade("o")]).await?;
+
+    let ops = [
+        Operation::put_cascade_key("t1", b("v1"), "o").match_owner_seq(2),
+        Operation::put_cascade_key("t2", b("v2"), "o").match_owner_seq(2),
+    ];
+    let resp = run_ops(&mut a, ops).await?;
+    a.commit().await?;
+
+    for (r, key) in resp.iter().zip(["t1", "t2"]) {
+        let current = r.current.as_ref().unwrap();
+        assert_eq!(
+            current.meta.as_ref().unwrap().owner_cascade_id,
+            Some(2),
+            "{key}"
+        );
+
+        let link = sm.get_maybe_expired_kv(&cascade::link_key(2, key)).await?;
+        assert!(link.is_some(), "{key}");
+    }
+
+    Ok(())
+}
+
+/// A client creates an owner and binds a key to it in one branch.
+#[tokio::test]
+async fn test_cascade_create_owner_and_bind_in_one_branch() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let ops = [
+        Operation::put("o", b("ov")),
+        Operation::enable_cascade("o"),
+        Operation::put_cascade_key("t", b("tv"), "o"),
+    ];
+    run_ops(&mut a, ops).await?;
+    a.commit().await?;
+
+    let owner = sm.get_maybe_expired_kv("o").await?;
+    let owner_meta = cascade_meta(Some(2), None);
+    assert_eq!(
+        owner,
+        Some(SeqV::new_with_meta(2, Some(owner_meta), b("ov")))
+    );
+
+    let target = sm.get_maybe_expired_kv("t").await?;
+    let target_meta = cascade_meta(None, Some(2));
+    assert_eq!(
+        target,
+        Some(SeqV::new_with_meta(3, Some(target_meta), b("tv")))
+    );
+
+    let link = sm.get_maybe_expired_kv("__fd_cascade/2/t").await?;
+    assert!(link.is_some());
+
+    Ok(())
+}
+
+/// Binding a key to another owner moves its link.
+#[tokio::test]
+async fn test_cascade_rebind_moves_link() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let ops = [
+        Operation::put("o1", b("v")),
+        Operation::enable_cascade("o1"),
+        Operation::put("o2", b("v")),
+        Operation::enable_cascade("o2"),
+        Operation::put_cascade_key("t", b("v1"), "o1"),
+    ];
+    run_ops(&mut a, ops).await?;
+    run_ops(&mut a, [Operation::put_cascade_key("t", b("v2"), "o2")]).await?;
+    a.commit().await?;
+
+    let target = sm.get_maybe_expired_kv("t").await?.unwrap();
+    assert_eq!(target.meta.unwrap().owner_cascade_id, Some(4));
+
+    let old_link = sm.get_maybe_expired_kv("__fd_cascade/2/t").await?;
+    assert_eq!(old_link, None);
+    let new_link = sm.get_maybe_expired_kv("__fd_cascade/4/t").await?;
+    assert!(new_link.is_some());
+
+    Ok(())
+}
+
+/// `PutCascadeKey` writes nothing when the owner is absent or owns no
+/// cascade, a seq does not match, or the keys are invalid.
+#[tokio::test]
+async fn test_cascade_put_cascade_key_no_write() -> anyhow::Result<()> {
+    let put = |key: &str, owner: &str| Operation::put_cascade_key(key, b("tv"), owner);
+
+    let cases = [
+        ("owner absent", put("t", "x")),
+        ("owner owns no cascade", put("t", "plain")),
+        ("target match_seq mismatch", put("t", "o").match_seq(5)),
+        ("owner match_seq mismatch", put("t", "o").match_owner_seq(1)),
+        ("empty target key", put("", "o")),
+        ("empty owner key", put("t", "")),
+        ("target is owner", put("o", "o")),
+    ];
+
+    for (name, op) in cases {
+        let sm = StateMachine::default();
+        let mut a = sm.new_applier().await;
+        a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+        a.upsert_kv(&UpsertKV::update("o", b"ov")).await?;
+        a.upsert_kv(&UpsertKV::update("plain", b"pv")).await?;
+        run_ops(&mut a, [Operation::enable_cascade("o")]).await?;
+
+        a.changes.clear();
+        let seq_before = a.sm.with_sys_data(|s| s.curr_seq());
+
+        let resp = run_ops(&mut a, [op]).await?;
+
+        assert_eq!(resp[0].prev_value, resp[0].current, "{name}");
+        assert!(a.changes.is_empty(), "{name}");
+        assert_eq!(a.sm.with_sys_data(|s| s.curr_seq()), seq_before, "{name}");
+    }
+
+    Ok(())
+}
+
+/// A plain write keeps the binding and its link; deleting the target removes
+/// the link.
+#[tokio::test]
+async fn test_cascade_target_delete_removes_link() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    a.cmd_ctx = CmdContext::from_millis(NOW_MS);
+
+    let ops = [
+        Operation::put("o", b("ov")),
+        Operation::enable_cascade("o"),
+        Operation::put_cascade_key("t", b("tv"), "o"),
+    ];
+    run_ops(&mut a, ops).await?;
+
+    run_ops(&mut a, [Operation::put("t", b("tv2"))]).await?;
+    let target = a.sm.get_maybe_expired_kv("t").await?.unwrap();
+    assert_eq!(target.meta.unwrap().owner_cascade_id, Some(2));
+    let link = a.sm.get_maybe_expired_kv("__fd_cascade/2/t").await?;
+    assert!(link.is_some());
+
+    let delete = kv_transaction::Transaction {
+        branches: vec![kv_transaction::Branch::else_().then([Operation::delete("t")])],
+    };
+    a.apply_kv_transaction(&delete).await?;
+    a.commit().await?;
+
+    assert_eq!(sm.get_maybe_expired_kv("t").await?, None);
+    assert_eq!(sm.get_maybe_expired_kv("__fd_cascade/2/t").await?, None);
+
+    Ok(())
+}
+
+/// The expiration cleanup that removes a bound target removes its link too.
+#[tokio::test]
+async fn test_cascade_target_expire_removes_link() -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+
+    let bind = kv_transaction::Transaction {
+        branches: vec![kv_transaction::Branch::else_().then([
+            Operation::put("o", b("ov")),
+            Operation::enable_cascade("o"),
+            Operation::put_cascade_key("t", b("tv"), "o").ttl_ms(1_000),
+        ])],
+    };
+    a.apply(&normal_entry(1, NOW_MS, Cmd::KvTransaction(bind)))
+        .await?;
+    let link = a.sm.get_maybe_expired_kv("__fd_cascade/2/t").await?;
+    assert!(link.is_some());
+
+    let later = Cmd::UpsertKV(UpsertKV::update("other", b"v"));
+    a.apply(&normal_entry(2, NOW_MS + 2_000, later)).await?;
+    a.commit().await?;
+
+    assert_eq!(sm.get_maybe_expired_kv("t").await?, None);
+    assert_eq!(sm.get_maybe_expired_kv("__fd_cascade/2/t").await?, None);
+    assert!(sm.get_maybe_expired_kv("o").await?.is_some());
+
     Ok(())
 }
 

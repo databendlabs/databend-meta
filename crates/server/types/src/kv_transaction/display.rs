@@ -122,6 +122,8 @@ impl fmt::Display for Operation {
             Operation::DeleteByPrefix(op) => write!(f, "{op}"),
             Operation::FetchIncreaseU64(op) => write!(f, "{op}"),
             Operation::PutSequential(op) => write!(f, "{op}"),
+            Operation::PutCascadeKey(op) => write!(f, "{op}"),
+            Operation::EnableCascade(op) => write!(f, "{op}"),
         }
     }
 }
@@ -187,6 +189,22 @@ impl fmt::Display for operation::PutSequential {
             "PutSequential({}, seq_key={}, {})",
             self.prefix, self.sequence_key, self.payload
         )
+    }
+}
+
+impl fmt::Display for operation::PutCascadeKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "PutCascadeKey({}, {}, owner({}))",
+            self.target, self.payload, self.owner
+        )
+    }
+}
+
+impl fmt::Display for operation::EnableCascade {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "EnableCascade({})", self.owner)
     }
 }
 
@@ -275,6 +293,18 @@ mod tests {
                 .expire_at_ms(9999)
                 .to_string(),
             "PutSequential(log/, seq_key=seq, 5B, expire_at=1970-01-01T00:00:09.999, ttl=None)"
+        );
+
+        assert_eq!(
+            Operation::put_cascade_key("k", b("v"), "o")
+                .match_owner_seq(7)
+                .ttl_ms(500)
+                .to_string(),
+            "PutCascadeKey(k, match_seq=None, 1B, expire_at=None, ttl=Some(500ms), owner(o, match_seq=7))"
+        );
+        assert_eq!(
+            Operation::enable_cascade("o").match_seq(3).to_string(),
+            "EnableCascade(o, match_seq=3)"
         );
     }
 

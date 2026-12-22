@@ -178,6 +178,8 @@ message TxnOp {
 
     FetchIncreaseU64 fetch_increase_u64 = 5;
     PutSequential put_sequential = 6;
+    PutCascadeKey put_cascade_key = 7;
+    EnableCascade enable_cascade = 8;
   }
 }
 

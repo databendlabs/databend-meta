@@ -71,6 +71,8 @@ pub enum Operation {
     DeleteByPrefix(operation::DeleteByPrefix),
     FetchIncreaseU64(operation::FetchIncreaseU64),
     PutSequential(operation::PutSequential),
+    PutCascadeKey(operation::PutCascadeKey),
+    EnableCascade(operation::EnableCascade),
 }
 
 impl From<kt::Transaction> for Transaction {
@@ -222,6 +224,8 @@ impl From<kt::Operation> for Operation {
             O::DeleteByPrefix(o) => Self::DeleteByPrefix(o.into()),
             O::FetchIncreaseU64(o) => Self::FetchIncreaseU64(o.into()),
             O::PutSequential(o) => Self::PutSequential(o.into()),
+            O::PutCascadeKey(o) => Self::PutCascadeKey(o.into()),
+            O::EnableCascade(o) => Self::EnableCascade(o.into()),
         }
     }
 }
@@ -237,6 +241,8 @@ impl From<Operation> for kt::Operation {
             O::DeleteByPrefix(o) => Self::DeleteByPrefix(o.into()),
             O::FetchIncreaseU64(o) => Self::FetchIncreaseU64(o.into()),
             O::PutSequential(o) => Self::PutSequential(o.into()),
+            O::PutCascadeKey(o) => Self::PutCascadeKey(o.into()),
+            O::EnableCascade(o) => Self::EnableCascade(o.into()),
         }
     }
 }
