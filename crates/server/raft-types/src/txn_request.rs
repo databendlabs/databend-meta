@@ -76,6 +76,8 @@ pub mod txn_op {
         DeleteByPrefix(super::TxnDeleteByPrefixRequest),
         FetchIncreaseU64(super::FetchIncreaseU64),
         PutSequential(super::PutSequential),
+        PutCascadeKey(super::PutCascadeKey),
+        EnableCascade(super::EnableCascade),
     }
 }
 
@@ -122,6 +124,31 @@ pub struct PutSequential {
     pub value: Vec<u8>,
     pub expires_at_ms: Option<u64>,
     pub ttl_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KeyLookup {
+    pub key: String,
+    pub match_seq: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MetaSpec {
+    pub expire_at: Option<u64>,
+    pub ttl_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EnableCascade {
+    pub owner: Option<KeyLookup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PutCascadeKey {
+    pub target: Option<KeyLookup>,
+    pub value: Vec<u8>,
+    pub meta: Option<MetaSpec>,
+    pub owner: Option<KeyLookup>,
 }
 
 impl From<tr::TxnRequest> for TxnRequest {
@@ -305,6 +332,8 @@ impl From<tr::txn_op::Request> for txn_op::Request {
             R::DeleteByPrefix(r) => Self::DeleteByPrefix(r.into()),
             R::FetchIncreaseU64(r) => Self::FetchIncreaseU64(r.into()),
             R::PutSequential(r) => Self::PutSequential(r.into()),
+            R::PutCascadeKey(r) => Self::PutCascadeKey(r.into()),
+            R::EnableCascade(r) => Self::EnableCascade(r.into()),
         }
     }
 }
@@ -320,6 +349,8 @@ impl From<txn_op::Request> for tr::txn_op::Request {
             R::DeleteByPrefix(r) => Self::DeleteByPrefix(r.into()),
             R::FetchIncreaseU64(r) => Self::FetchIncreaseU64(r.into()),
             R::PutSequential(r) => Self::PutSequential(r.into()),
+            R::PutCascadeKey(r) => Self::PutCascadeKey(r.into()),
+            R::EnableCascade(r) => Self::EnableCascade(r.into()),
         }
     }
 }
@@ -500,6 +531,88 @@ impl From<PutSequential> for tr::PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+        }
+    }
+}
+
+impl From<tr::KeyLookup> for KeyLookup {
+    fn from(v: tr::KeyLookup) -> Self {
+        let tr::KeyLookup { key, match_seq } = v;
+        Self { key, match_seq }
+    }
+}
+
+impl From<KeyLookup> for tr::KeyLookup {
+    fn from(v: KeyLookup) -> Self {
+        let KeyLookup { key, match_seq } = v;
+        Self { key, match_seq }
+    }
+}
+
+impl From<tr::MetaSpec> for MetaSpec {
+    fn from(v: tr::MetaSpec) -> Self {
+        let tr::MetaSpec { expire_at, ttl_ms } = v;
+        Self { expire_at, ttl_ms }
+    }
+}
+
+impl From<MetaSpec> for tr::MetaSpec {
+    fn from(v: MetaSpec) -> Self {
+        let MetaSpec { expire_at, ttl_ms } = v;
+        Self { expire_at, ttl_ms }
+    }
+}
+
+impl From<tr::EnableCascade> for EnableCascade {
+    fn from(v: tr::EnableCascade) -> Self {
+        let tr::EnableCascade { owner } = v;
+        Self {
+            owner: owner.map(Into::into),
+        }
+    }
+}
+
+impl From<EnableCascade> for tr::EnableCascade {
+    fn from(v: EnableCascade) -> Self {
+        let EnableCascade { owner } = v;
+        Self {
+            owner: owner.map(Into::into),
+        }
+    }
+}
+
+impl From<tr::PutCascadeKey> for PutCascadeKey {
+    fn from(v: tr::PutCascadeKey) -> Self {
+        let tr::PutCascadeKey {
+            target,
+            value,
+            meta,
+            owner,
+        } = v;
+
+        Self {
+            target: target.map(Into::into),
+            value,
+            meta: meta.map(Into::into),
+            owner: owner.map(Into::into),
+        }
+    }
+}
+
+impl From<PutCascadeKey> for tr::PutCascadeKey {
+    fn from(v: PutCascadeKey) -> Self {
+        let PutCascadeKey {
+            target,
+            value,
+            meta,
+            owner,
+        } = v;
+
+        Self {
+            target: target.map(Into::into),
+            value,
+            meta: meta.map(Into::into),
+            owner: owner.map(Into::into),
         }
     }
 }

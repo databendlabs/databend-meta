@@ -282,6 +282,37 @@ impl From<Operation> for pb::RaftLogTxnOp {
                 expires_at_ms: expire_at_ms,
                 ttl_ms,
             }),
+            // `meta` is sent only with an expiration, as a client sends it.
+            Operation::PutCascadeKey(operation::PutCascadeKey {
+                target,
+                owner,
+                payload:
+                    operation::Payload {
+                        value,
+                        expire_at_ms,
+                        ttl_ms,
+                    },
+            }) => {
+                let meta = if expire_at_ms.is_none() && ttl_ms.is_none() {
+                    None
+                } else {
+                    Some(pb::RaftLogMetaSpec {
+                        expire_at: expire_at_ms,
+                        ttl_ms,
+                    })
+                };
+                Request::PutCascadeKey(pb::RaftLogPutCascadeKey {
+                    target: Some(key_lookup_to_raft_log(target)),
+                    value,
+                    meta,
+                    owner: Some(key_lookup_to_raft_log(owner)),
+                })
+            }
+            Operation::EnableCascade(operation::EnableCascade { owner }) => {
+                Request::EnableCascade(pb::RaftLogEnableCascade {
+                    owner: Some(key_lookup_to_raft_log(owner)),
+                })
+            }
         };
 
         pb::RaftLogTxnOp {
@@ -352,6 +383,28 @@ impl From<pb::RaftLogTxnOp> for Operation {
                     ttl_ms,
                 },
             }),
+            Some(Request::PutCascadeKey(pb::RaftLogPutCascadeKey {
+                target,
+                value,
+                meta,
+                owner,
+            })) => {
+                let pb::RaftLogMetaSpec { expire_at, ttl_ms } = meta.unwrap_or_default();
+                Operation::PutCascadeKey(operation::PutCascadeKey {
+                    target: key_lookup_from_raft_log(target),
+                    owner: key_lookup_from_raft_log(owner),
+                    payload: operation::Payload {
+                        value,
+                        expire_at_ms: expire_at,
+                        ttl_ms,
+                    },
+                })
+            }
+            Some(Request::EnableCascade(pb::RaftLogEnableCascade { owner })) => {
+                Operation::EnableCascade(operation::EnableCascade {
+                    owner: key_lookup_from_raft_log(owner),
+                })
+            }
 
             None => {
                 warn!("TxnOp has no request; defaulting to get(\"\")");
@@ -359,4 +412,20 @@ impl From<pb::RaftLogTxnOp> for Operation {
             }
         }
     }
+}
+
+fn key_lookup_to_raft_log(k: operation::KeyLookup) -> pb::RaftLogKeyLookup {
+    let operation::KeyLookup { key, match_seq } = k;
+    pb::RaftLogKeyLookup { key, match_seq }
+}
+
+/// The leader checked the request before proposing it, so a `KeyLookup` is
+/// missing only from an entry it did not check: it reads as the empty key,
+/// which the applier never writes, as the client message does.
+fn key_lookup_from_raft_log(k: Option<pb::RaftLogKeyLookup>) -> operation::KeyLookup {
+    let Some(pb::RaftLogKeyLookup { key, match_seq }) = k else {
+        warn!("cascade op has no KeyLookup; defaulting to the empty key");
+        return operation::KeyLookup::just("");
+    };
+    operation::KeyLookup { key, match_seq }
 }

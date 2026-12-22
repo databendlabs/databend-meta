@@ -65,6 +65,18 @@ pub struct PutSequential {
     pub payload: Payload,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EnableCascade {
+    pub owner: KeyLookup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PutCascadeKey {
+    pub target: KeyLookup,
+    pub owner: KeyLookup,
+    pub payload: Payload,
+}
+
 impl From<op::Payload> for Payload {
     fn from(v: op::Payload) -> Self {
         let op::Payload {
@@ -236,6 +248,56 @@ impl From<PutSequential> for op::PutSequential {
         Self {
             prefix,
             sequence_key,
+            payload: payload.into(),
+        }
+    }
+}
+
+impl From<op::EnableCascade> for EnableCascade {
+    fn from(v: op::EnableCascade) -> Self {
+        let op::EnableCascade { owner } = v;
+        Self {
+            owner: owner.into(),
+        }
+    }
+}
+
+impl From<EnableCascade> for op::EnableCascade {
+    fn from(v: EnableCascade) -> Self {
+        let EnableCascade { owner } = v;
+        Self {
+            owner: owner.into(),
+        }
+    }
+}
+
+impl From<op::PutCascadeKey> for PutCascadeKey {
+    fn from(v: op::PutCascadeKey) -> Self {
+        let op::PutCascadeKey {
+            target,
+            owner,
+            payload,
+        } = v;
+
+        Self {
+            target: target.into(),
+            owner: owner.into(),
+            payload: payload.into(),
+        }
+    }
+}
+
+impl From<PutCascadeKey> for op::PutCascadeKey {
+    fn from(v: PutCascadeKey) -> Self {
+        let PutCascadeKey {
+            target,
+            owner,
+            payload,
+        } = v;
+
+        Self {
+            target: target.into(),
+            owner: owner.into(),
             payload: payload.into(),
         }
     }

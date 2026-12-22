@@ -31,6 +31,8 @@ use databend_meta_types::KVMeta;
 use databend_meta_types::LogEntry;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
+use databend_meta_types::cascade;
+use databend_meta_types::kv_transaction;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::AppendEntriesResponse;
 use databend_meta_types::raft_types::SnapshotMeta;
@@ -933,6 +935,83 @@ async fn test_raft_service_append_v002_transaction() -> anyhow::Result<()> {
     let got = sm.get_maybe_expired_kv(key).await?;
     let seq_v = got.unwrap_or_else(|| panic!("expected key {} after apply", key));
     assert_eq!(seq_v.data, value);
+
+    Ok(())
+}
+
+/// A follower that receives `EnableCascade` and `PutCascadeKey` through
+/// `AppendV002`, in the raft-log form of `KvTransactionRequest`, applies both.
+#[test(harness = meta_service_test_harness::<TokioRuntime, _, _>)]
+#[fastrace::trace]
+async fn test_cascade_append_v002_kv_transaction() -> anyhow::Result<()> {
+    // Setup mirrors `test_raft_service_append_v002_transaction`.
+    let (log_index, tcs) = start_meta_node_cluster(btreeset![0], btreeset![1]).await?;
+    assert_eq!(log_index, 5, "init=3 + add-node-1=2");
+
+    let leader = tcs[0].meta_node();
+    leader.stop().await?;
+
+    let follower = tcs[1].meta_node();
+    let mut client = tcs[1].raft_client().await?;
+
+    let prev_log_id = rpb::LogId {
+        term: 1,
+        node_id: 0,
+        index: 5,
+    };
+    let new_log_id = rpb::LogId {
+        term: 1,
+        node_id: 0,
+        index: 6,
+    };
+
+    let ops = [
+        kv_transaction::Operation::put("owner", b"ov".to_vec()),
+        kv_transaction::Operation::enable_cascade("owner"),
+        kv_transaction::Operation::put_cascade_key("a/b", b"tv".to_vec(), "owner"),
+    ];
+    let txn = kv_transaction::Transaction {
+        branches: vec![kv_transaction::Branch::else_().then(ops)],
+    };
+
+    let entry = rpb::LogEntry {
+        log_id: Some(new_log_id),
+        proposed_at_ms: None,
+        cmd: Some(rpb::log_entry::Cmd::KvTransaction(txn.into())),
+    };
+
+    let append_req = rpb::AppendRequest {
+        vote: Some(rpb::Vote {
+            term: 1,
+            node_id: 0,
+            committed: true,
+        }),
+        prev_log_id: Some(prev_log_id),
+        entries: vec![entry],
+        leader_commit: Some(new_log_id),
+    };
+    append_v002_ok(&mut client, append_req).await?;
+
+    follower
+        .raft
+        .wait(timeout())
+        .applied_index(Some(6), "learner applied the cascade ops via append_v002")
+        .await?;
+
+    let sm = follower.raft_store.get_state_machine();
+
+    let owner = sm.get_maybe_expired_kv("owner").await?.unwrap();
+    let owner_id = owner.seq;
+    assert_eq!(owner.meta.unwrap().cascade_id, Some(owner_id));
+
+    let target = sm.get_maybe_expired_kv("a/b").await?.unwrap();
+    assert_eq!(target.data, b"tv".to_vec());
+    assert_eq!(target.meta.unwrap().owner_cascade_id, Some(owner_id));
+
+    let link = sm
+        .get_maybe_expired_kv(&cascade::link_key(owner_id, "a/b"))
+        .await?;
+    assert_eq!(link.map(|l| l.data), Some(vec![]));
 
     Ok(())
 }

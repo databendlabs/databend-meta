@@ -31,6 +31,7 @@ use databend_meta_types::kv_transaction::Predicate;
 use databend_meta_types::kv_transaction::Transaction;
 use databend_meta_types::kv_transaction::operation;
 use databend_meta_types::txn_request::UNKNOWN_OPERATION;
+use log::warn;
 
 // === KvTransactionRequest → Transaction ===
 
@@ -179,9 +180,42 @@ fn operation_from_pb(op: pb::TxnOp) -> Result<Operation, String> {
                 ttl_ms,
             },
         }),
+        Request::PutCascadeKey(pb::PutCascadeKey {
+            target,
+            value,
+            meta,
+            owner,
+        }) => {
+            let pb::MetaSpec { expire_at, ttl_ms } = meta.unwrap_or_default();
+            Operation::PutCascadeKey(operation::PutCascadeKey {
+                target: key_lookup_from_pb(target),
+                owner: key_lookup_from_pb(owner),
+                payload: operation::Payload {
+                    value,
+                    expire_at_ms: expire_at,
+                    ttl_ms,
+                },
+            })
+        }
+        Request::EnableCascade(pb::EnableCascade { owner }) => {
+            Operation::EnableCascade(operation::EnableCascade {
+                owner: key_lookup_from_pb(owner),
+            })
+        }
     };
 
     Ok(op)
+}
+
+/// `CheckCascade` rejects a request that lacks a `KeyLookup`, so one that
+/// reaches here without it was never validated: it becomes the empty key,
+/// which the applier never writes.
+fn key_lookup_from_pb(k: Option<pb::KeyLookup>) -> operation::KeyLookup {
+    let Some(pb::KeyLookup { key, match_seq }) = k else {
+        warn!("cascade op has no KeyLookup; defaulting to the empty key");
+        return operation::KeyLookup::just("");
+    };
+    operation::KeyLookup::new(key, match_seq)
 }
 
 /// The other way, `Transaction` to the `KvTransactionRequest` a client sends
@@ -272,7 +306,7 @@ mod to_pb {
         }
     }
 
-    fn operation_to_pb(op: Operation) -> pb::TxnOp {
+    pub(crate) fn operation_to_pb(op: Operation) -> pb::TxnOp {
         use txn_op::Request;
 
         let request = match op {
@@ -329,10 +363,45 @@ mod to_pb {
                 expires_at_ms: expire_at_ms,
                 ttl_ms,
             }),
+            Operation::PutCascadeKey(operation::PutCascadeKey {
+                target,
+                owner,
+                payload:
+                    operation::Payload {
+                        value,
+                        expire_at_ms,
+                        ttl_ms,
+                    },
+            }) => {
+                let meta = if expire_at_ms.is_none() && ttl_ms.is_none() {
+                    None
+                } else {
+                    Some(pb::MetaSpec {
+                        expire_at: expire_at_ms,
+                        ttl_ms,
+                    })
+                };
+                Request::PutCascadeKey(pb::PutCascadeKey {
+                    target: Some(key_lookup_to_pb(target)),
+                    value,
+                    meta,
+                    owner: Some(key_lookup_to_pb(owner)),
+                })
+            }
+            Operation::EnableCascade(operation::EnableCascade { owner }) => {
+                Request::EnableCascade(pb::EnableCascade {
+                    owner: Some(key_lookup_to_pb(owner)),
+                })
+            }
         };
         pb::TxnOp {
             request: Some(request),
         }
+    }
+
+    fn key_lookup_to_pb(k: operation::KeyLookup) -> pb::KeyLookup {
+        let operation::KeyLookup { key, match_seq } = k;
+        pb::KeyLookup { key, match_seq }
     }
 }
 
@@ -346,6 +415,60 @@ mod tests {
 
     fn b(s: &str) -> Vec<u8> {
         s.as_bytes().to_vec()
+    }
+
+    #[test]
+    fn test_cascade_operation_from_proto() {
+        let op = TxnOp::enable_cascade("o").match_seq(Some(3));
+        assert_eq!(
+            operation_from_pb(op).unwrap(),
+            Operation::enable_cascade("o").match_seq(3)
+        );
+
+        let op = TxnOp::put_cascade_key("k", b("v"), "o")
+            .match_seq(Some(0))
+            .match_owner_seq(Some(7))
+            .with_expires_at_ms(Some(9_000))
+            .with_ttl(Some(std::time::Duration::from_millis(500)));
+        let want = Operation::put_cascade_key("k", b("v"), "o")
+            .match_seq(0)
+            .match_owner_seq(7)
+            .expire_at_ms(9_000)
+            .ttl_ms(500);
+        assert_eq!(operation_from_pb(op).unwrap(), want);
+
+        // A missing `KeyLookup` becomes the empty key, which the applier never writes.
+        let op = TxnOp {
+            request: Some(txn_op::Request::PutCascadeKey(pb::PutCascadeKey::default())),
+        };
+        assert_eq!(
+            operation_from_pb(op).unwrap(),
+            Operation::put_cascade_key("", b(""), "")
+        );
+    }
+
+    /// An in-memory op survives the `KvTransactionRequest` form.
+    #[test]
+    fn test_cascade_operation_round_trip() {
+        use super::to_pb::operation_to_pb;
+
+        let ops = [
+            Operation::enable_cascade("o"),
+            Operation::enable_cascade("o").match_seq(3),
+            Operation::put_cascade_key("k", b("v"), "o"),
+            Operation::put_cascade_key("k", b("v"), "o")
+                .match_seq(0)
+                .match_owner_seq(7)
+                .ttl_ms(500),
+        ];
+        for op in ops {
+            let pb_op = operation_to_pb(op.clone());
+            assert_eq!(operation_from_pb(pb_op).unwrap(), op);
+        }
+
+        // No expiration: `meta` stays absent.
+        let pb_op = operation_to_pb(Operation::put_cascade_key("k", b("v"), "o"));
+        assert_eq!(pb_op, TxnOp::put_cascade_key("k", b("v"), "o"));
     }
 
     #[test]

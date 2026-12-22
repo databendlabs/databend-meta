@@ -44,7 +44,8 @@ mod tests {
         }
     }
 
-    /// One op of every kind, every optional field set, plus an empty op.
+    /// One op of every kind, every optional field set, plus an empty op, and
+    /// cascade ops with every message field missing.
     fn txn_ops() -> Vec<pb::TxnOp> {
         vec![
             op(txn_op::Request::Get(pb::TxnGetRequest { key: s("k1") })),
@@ -78,6 +79,20 @@ mod tests {
                 ttl_ms: Some(500),
             })),
             pb::TxnOp { request: None },
+            op(txn_op::Request::PutCascadeKey(pb::PutCascadeKey {
+                target: Some(pb::KeyLookup::new("t", Some(0))),
+                value: b("tv"),
+                meta: Some(pb::MetaSpec {
+                    expire_at: Some(1_723_102_819),
+                    ttl_ms: Some(2_000),
+                }),
+                owner: Some(pb::KeyLookup::new("o", Some(9))),
+            })),
+            op(txn_op::Request::PutCascadeKey(pb::PutCascadeKey::default())),
+            op(txn_op::Request::EnableCascade(pb::EnableCascade {
+                owner: Some(pb::KeyLookup::new("o", Some(9))),
+            })),
+            op(txn_op::Request::EnableCascade(pb::EnableCascade::default())),
         ]
     }
 

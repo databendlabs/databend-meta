@@ -28,6 +28,7 @@ meta.ClusterStatus.state: 6 LABEL_OPTIONAL TYPE_STRING
 meta.ClusterStatus.voters: 15 LABEL_REPEATED TYPE_STRING
 meta.ConditionalOperation.operations: 2 LABEL_REPEATED TYPE_MESSAGE .meta.TxnOp
 meta.ConditionalOperation.predicate: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.BooleanExpression
+meta.EnableCascade.owner: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.KeyLookup
 meta.Event.current: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
 meta.Event.key: 1 LABEL_OPTIONAL TYPE_STRING
 meta.Event.prev: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
@@ -46,8 +47,12 @@ meta.HandshakeRequest.payload: 2 LABEL_OPTIONAL TYPE_BYTES
 meta.HandshakeRequest.protocol_version: 1 LABEL_OPTIONAL TYPE_UINT64
 meta.HandshakeResponse.payload: 2 LABEL_OPTIONAL TYPE_BYTES
 meta.HandshakeResponse.protocol_version: 1 LABEL_OPTIONAL TYPE_UINT64
+meta.KVMeta.cascade_id: 3 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.KVMeta.expire_at: 1 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.KVMeta.owner_cascade_id: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.KVMeta.proposed_at_ms: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.KeyLookup.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.KeyLookup.match_seq: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.KeysCount.count: 2 LABEL_OPTIONAL TYPE_UINT64
 meta.KeysCount.prefix: 1 LABEL_OPTIONAL TYPE_STRING
 meta.KeysLayoutRequest.depth: 1 LABEL_OPTIONAL TYPE_UINT32 proto3_optional
@@ -73,6 +78,12 @@ meta.MetaService/MemberList: rpc (.meta.MemberListRequest) returns (.meta.Member
 meta.MetaService/SnapshotKeysLayout: rpc (.meta.KeysLayoutRequest) returns (stream .meta.KeysCount)
 meta.MetaService/Transaction: rpc (.meta.TxnRequest) returns (.meta.TxnReply)
 meta.MetaService/Watch: rpc (.meta.WatchRequest) returns (stream .meta.WatchResponse)
+meta.MetaSpec.expire_at: 1 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.MetaSpec.ttl_ms: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.PutCascadeKey.meta: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.MetaSpec proto3_optional
+meta.PutCascadeKey.owner: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.KeyLookup
+meta.PutCascadeKey.target: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.KeyLookup
+meta.PutCascadeKey.value: 2 LABEL_OPTIONAL TYPE_BYTES
 meta.PutSequential.expires_at_ms: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.PutSequential.prefix: 1 LABEL_OPTIONAL TYPE_STRING
 meta.PutSequential.sequence_key: 2 LABEL_OPTIONAL TYPE_STRING
@@ -121,9 +132,11 @@ meta.TxnGetResponse.key: 1 LABEL_OPTIONAL TYPE_STRING
 meta.TxnGetResponse.value: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.SeqV proto3_optional
 meta.TxnOp.delete: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteRequest oneof request
 meta.TxnOp.delete_by_prefix: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteByPrefixRequest oneof request
+meta.TxnOp.enable_cascade: 8 LABEL_OPTIONAL TYPE_MESSAGE .meta.EnableCascade oneof request
 meta.TxnOp.fetch_increase_u64: 5 LABEL_OPTIONAL TYPE_MESSAGE .meta.FetchIncreaseU64 oneof request
 meta.TxnOp.get: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnGetRequest oneof request
 meta.TxnOp.put: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnPutRequest oneof request
+meta.TxnOp.put_cascade_key: 7 LABEL_OPTIONAL TYPE_MESSAGE .meta.PutCascadeKey oneof request
 meta.TxnOp.put_sequential: 6 LABEL_OPTIONAL TYPE_MESSAGE .meta.PutSequential oneof request
 meta.TxnOpResponse.delete: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteResponse oneof response
 meta.TxnOpResponse.delete_by_prefix: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.TxnDeleteByPrefixResponse oneof response

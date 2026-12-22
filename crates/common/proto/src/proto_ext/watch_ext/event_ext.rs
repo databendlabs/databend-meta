@@ -124,6 +124,8 @@ mod tests {
                 meta: Some(pb::KvMeta {
                     expire_at: Some(1723102819),
                     proposed_at_ms: Some(1_723_102_800_000),
+                    cascade_id: None,
+                    owner_cascade_id: None,
                 }),
             }),
             current: Some(pb::SeqV {
@@ -264,6 +266,8 @@ mod tests {
                 Some(pb::KvMeta {
                     expire_at: Some(1723102819),
                     proposed_at_ms: Some(1_723_102_800_000),
+                    cascade_id: None,
+                    owner_cascade_id: None,
                 }),
                 b"prev".to_vec(),
             ))
@@ -272,6 +276,8 @@ mod tests {
                 Some(pb::KvMeta {
                     expire_at: None,
                     proposed_at_ms: Some(1_723_102_900_000),
+                    cascade_id: None,
+                    owner_cascade_id: None,
                 }),
                 b"current".to_vec(),
             ));
@@ -298,6 +304,8 @@ mod tests {
                 Some(pb::KvMeta {
                     expire_at: None,
                     proposed_at_ms: Some(1_723_102_800_000),
+                    cascade_id: None,
+                    owner_cascade_id: None,
                 }),
                 b"prev".to_vec(),
             ))
@@ -306,6 +314,8 @@ mod tests {
                 Some(pb::KvMeta {
                     expire_at: Some(1723102819),
                     proposed_at_ms: None,
+                    cascade_id: None,
+                    owner_cascade_id: None,
                 }),
                 b"current".to_vec(),
             ));
@@ -334,6 +344,8 @@ mod tests {
                 Some(pb::KvMeta {
                     expire_at: None,
                     proposed_at_ms: None,
+                    cascade_id: None,
+                    owner_cascade_id: None,
                 }),
                 b"prev".to_vec(),
             ))
@@ -358,6 +370,8 @@ mod tests {
             Some(pb::KvMeta {
                 expire_at: None,
                 proposed_at_ms: Some(1_723_102_800_000),
+                cascade_id: None,
+                owner_cascade_id: None,
             }),
             b"prev".to_vec(),
         ));

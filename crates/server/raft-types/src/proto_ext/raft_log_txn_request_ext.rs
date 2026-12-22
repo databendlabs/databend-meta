@@ -21,7 +21,11 @@
 
 use databend_meta_types::txn_request::BooleanExpression;
 use databend_meta_types::txn_request::ConditionalOperation;
+use databend_meta_types::txn_request::EnableCascade;
 use databend_meta_types::txn_request::FetchIncreaseU64;
+use databend_meta_types::txn_request::KeyLookup;
+use databend_meta_types::txn_request::MetaSpec;
+use databend_meta_types::txn_request::PutCascadeKey;
 use databend_meta_types::txn_request::PutSequential;
 use databend_meta_types::txn_request::TxnCondition;
 use databend_meta_types::txn_request::TxnDeleteByPrefixRequest;
@@ -255,6 +259,8 @@ impl From<TxnOp> for pb::RaftLogTxnOp {
                 raft_log_txn_op::Request::FetchIncreaseU64(r.into())
             }
             txn_op::Request::PutSequential(r) => raft_log_txn_op::Request::PutSequential(r.into()),
+            txn_op::Request::PutCascadeKey(r) => raft_log_txn_op::Request::PutCascadeKey(r.into()),
+            txn_op::Request::EnableCascade(r) => raft_log_txn_op::Request::EnableCascade(r.into()),
         });
         pb::RaftLogTxnOp { request }
     }
@@ -274,6 +280,8 @@ impl From<pb::RaftLogTxnOp> for TxnOp {
                 txn_op::Request::FetchIncreaseU64(r.into())
             }
             raft_log_txn_op::Request::PutSequential(r) => txn_op::Request::PutSequential(r.into()),
+            raft_log_txn_op::Request::PutCascadeKey(r) => txn_op::Request::PutCascadeKey(r.into()),
+            raft_log_txn_op::Request::EnableCascade(r) => txn_op::Request::EnableCascade(r.into()),
         });
         TxnOp { request }
     }
@@ -447,6 +455,86 @@ impl From<pb::RaftLogPutSequential> for PutSequential {
             value,
             expires_at_ms,
             ttl_ms,
+        }
+    }
+}
+
+impl From<KeyLookup> for pb::RaftLogKeyLookup {
+    fn from(x: KeyLookup) -> Self {
+        let KeyLookup { key, match_seq } = x;
+        pb::RaftLogKeyLookup { key, match_seq }
+    }
+}
+
+impl From<pb::RaftLogKeyLookup> for KeyLookup {
+    fn from(x: pb::RaftLogKeyLookup) -> Self {
+        let pb::RaftLogKeyLookup { key, match_seq } = x;
+        KeyLookup { key, match_seq }
+    }
+}
+
+impl From<MetaSpec> for pb::RaftLogMetaSpec {
+    fn from(x: MetaSpec) -> Self {
+        let MetaSpec { expire_at, ttl_ms } = x;
+        pb::RaftLogMetaSpec { expire_at, ttl_ms }
+    }
+}
+
+impl From<pb::RaftLogMetaSpec> for MetaSpec {
+    fn from(x: pb::RaftLogMetaSpec) -> Self {
+        let pb::RaftLogMetaSpec { expire_at, ttl_ms } = x;
+        MetaSpec { expire_at, ttl_ms }
+    }
+}
+
+impl From<EnableCascade> for pb::RaftLogEnableCascade {
+    fn from(x: EnableCascade) -> Self {
+        let EnableCascade { owner } = x;
+        pb::RaftLogEnableCascade {
+            owner: owner.map(Into::into),
+        }
+    }
+}
+
+impl From<pb::RaftLogEnableCascade> for EnableCascade {
+    fn from(x: pb::RaftLogEnableCascade) -> Self {
+        let pb::RaftLogEnableCascade { owner } = x;
+        EnableCascade {
+            owner: owner.map(Into::into),
+        }
+    }
+}
+
+impl From<PutCascadeKey> for pb::RaftLogPutCascadeKey {
+    fn from(x: PutCascadeKey) -> Self {
+        let PutCascadeKey {
+            target,
+            value,
+            meta,
+            owner,
+        } = x;
+        pb::RaftLogPutCascadeKey {
+            target: target.map(Into::into),
+            value,
+            meta: meta.map(Into::into),
+            owner: owner.map(Into::into),
+        }
+    }
+}
+
+impl From<pb::RaftLogPutCascadeKey> for PutCascadeKey {
+    fn from(x: pb::RaftLogPutCascadeKey) -> Self {
+        let pb::RaftLogPutCascadeKey {
+            target,
+            value,
+            meta,
+            owner,
+        } = x;
+        PutCascadeKey {
+            target: target.map(Into::into),
+            value,
+            meta: meta.map(Into::into),
+            owner: owner.map(Into::into),
         }
     }
 }

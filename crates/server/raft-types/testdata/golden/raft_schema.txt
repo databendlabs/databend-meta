@@ -58,11 +58,20 @@ meta.RaftLogBooleanExpression.operator: 1 LABEL_OPTIONAL TYPE_ENUM .meta.RaftLog
 meta.RaftLogBooleanExpression.sub_expressions: 2 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogBooleanExpression
 meta.RaftLogConditionalOperation.operations: 2 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogTxnOp
 meta.RaftLogConditionalOperation.predicate: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogBooleanExpression
+meta.RaftLogEnableCascade.owner: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogKeyLookup
 meta.RaftLogFetchIncreaseU64.delta: 2 LABEL_OPTIONAL TYPE_INT64
 meta.RaftLogFetchIncreaseU64.key: 1 LABEL_OPTIONAL TYPE_STRING
 meta.RaftLogFetchIncreaseU64.match_seq: 3 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.RaftLogFetchIncreaseU64.max_value: 4 LABEL_OPTIONAL TYPE_UINT64
+meta.RaftLogKeyLookup.key: 1 LABEL_OPTIONAL TYPE_STRING
+meta.RaftLogKeyLookup.match_seq: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.RaftLogKvTransactionRequest.branches: 1 LABEL_REPEATED TYPE_MESSAGE .meta.RaftLogConditionalOperation
+meta.RaftLogMetaSpec.expire_at: 1 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogMetaSpec.ttl_ms: 2 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
+meta.RaftLogPutCascadeKey.meta: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogMetaSpec proto3_optional
+meta.RaftLogPutCascadeKey.owner: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogKeyLookup
+meta.RaftLogPutCascadeKey.target: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogKeyLookup
+meta.RaftLogPutCascadeKey.value: 2 LABEL_OPTIONAL TYPE_BYTES
 meta.RaftLogPutSequential.expires_at_ms: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.RaftLogPutSequential.prefix: 1 LABEL_OPTIONAL TYPE_STRING
 meta.RaftLogPutSequential.sequence_key: 2 LABEL_OPTIONAL TYPE_STRING
@@ -86,9 +95,11 @@ meta.RaftLogTxnDeleteRequest.prev_value: 2 LABEL_OPTIONAL TYPE_BOOL
 meta.RaftLogTxnGetRequest.key: 1 LABEL_OPTIONAL TYPE_STRING
 meta.RaftLogTxnOp.delete: 3 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnDeleteRequest oneof request
 meta.RaftLogTxnOp.delete_by_prefix: 4 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnDeleteByPrefixRequest oneof request
+meta.RaftLogTxnOp.enable_cascade: 8 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogEnableCascade oneof request
 meta.RaftLogTxnOp.fetch_increase_u64: 5 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogFetchIncreaseU64 oneof request
 meta.RaftLogTxnOp.get: 1 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnGetRequest oneof request
 meta.RaftLogTxnOp.put: 2 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogTxnPutRequest oneof request
+meta.RaftLogTxnOp.put_cascade_key: 7 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogPutCascadeKey oneof request
 meta.RaftLogTxnOp.put_sequential: 6 LABEL_OPTIONAL TYPE_MESSAGE .meta.RaftLogPutSequential oneof request
 meta.RaftLogTxnPutRequest.expire_at: 4 LABEL_OPTIONAL TYPE_UINT64 proto3_optional
 meta.RaftLogTxnPutRequest.key: 1 LABEL_OPTIONAL TYPE_STRING

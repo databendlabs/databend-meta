@@ -173,6 +173,41 @@ impl PutSequential {
     }
 }
 
+/// Assign a cascade id to an existing key, so that it can own the keys that
+/// [`PutCascadeKey`] binds to it.
+///
+/// The owner keeps its value and expiration; its new seq is its cascade id.
+/// Nothing is written if the owner does not exist, does not match
+/// `owner.match_seq`, or already has a cascade id.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct EnableCascade {
+    pub owner: KeyLookup,
+}
+
+impl EnableCascade {
+    pub fn key(&self) -> &str {
+        &self.owner.key
+    }
+}
+
+/// Write `target` and bind it to `owner`, which must already have a cascade id.
+///
+/// The owner is never written. Nothing is written if `target` does not match
+/// `target.match_seq`, or the owner does not exist, does not match
+/// `owner.match_seq`, or has no cascade id.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct PutCascadeKey {
+    pub target: KeyLookup,
+    pub owner: KeyLookup,
+    pub payload: Payload,
+}
+
+impl PutCascadeKey {
+    pub fn key(&self) -> &str {
+        &self.target.key
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
