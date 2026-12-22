@@ -19,6 +19,14 @@ use display_more::DisplaySliceExt;
 use crate::protobuf as pb;
 
 impl pb::TxnRequest {
+    /// Whether an operation of any branch is a cascade operation; see
+    /// [`pb::TxnOp::is_cascade()`].
+    pub fn has_cascade_operation(&self) -> bool {
+        let branches = self.operations.iter().map(|b| &b.operations);
+        let mut ops = branches.chain([&self.if_then, &self.else_then]).flatten();
+        ops.any(pb::TxnOp::is_cascade)
+    }
+
     /// Push a new conditional operation branch to the transaction.
     ///
     /// A branch is just like a `if (condition1 [and|or] condition2 ... ) { then; return; }` block.
@@ -90,8 +98,43 @@ impl fmt::Display for pb::TxnRequest {
     }
 }
 
+impl pb::KvTransactionRequest {
+    /// Whether an operation of any branch is a cascade operation; see
+    /// [`pb::TxnOp::is_cascade()`].
+    pub fn has_cascade_operation(&self) -> bool {
+        let mut ops = self.branches.iter().flat_map(|b| b.operations.iter());
+        ops.any(pb::TxnOp::is_cascade)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_cascade_has_cascade_operation() {
+        use crate::protobuf as pb;
+
+        let plain = pb::TxnOp::put("k", b"v".to_vec());
+        let cascade = pb::TxnOp::enable_cascade("o");
+
+        let txn = pb::TxnRequest::new(vec![], vec![plain.clone()]);
+        assert!(!txn.has_cascade_operation());
+        let txn =
+            pb::TxnRequest::new(vec![], vec![plain.clone()]).push_branch(None, [cascade.clone()]);
+        assert!(txn.has_cascade_operation());
+        let mut txn = pb::TxnRequest::new(vec![], vec![]);
+        txn.else_then.push(cascade.clone());
+        assert!(txn.has_cascade_operation());
+
+        let kv_txn = pb::KvTransactionRequest {
+            branches: vec![pb::ConditionalOperation::new(None, [plain.clone()])],
+        };
+        assert!(!kv_txn.has_cascade_operation());
+        let kv_txn = pb::KvTransactionRequest {
+            branches: vec![pb::ConditionalOperation::new(None, [plain, cascade])],
+        };
+        assert!(kv_txn.has_cascade_operation());
+    }
+
     use super::*;
 
     #[test]

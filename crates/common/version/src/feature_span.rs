@@ -213,6 +213,12 @@ impl<F: FeatureSet> FeatureSpec<F> {
         &self.client_features
     }
 
+    /// Whether a server of `server_version` provides `feature`.
+    pub fn server_provides(&self, feature: F, server_version: Version) -> bool {
+        let span = self.server_features.get(&feature);
+        span.is_some_and(|s| s.is_active_at(server_version))
+    }
+
     /// Asserts that every variant in `F::all()` has an entry.
     pub(crate) fn assert_all_features(features: &BTreeMap<F, FeatureSpan<F>>) {
         for feature in F::all() {
