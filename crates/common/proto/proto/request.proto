@@ -26,6 +26,14 @@ message KVMeta {
 
   // The propose timestamp in milliseconds since epoch (1970-01-01).
   optional uint64 proposed_at_ms = 2;
+
+  // Set on an owner key by EnableCascade: the id of the cascade it owns.
+  // Read-only: no request carries KVMeta.
+  optional uint64 cascade_id = 3;
+
+  // Set on a key bound by PutCascadeKey: the cascade_id of its owner.
+  // Read-only: no request carries KVMeta.
+  optional uint64 owner_cascade_id = 4;
 }
 
 message SeqV {
@@ -230,4 +238,53 @@ message TxnDeleteByPrefixRequest {string prefix = 1;}
 message TxnDeleteByPrefixResponse {
   string prefix = 1;
   uint32 count = 2;
+}
+
+// A key, optionally pinned to one version.
+message KeyLookup {
+  string key = 1;
+
+  // Absent: no seq check.
+  // 0: the key must not exist.
+  // n: the current seq of the key must equal n.
+  optional uint64 match_seq = 2;
+}
+
+// Expiration of the record to write; same meaning as the fields of TxnPutRequest.
+//
+// `KVMeta` is the metadata of a stored record and is not reused here.
+message MetaSpec {
+  // Absolute expire time since Unix epoch.
+  // Treated as milliseconds when > 100_000_000_000, otherwise seconds.
+  optional uint64 expire_at = 1;
+
+  // Relative time-to-live in milliseconds; if set, `expire_at` is ignored.
+  optional uint64 ttl_ms = 2;
+}
+
+// Assign a cascade_id to an existing key, so that it can be the owner of
+// PutCascadeKey. The owner keeps its value and expiration, and gets a new seq,
+// which is also its cascade_id. No-op if the key does not exist, does not
+// match `owner.match_seq`, or already has a cascade_id.
+//
+// Its response is `TxnOpResponse.put`, describing the owner.
+message EnableCascade {
+  KeyLookup owner = 1;
+}
+
+// Put `target` and bind it to `owner`, which must already have a cascade_id.
+// The owner is never written. No-op if `target` does not match
+// `target.match_seq`, or if the owner does not exist, does not match
+// `owner.match_seq`, or has no cascade_id.
+//
+// Its response is `TxnOpResponse.put`, describing the target.
+message PutCascadeKey {
+  KeyLookup target = 1;
+
+  bytes value = 2;
+
+  // Absent: the target does not expire.
+  optional MetaSpec meta = 3;
+
+  KeyLookup owner = 4;
 }

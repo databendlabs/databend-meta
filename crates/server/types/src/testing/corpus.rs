@@ -420,7 +420,57 @@ pub fn txn_requests() -> Cases<tr::TxnRequest> {
             if_then: vec![],
             else_then: vec![],
         }),
+        ("cascade", tr::TxnRequest {
+            operations: vec![],
+            condition: vec![],
+            if_then: txn_ops_cascade(),
+            else_then: vec![],
+        }),
     ])
+}
+
+fn key_lookup_tr(key: &str, match_seq: Option<u64>) -> Option<tr::KeyLookup> {
+    Some(tr::KeyLookup {
+        key: s(key),
+        match_seq,
+    })
+}
+
+/// The cascade ops, with every optional field set, with none set, and with
+/// every `KeyLookup` missing, as a request the server refuses would carry.
+fn txn_ops_cascade() -> Vec<tr::TxnOp> {
+    use tr::txn_op::Request;
+
+    vec![
+        txn_op(Request::EnableCascade(tr::EnableCascade {
+            owner: key_lookup_tr("o", Some(9)),
+        })),
+        txn_op(Request::EnableCascade(tr::EnableCascade {
+            owner: key_lookup_tr("o", None),
+        })),
+        txn_op(Request::EnableCascade(tr::EnableCascade { owner: None })),
+        txn_op(Request::PutCascadeKey(tr::PutCascadeKey {
+            target: key_lookup_tr("t", Some(0)),
+            value: b("tv"),
+            meta: Some(tr::MetaSpec {
+                expire_at: Some(TIME_MS + 30_000),
+                ttl_ms: Some(700),
+            }),
+            owner: key_lookup_tr("o", Some(9)),
+        })),
+        txn_op(Request::PutCascadeKey(tr::PutCascadeKey {
+            target: key_lookup_tr("t", None),
+            value: vec![],
+            meta: None,
+            owner: key_lookup_tr("o", None),
+        })),
+        txn_op(Request::PutCascadeKey(tr::PutCascadeKey {
+            target: None,
+            value: vec![],
+            meta: Some(tr::MetaSpec::default()),
+            owner: None,
+        })),
+    ]
 }
 
 fn key_lookup(key: &str, match_seq: Option<u64>) -> operation::KeyLookup {
@@ -504,7 +554,34 @@ pub fn kv_transactions() -> Cases<kv_transaction::Transaction> {
                 branch(Predicate::And(vec![]), vec![]),
             ],
         }),
+        ("cascade", kv_transaction::Transaction {
+            branches: vec![branch(Predicate::And(vec![]), kv_operations_cascade())],
+        }),
     ])
+}
+
+/// The cascade ops, with every optional field set and with none set.
+fn kv_operations_cascade() -> Vec<kv_transaction::Operation> {
+    use kv_transaction::Operation as Op;
+
+    vec![
+        Op::EnableCascade(operation::EnableCascade {
+            owner: key_lookup("o", Some(9)),
+        }),
+        Op::EnableCascade(operation::EnableCascade {
+            owner: key_lookup("o", None),
+        }),
+        Op::PutCascadeKey(operation::PutCascadeKey {
+            target: key_lookup("t", Some(0)),
+            owner: key_lookup("o", Some(9)),
+            payload: payload("tv", Some(TIME_MS + 30_000), Some(700)),
+        }),
+        Op::PutCascadeKey(operation::PutCascadeKey {
+            target: key_lookup("t", None),
+            owner: key_lookup("o", None),
+            payload: payload("", None, None),
+        }),
+    ]
 }
 
 fn seq_v(seq: u64, data: &str, with_meta: bool) -> SeqV {
@@ -556,7 +633,25 @@ pub fn kv_transaction_replies() -> Cases<kv_transaction::Reply> {
                 OpResponse { response: None },
             ],
         }),
+        ("cascade_ids", kv_transaction::Reply {
+            executed_branch: Some(0),
+            responses: vec![OpResponse::new(r::Put {
+                key: s("t"),
+                prev_value: Some(cascade_seq_v(2, Some(9), None)),
+                current: Some(cascade_seq_v(3, Some(9), Some(8))),
+            })],
+        }),
     ])
+}
+
+/// A record that owns cascade `cascade_id` and is bound to `owner_cascade_id`.
+fn cascade_seq_v(seq: u64, cascade_id: Option<u64>, owner_cascade_id: Option<u64>) -> SeqV {
+    let m = KVMeta {
+        cascade_id,
+        owner_cascade_id,
+        ..meta(Some(TIME_MS + 10_000), Some(TIME_MS))
+    };
+    SeqV::new_with_meta(seq, Some(m), b("v"))
 }
 
 pub fn applied_states() -> Cases<AppliedState> {
@@ -692,7 +787,9 @@ fn covers_every_txn_variant(
         | Request::Delete(_)
         | Request::DeleteByPrefix(_)
         | Request::FetchIncreaseU64(_)
-        | Request::PutSequential(_) => {}
+        | Request::PutSequential(_)
+        | Request::PutCascadeKey(_)
+        | Request::EnableCascade(_) => {}
     }
     match target {
         tr::txn_condition::Target::Value(_)
@@ -732,7 +829,9 @@ fn covers_every_kv_transaction_variant(
         | Op::Delete(_)
         | Op::DeleteByPrefix(_)
         | Op::FetchIncreaseU64(_)
-        | Op::PutSequential(_) => {}
+        | Op::PutSequential(_)
+        | Op::PutCascadeKey(_)
+        | Op::EnableCascade(_) => {}
     }
     match predicate {
         Predicate::And(_) | Predicate::Or(_) | Predicate::Leaf(_) => {}

@@ -50,6 +50,14 @@ pub enum RaftFeature {
     /// leader replicates until the raft log types take it on.
     LogTxn,
 
+    /// `RaftLogTxnOp` carries `PutCascadeKey` and `EnableCascade`.
+    ///
+    /// A peer without this feature drops either op while decoding an
+    /// `AppendV002` entry, so every node must have it before any log entry
+    /// holds them, which the service allows only after `cascade_key` is
+    /// enabled.
+    LogTxnCascade,
+
     /// Binary chunk snapshot transfer.
     SnapshotV003,
 
@@ -88,6 +96,7 @@ impl RaftFeature {
             RaftFeature::VoteV001,
             RaftFeature::AppendV002,
             RaftFeature::LogTxn,
+            RaftFeature::LogTxnCascade,
             RaftFeature::SnapshotV003,
             RaftFeature::SnapshotV004,
             RaftFeature::SnapshotKv,
@@ -105,6 +114,7 @@ impl RaftFeature {
             RaftFeature::VoteV001 => "raft/vote_v001",
             RaftFeature::AppendV002 => "raft/append_v002",
             RaftFeature::LogTxn => "raft/append_v002/log_txn",
+            RaftFeature::LogTxnCascade => "raft/append_v002/log_txn/cascade",
             RaftFeature::SnapshotV003 => "raft/snapshot_v003",
             RaftFeature::SnapshotV004 => "raft/snapshot_v004",
             RaftFeature::SnapshotKv => "raft/snapshot_v004/snapshot_kv",

@@ -51,6 +51,7 @@ pub use databend_meta_base::Operation;
 pub use databend_meta_base::SeqNum;
 pub use databend_meta_base::UpsertKV;
 pub use databend_meta_base::With;
+pub use databend_meta_base::cascade;
 pub use databend_meta_base::node;
 pub use databend_meta_base::normalize_meta;
 pub use databend_meta_base::time;

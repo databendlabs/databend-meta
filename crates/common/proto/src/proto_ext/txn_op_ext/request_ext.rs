@@ -25,6 +25,8 @@ impl fmt::Display for pb::txn_op::Request {
             Self::DeleteByPrefix(r) => write!(f, "DeleteByPrefix({})", r),
             Self::FetchIncreaseU64(r) => write!(f, "FetchIncreaseU64({})", r),
             Self::PutSequential(r) => write!(f, "PutSequential({})", r),
+            Self::PutCascadeKey(r) => write!(f, "PutCascadeKey({})", r),
+            Self::EnableCascade(r) => write!(f, "EnableCascade({})", r),
         }
     }
 }

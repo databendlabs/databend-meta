@@ -43,6 +43,8 @@ fn pb_seq_v(seq: u64, data: &str, with_meta: bool) -> pb::SeqV {
         meta: with_meta.then_some(pb::KvMeta {
             expire_at: Some(TIME_MS + 10_000),
             proposed_at_ms: Some(TIME_MS),
+            cascade_id: None,
+            owner_cascade_id: None,
         }),
     }
 }
@@ -94,7 +96,28 @@ fn pb_kv_transaction_replies() -> Cases<pb::KvTransactionReply> {
                 pb::TxnOpResponse { response: None },
             ],
         }),
+        ("cascade_ids", pb::KvTransactionReply {
+            executed_branch: Some(0),
+            responses: vec![response(Response::Put(pb::TxnPutResponse {
+                key: s("t"),
+                prev_value: Some(pb_cascade_seq_v(2, Some(9), None)),
+                current: Some(pb_cascade_seq_v(3, Some(9), Some(8))),
+            }))],
+        }),
     ])
+}
+
+fn pb_cascade_seq_v(seq: u64, cascade_id: Option<u64>, owner_cascade_id: Option<u64>) -> pb::SeqV {
+    pb::SeqV {
+        seq,
+        data: b("v"),
+        meta: Some(pb::KvMeta {
+            expire_at: Some(TIME_MS + 10_000),
+            proposed_at_ms: Some(TIME_MS),
+            cascade_id,
+            owner_cascade_id,
+        }),
+    }
 }
 
 fn reply(executed_branch: Option<u32>) -> kv_transaction::Reply {

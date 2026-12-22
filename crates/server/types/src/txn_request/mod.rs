@@ -159,6 +159,8 @@ pub mod txn_op {
         DeleteByPrefix(super::TxnDeleteByPrefixRequest),
         FetchIncreaseU64(super::FetchIncreaseU64),
         PutSequential(super::PutSequential),
+        PutCascadeKey(super::PutCascadeKey),
+        EnableCascade(super::EnableCascade),
     }
 }
 
@@ -205,6 +207,44 @@ pub struct PutSequential {
     pub value: Vec<u8>,
     pub expires_at_ms: Option<u64>,
     pub ttl_ms: Option<u64>,
+}
+
+/// A key, optionally pinned to one version.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct KeyLookup {
+    pub key: String,
+    /// `None`: no seq check. `Some(0)`: the key must not exist. `Some(n)`: its
+    /// current seq must be `n`.
+    pub match_seq: Option<u64>,
+}
+
+/// The expiration of a record to write, as in [`TxnPutRequest`].
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct MetaSpec {
+    pub expire_at: Option<u64>,
+    pub ttl_ms: Option<u64>,
+}
+
+/// Assign a cascade id to an existing key; see
+/// [`kv_transaction::operation::EnableCascade`](crate::kv_transaction::operation::EnableCascade).
+///
+/// `owner` is `None` only in a request the server refuses.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct EnableCascade {
+    pub owner: Option<KeyLookup>,
+}
+
+/// Write `target` and bind it to `owner`; see
+/// [`kv_transaction::operation::PutCascadeKey`](crate::kv_transaction::operation::PutCascadeKey).
+///
+/// `target` and `owner` are `None` only in a request the server refuses. A
+/// `None` `meta` means no expiration.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, deepsize::DeepSizeOf)]
+pub struct PutCascadeKey {
+    pub target: Option<KeyLookup>,
+    pub value: Vec<u8>,
+    pub meta: Option<MetaSpec>,
+    pub owner: Option<KeyLookup>,
 }
 
 /// The error for an operation with no request, see

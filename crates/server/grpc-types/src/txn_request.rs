@@ -149,9 +149,28 @@ fn txn_op(v: pb::TxnOp) -> tr::TxnOp {
             expires_at_ms,
             ttl_ms,
         }),
+        P::PutCascadeKey(pb::PutCascadeKey {
+            target,
+            value,
+            meta,
+            owner,
+        }) => T::PutCascadeKey(tr::PutCascadeKey {
+            target: target.map(key_lookup),
+            value,
+            meta: meta.map(|pb::MetaSpec { expire_at, ttl_ms }| tr::MetaSpec { expire_at, ttl_ms }),
+            owner: owner.map(key_lookup),
+        }),
+        P::EnableCascade(pb::EnableCascade { owner }) => T::EnableCascade(tr::EnableCascade {
+            owner: owner.map(key_lookup),
+        }),
     });
 
     tr::TxnOp { request }
+}
+
+fn key_lookup(v: pb::KeyLookup) -> tr::KeyLookup {
+    let pb::KeyLookup { key, match_seq } = v;
+    tr::KeyLookup { key, match_seq }
 }
 
 #[cfg(test)]

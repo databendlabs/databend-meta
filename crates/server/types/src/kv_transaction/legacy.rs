@@ -151,6 +151,26 @@ impl From<txn_request::TxnOp> for Operation {
                     payload: operation::Payload::new(p.value, p.expires_at_ms, p.ttl_ms),
                 })
             }
+            Some(txn_op::Request::PutCascadeKey(p)) => {
+                let txn_request::PutCascadeKey {
+                    target,
+                    value,
+                    meta,
+                    owner,
+                } = p;
+                let txn_request::MetaSpec { expire_at, ttl_ms } = meta.unwrap_or_default();
+                Operation::PutCascadeKey(operation::PutCascadeKey {
+                    target: key_lookup_from_legacy(target),
+                    owner: key_lookup_from_legacy(owner),
+                    payload: operation::Payload::new(value, expire_at, ttl_ms),
+                })
+            }
+            Some(txn_op::Request::EnableCascade(e)) => {
+                let txn_request::EnableCascade { owner } = e;
+                Operation::EnableCascade(operation::EnableCascade {
+                    owner: key_lookup_from_legacy(owner),
+                })
+            }
 
             None => {
                 warn!("TxnOp has no request; defaulting to get(\"\")");
@@ -158,6 +178,17 @@ impl From<txn_request::TxnOp> for Operation {
             }
         }
     }
+}
+
+/// `CheckCascade` refuses a request that lacks a `KeyLookup`, so one that
+/// reaches here without it was never checked: it becomes the empty key, which
+/// the applier never writes.
+fn key_lookup_from_legacy(k: Option<txn_request::KeyLookup>) -> operation::KeyLookup {
+    let Some(txn_request::KeyLookup { key, match_seq }) = k else {
+        warn!("cascade op has no KeyLookup; defaulting to the empty key");
+        return operation::KeyLookup::just("");
+    };
+    operation::KeyLookup::new(key, match_seq)
 }
 
 #[cfg(test)]

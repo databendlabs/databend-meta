@@ -15,6 +15,7 @@
 //! Extend protobuf generated code with some useful methods.
 
 mod boolean_expression_ext;
+mod cascade_ext;
 mod conditional_operation_ext;
 mod fetch_increase_u64;
 mod fetch_increase_u64_response_ext;

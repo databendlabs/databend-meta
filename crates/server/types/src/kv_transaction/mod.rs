@@ -132,6 +132,8 @@ pub enum Operation {
     DeleteByPrefix(operation::DeleteByPrefix),
     FetchIncreaseU64(operation::FetchIncreaseU64),
     PutSequential(operation::PutSequential),
+    PutCascadeKey(operation::PutCascadeKey),
+    EnableCascade(operation::EnableCascade),
 }
 
 impl Branch {
@@ -294,11 +296,30 @@ impl Operation {
         })
     }
 
+    pub fn put_cascade_key(
+        key: impl Into<String>,
+        value: impl Into<Vec<u8>>,
+        owner_key: impl Into<String>,
+    ) -> Self {
+        Operation::PutCascadeKey(operation::PutCascadeKey {
+            target: operation::KeyLookup::just(key),
+            owner: operation::KeyLookup::just(owner_key),
+            payload: operation::Payload::just(value),
+        })
+    }
+
+    pub fn enable_cascade(key: impl Into<String>) -> Self {
+        Operation::EnableCascade(operation::EnableCascade {
+            owner: operation::KeyLookup::just(key),
+        })
+    }
+
     pub fn expire_at_ms(mut self, ms: u64) -> Self {
         match &mut self {
             Operation::Put(p) => p.payload.expire_at_ms = Some(ms),
             Operation::PutSequential(p) => p.payload.expire_at_ms = Some(ms),
-            _ => unreachable!("expire_at_ms only applies to Put/PutSequential"),
+            Operation::PutCascadeKey(p) => p.payload.expire_at_ms = Some(ms),
+            _ => unreachable!("expire_at_ms only applies to Put/PutSequential/PutCascadeKey"),
         }
         self
     }
@@ -307,17 +328,32 @@ impl Operation {
         match &mut self {
             Operation::Put(p) => p.payload.ttl_ms = Some(ms),
             Operation::PutSequential(p) => p.payload.ttl_ms = Some(ms),
-            _ => unreachable!("ttl_ms only applies to Put/PutSequential"),
+            Operation::PutCascadeKey(p) => p.payload.ttl_ms = Some(ms),
+            _ => unreachable!("ttl_ms only applies to Put/PutSequential/PutCascadeKey"),
         }
         self
     }
 
+    /// For `PutCascadeKey` it checks the target; see [`Self::match_owner_seq()`]
+    /// for the owner. For `EnableCascade` it checks the owner.
     pub fn match_seq(mut self, seq: u64) -> Self {
         match &mut self {
             Operation::Put(p) => p.target.match_seq = Some(seq),
             Operation::Delete(d) => d.target.match_seq = Some(seq),
             Operation::FetchIncreaseU64(f) => f.target.match_seq = Some(seq),
-            _ => unreachable!("match_seq only applies to Put/Delete/FetchIncreaseU64"),
+            Operation::PutCascadeKey(p) => p.target.match_seq = Some(seq),
+            Operation::EnableCascade(e) => e.owner.match_seq = Some(seq),
+            _ => unreachable!(
+                "match_seq only applies to Put/Delete/FetchIncreaseU64/PutCascadeKey/EnableCascade"
+            ),
+        }
+        self
+    }
+
+    pub fn match_owner_seq(mut self, seq: u64) -> Self {
+        match &mut self {
+            Operation::PutCascadeKey(p) => p.owner.match_seq = Some(seq),
+            _ => unreachable!("match_owner_seq only applies to PutCascadeKey"),
         }
         self
     }

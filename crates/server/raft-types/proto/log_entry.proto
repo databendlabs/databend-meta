@@ -172,6 +172,8 @@ message RaftLogTxnOp {
     RaftLogTxnDeleteByPrefixRequest delete_by_prefix = 4;
     RaftLogFetchIncreaseU64 fetch_increase_u64 = 5;
     RaftLogPutSequential put_sequential = 6;
+    RaftLogPutCascadeKey put_cascade_key = 7;
+    RaftLogEnableCascade enable_cascade = 8;
   }
 }
 
@@ -217,4 +219,33 @@ message RaftLogPutSequential {
   bytes value = 3;
   optional uint64 expires_at_ms = 4;
   optional uint64 ttl_ms = 5;
+}
+
+// Raft log form of `KeyLookup`.
+message RaftLogKeyLookup {
+  string key = 1;
+  optional uint64 match_seq = 2;
+}
+
+// Raft log form of `MetaSpec`.
+message RaftLogMetaSpec {
+  optional uint64 expire_at = 1;
+  optional uint64 ttl_ms = 2;
+}
+
+// Raft log form of `EnableCascade`.
+//
+// Added with `RaftFeature::LogTxnCascade`.
+message RaftLogEnableCascade {
+  RaftLogKeyLookup owner = 1;
+}
+
+// Raft log form of `PutCascadeKey`.
+//
+// Added with `RaftFeature::LogTxnCascade`.
+message RaftLogPutCascadeKey {
+  RaftLogKeyLookup target = 1;
+  bytes value = 2;
+  optional RaftLogMetaSpec meta = 3;
+  RaftLogKeyLookup owner = 4;
 }
