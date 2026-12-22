@@ -27,6 +27,7 @@ each format.
 - [Formats and their crates](docs/format-crates.md) — which crate defines the gRPC, raft, in-memory and storage formats.
 - [Raft secret rollout](docs/raft-secret-rollout.md) — authenticating the raft port without downtime.
 - [Admin API authentication rollout](docs/admin-auth-rollout.md) — authenticating the admin HTTP port without downtime.
+- [Cascade deletion rollout](docs/cascade-rollout.md) — enabling cascade operations in a running cluster.
 
 ## Build
 
