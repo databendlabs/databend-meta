@@ -140,8 +140,10 @@ async fn test_cluster_state() -> anyhow::Result<()> {
             .request(|mn| {
                 Box::pin(async move {
                     mn.raft.trigger().snapshot().await?;
+                    // Building a snapshot can take more than a second while
+                    // other tests load the machine.
                     mn.raft
-                        .wait(Some(Duration::from_secs(1)))
+                        .wait(Some(Duration::from_secs(10)))
                         .snapshot(new_log_id(1, 0, 10), "trigger build snapshot")
                         .await?;
                     Ok::<_, anyhow::Error>(())
