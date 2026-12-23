@@ -214,8 +214,10 @@ async fn test_cascade_on_a_cluster() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// An owner that expires takes its targets with it on every node, at the
-/// first log applied after its expiry.
+/// An owner that expires takes all its targets with it on every node, at the
+/// first log applied after its expiry: the targets the client named, the key
+/// that `PutSequential` generated, and the target of a target that owns a
+/// cascade too, each with its link. The counter of `PutSequential` stays.
 #[test(harness = meta_service_test_harness::<TokioRuntime, _, _>)]
 #[fastrace::trace]
 async fn test_cascade_owner_ttl() -> anyhow::Result<()> {
@@ -225,13 +227,34 @@ async fn test_cascade_owner_ttl() -> anyhow::Result<()> {
     let c_handle = handle(&tcs[0])?;
     let mut c = c_handle.make_established_client().await?;
     let ttl = Some(Duration::from_secs(2));
-    c.transaction(txn_of([
-        pb::TxnOp::put_with_ttl("e", b("ev"), ttl),
-        pb::TxnOp::enable_cascade("e"),
-        pb::TxnOp::put_cascade_key("et", b("tv"), "e"),
-    ]))
-    .await?;
+    let reply = c
+        .transaction(txn_of([
+            pb::TxnOp::put_with_ttl("e", b("ev"), ttl),
+            pb::TxnOp::enable_cascade("e"),
+            pb::TxnOp::put_cascade_key("et", b("tv"), "e"),
+            pb::TxnOp::put_cascade_key("a/et2", b("tv"), "e"),
+            pb::TxnOp::put_sequential("q/", "q_seq", b("g")).with_owner("e"),
+            pb::TxnOp::enable_cascade("et"),
+            pb::TxnOp::put_cascade_key("et3", b("tv"), "et"),
+        ]))
+        .await?
+        .into_inner();
+    let Some(pb::txn_op_response::Response::Put(put)) = &reply.responses[4].response else {
+        panic!("expected a put response: {reply:?}");
+    };
+    let generated = put.key.clone();
+    assert!(generated.starts_with("q/"), "{generated}");
+
     let id = owned_id(&tcs[0], "e").await?;
+    let et_id = owned_id(&tcs[0], "et").await?;
+    assert_eq!(owner_of(&tcs[0], "et3").await?, Some(et_id));
+
+    let mut gone = vec![s("e"), s("et3"), cascade::link_key(et_id, "et3")];
+    for t in [s("et"), s("a/et2"), generated] {
+        assert_eq!(owner_of(&tcs[0], &t).await?, Some(id), "{t}");
+        gone.push(cascade::link_key(id, &t));
+        gone.push(t);
+    }
 
     sleep(Duration::from_secs(3)).await;
 
@@ -239,12 +262,16 @@ async fn test_cascade_owner_ttl() -> anyhow::Result<()> {
     let kv_client = handle(&tcs[0])?;
     assert_eq!(kv_client.get_kv("e").await?, None);
 
-    info!("--- the next log cleans the owner and its target");
+    info!("--- the next log cleans the owner and every key bound to it");
     kv_client.upsert_kv(UpsertKV::update("other", b"v")).await?;
-    let keys = [s("e"), s("et"), cascade::link_key(id, "et"), s("other")];
+    let kept = [s("q_seq"), s("other")];
+    let keys: Vec<String> = gone.iter().chain(&kept).cloned().collect();
     assert_nodes_agree(&tcs, &keys).await?;
-    for key in &keys[..3] {
+    for key in &gone {
         assert_eq!(sm_get(&tcs[0], key).await?, None, "{key}");
+    }
+    for key in &kept {
+        assert!(sm_get(&tcs[0], key).await?.is_some(), "{key}");
     }
 
     Ok(())
