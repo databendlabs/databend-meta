@@ -778,6 +778,8 @@ where SM: StateMachineApi<SysData> + 'static
 
     /// Returns the cascade id of `owner` if a key can be bound to it: the owner
     /// exists, its key is not empty, its seq matches, and it holds a `cascade_id`.
+    ///
+    /// `PutCascadeKey` and `PutSequential` with an owner bind through it.
     async fn owner_cascade_id_to_bind(
         &self,
         owner: &operation::KeyLookup,
@@ -878,14 +880,7 @@ where SM: StateMachineApi<SysData> + 'static
             return Ok(put_response_unchanged(key, prev));
         }
 
-        let owner = self.get_maybe_expired_kv_with_timing(owner_key).await?;
-        let Some(owner_seq_v) = &owner else {
-            return Ok(put_response_unchanged(key, prev));
-        };
-        if op.owner.match_seq.is_some_and(|s| s != owner_seq_v.seq) {
-            return Ok(put_response_unchanged(key, prev));
-        }
-        let Some(owner_id) = cascade_id(&owner) else {
+        let Some(owner_id) = self.owner_cascade_id_to_bind(&op.owner).await? else {
             return Ok(put_response_unchanged(key, prev));
         };
 
