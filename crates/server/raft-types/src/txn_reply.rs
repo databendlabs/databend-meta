@@ -108,6 +108,16 @@ pub struct SeqV {
 pub struct KvMeta {
     pub expire_at: Option<u64>,
     pub proposed_at_ms: Option<u64>,
+
+    /// Added after the serde shape above was frozen. Left out while `None`,
+    /// so a reply without cascade ids keeps its bytes; a node of an older
+    /// version ignores the field, and a reply from one reads as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cascade_id: Option<u64>,
+
+    /// Added with `cascade_id`, in the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_cascade_id: Option<u64>,
 }
 
 impl From<kv_transaction::Reply> for KvTransactionReply {
@@ -277,12 +287,14 @@ impl From<databend_meta_types::KVMeta> for KvMeta {
         let databend_meta_types::KVMeta {
             expire_at,
             proposed_at_ms,
-            owner_cascade_id: _,
-            cascade_id: _,
+            owner_cascade_id,
+            cascade_id,
         } = v;
         Self {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }
@@ -292,12 +304,14 @@ impl From<KvMeta> for databend_meta_types::KVMeta {
         let KvMeta {
             expire_at,
             proposed_at_ms,
+            cascade_id,
+            owner_cascade_id,
         } = v;
         Self {
             expire_at,
             proposed_at_ms,
-            cascade_id: None,
-            owner_cascade_id: None,
+            cascade_id,
+            owner_cascade_id,
         }
     }
 }

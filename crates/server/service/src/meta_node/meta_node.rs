@@ -44,10 +44,14 @@ use databend_meta_state_machine::utils::seq_marked_to_seqv;
 use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
+use databend_meta_types::InvalidArgument;
 use databend_meta_types::LogEntry;
 use databend_meta_types::MetaAPIError;
+use databend_meta_types::MetaDataError;
+use databend_meta_types::MetaDataReadError;
 use databend_meta_types::MetaError;
 use databend_meta_types::MetaNetworkError;
+use databend_meta_types::cascade;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::ClientWriteError;
@@ -1405,11 +1409,21 @@ impl<SP: SpawnApi> MetaNode<SP> {
     }
 
     /// Propose a log entry to set a feature.
+    ///
+    /// Enabling [`StateMachineFeature::CascadeKey`] fails while a key exists
+    /// under [`cascade::CASCADE_PREFIX`]: a version before the cascade
+    /// operations let clients write there, and cleanup would take such a key
+    /// for a link and delete it. Clients cannot write there on this version,
+    /// so after the switch is on every key under the prefix is a link.
     pub async fn set_feature(
         &self,
         feature: StateMachineFeature,
         enable: bool,
     ) -> Result<(), MetaAPIError> {
+        if feature == StateMachineFeature::CascadeKey && enable {
+            self.refuse_keys_under_cascade_prefix().await?;
+        }
+
         let cmd = Cmd::SetFeature {
             feature: feature.to_string(),
             enable,
@@ -1417,6 +1431,32 @@ impl<SP: SpawnApi> MetaNode<SP> {
 
         self.write(LogEntry::new(cmd)).await?;
         Ok(())
+    }
+
+    async fn refuse_keys_under_cascade_prefix(&self) -> Result<(), MetaAPIError> {
+        let prefix = cascade::CASCADE_PREFIX;
+        let sm = self.raft_store.get_state_machine();
+        let found = sm
+            .list_kv(prefix, Some(1))
+            .await
+            .map_err(|e| MetaDataReadError::new("list_kv", prefix, &e))
+            .map_err(MetaDataError::from)?;
+        let found: Vec<_> = found
+            .try_collect()
+            .await
+            .map_err(|e| MetaDataReadError::new("list_kv", prefix, &e))
+            .map_err(MetaDataError::from)?;
+
+        let Some((key, _)) = found.first() else {
+            return Ok(());
+        };
+
+        let reason = format!(
+            "key {key:?} exists under {prefix}, which cascades use for links; \
+             move every key under {prefix} to another prefix first"
+        );
+        let err = InvalidArgument::new(AnyError::error(reason), "enable cascade_key");
+        Err(MetaNetworkError::from(err).into())
     }
 
     /// Submit a write request to the known leader. Returns the response after applying the request.

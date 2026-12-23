@@ -25,6 +25,8 @@ use databend_meta_kvapi::KvApiExt;
 use databend_meta_proto::protobuf as pb;
 use databend_meta_raft_config::StateMachineFeature;
 use databend_meta_runtime_api::TokioRuntime;
+use databend_meta_types::Cmd;
+use databend_meta_types::LogEntry;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::cascade;
@@ -237,6 +239,35 @@ async fn test_cascade_owner_ttl() -> anyhow::Result<()> {
     for key in &keys[..3] {
         assert_eq!(sm_get(&tcs[0], key).await?, None, "{key}");
     }
+
+    Ok(())
+}
+
+/// A key that a version before cascades let a client write under
+/// `__fd_cascade/` makes enabling `cascade_key` fail, so cleanup never takes
+/// it for a link. The switch stays off.
+#[test(harness = meta_service_test_harness::<TokioRuntime, _, _>)]
+#[fastrace::trace]
+async fn test_cascade_enable_refused_with_keys_under_prefix() -> anyhow::Result<()> {
+    let tcs = start_metasrv_cluster::<TokioRuntime>(&[0, 1, 2]).await?;
+    let leader = meta_node(&tcs[0]).await;
+
+    // Written to the log directly, as an older version accepted it from a
+    // client; this version refuses it over gRPC.
+    let stale = UpsertKV::update("__fd_cascade/7/legacy", b"user data");
+    leader.write(LogEntry::new(Cmd::UpsertKV(stale))).await?;
+
+    let err = leader
+        .set_feature(StateMachineFeature::CascadeKey, true)
+        .await
+        .unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("__fd_cascade/7/legacy"), "{msg}");
+
+    let handle = tcs[0].grpc_srv.as_ref().unwrap().get_meta_handle();
+    let sys_data = handle.handle_get_sys_data().await?;
+    assert!(!sys_data.feature_enabled(&StateMachineFeature::CascadeKey.to_string()));
+    assert!(sm_get(&tcs[0], "__fd_cascade/7/legacy").await?.is_some());
 
     Ok(())
 }

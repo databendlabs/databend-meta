@@ -686,7 +686,25 @@ pub fn kv_transaction_replies() -> Cases<kv_transaction::Reply> {
                 OpResponse { response: None },
             ],
         }),
+        ("cascade_ids", kv_transaction::Reply {
+            executed_branch: Some(0),
+            responses: vec![OpResponse::new(r::Put {
+                key: s("t"),
+                prev_value: Some(cascade_seq_v(2, Some(9), None)),
+                current: Some(cascade_seq_v(3, Some(9), Some(8))),
+            })],
+        }),
     ])
+}
+
+/// A record that owns cascade `cascade_id` and is bound to `owner_cascade_id`.
+fn cascade_seq_v(seq: u64, cascade_id: Option<u64>, owner_cascade_id: Option<u64>) -> SeqV {
+    let m = KVMeta {
+        cascade_id,
+        owner_cascade_id,
+        ..meta(Some(TIME_MS + 10_000), Some(TIME_MS))
+    };
+    SeqV::new_with_meta(seq, Some(m), b("v"))
 }
 
 pub fn applied_states() -> Cases<AppliedState> {

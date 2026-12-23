@@ -44,6 +44,10 @@ a cascade operation before the switch is committed.
    admin port and read `binary_version`. Do not go on while any member of the
    cluster runs an older version.
 
+   Move every key under `__fd_cascade/` to another prefix. An older version
+   let clients write there, and enabling the switch fails while such a key
+   exists, since cleanup would take it for a link and delete it.
+
 3. **Enable the switch on the leader:**
 
    ```bash
