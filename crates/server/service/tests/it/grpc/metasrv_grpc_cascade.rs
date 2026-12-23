@@ -114,10 +114,7 @@ async fn test_cascade_refused_while_disabled() -> anyhow::Result<()> {
 #[fastrace::trace]
 async fn test_cascade_on_a_cluster() -> anyhow::Result<()> {
     let tcs = start_metasrv_cluster::<TokioRuntime>(&[0, 1, 2]).await?;
-    let leader = meta_node(&tcs[0]).await;
-    leader
-        .set_feature(StateMachineFeature::CascadeKey, true)
-        .await?;
+    enable_cascade_key(&tcs).await?;
 
     // Send through a follower, which forwards `Transaction` to the leader.
     let follower_client_handle = handle(&tcs[1])?;
@@ -178,8 +175,6 @@ async fn test_cascade_on_a_cluster() -> anyhow::Result<()> {
     assert_nodes_agree(&tcs, &all_keys).await?;
 
     info!("--- restart the cluster");
-    // A node can reopen its store only after every handle to it is gone.
-    drop(leader);
     let tcs = restart(tcs).await?;
     assert_nodes_agree(&tcs, &all_keys).await?;
     let sys_data = tcs[0].grpc_srv.as_ref().unwrap().get_meta_handle();
@@ -210,10 +205,7 @@ async fn test_cascade_on_a_cluster() -> anyhow::Result<()> {
 #[fastrace::trace]
 async fn test_cascade_owner_ttl() -> anyhow::Result<()> {
     let tcs = start_metasrv_cluster::<TokioRuntime>(&[0, 1, 2]).await?;
-    let leader = meta_node(&tcs[0]).await;
-    leader
-        .set_feature(StateMachineFeature::CascadeKey, true)
-        .await?;
+    enable_cascade_key(&tcs).await?;
 
     let c_handle = handle(&tcs[0])?;
     let mut c = c_handle.make_established_client().await?;
@@ -272,24 +264,10 @@ async fn test_cascade_enable_refused_with_keys_under_prefix() -> anyhow::Result<
     Ok(())
 }
 
-/// Waits until every node applied the leader's last log, then checks that
-/// all nodes hold the same record for each key.
+/// Checks that all nodes hold the same record for each key, once every node
+/// applied what the leader applied.
 async fn assert_nodes_agree(tcs: &[Ctx], keys: &[String]) -> anyhow::Result<()> {
-    let leader = meta_node(&tcs[0]).await;
-    let last = leader
-        .raft
-        .metrics()
-        .borrow_watched()
-        .last_applied
-        .map(|l| l.index);
-
-    for tc in tcs {
-        let mn = meta_node(tc).await;
-        mn.raft
-            .wait(Some(Duration::from_secs(10)))
-            .applied_index_at_least(last, "applied the leader's last log")
-            .await?;
-    }
+    wait_for_leader_applied(tcs).await?;
 
     for key in keys {
         let want = sm_get(&tcs[0], key).await?;
@@ -299,6 +277,37 @@ async fn assert_nodes_agree(tcs: &[Ctx], keys: &[String]) -> anyhow::Result<()> 
         }
     }
     Ok(())
+}
+
+/// Waits until every node applied the last log the leader's state machine
+/// applied.
+///
+/// The index comes from the state machine, not from the `last_applied`
+/// metric: the state machine commits and replies before raft publishes the
+/// metric, so the metric can be one log behind a write just acknowledged.
+async fn wait_for_leader_applied(tcs: &[Ctx]) -> anyhow::Result<()> {
+    let sm = meta_node(&tcs[0]).await.raft_store.get_state_machine();
+    let last = sm.sys_data().last_applied_ref().map(|l| l.index);
+
+    for tc in tcs {
+        let mn = meta_node(tc).await;
+        mn.raft
+            .wait(Some(Duration::from_secs(10)))
+            .applied_index_at_least(last, "applied the leader's last log")
+            .await?;
+    }
+    Ok(())
+}
+
+/// Turns `cascade_key` on through the leader and waits until every node
+/// applied it: a node reads the switch from its own state machine, so a
+/// follower that has not applied it yet still refuses cascade operations.
+async fn enable_cascade_key(tcs: &[Ctx]) -> anyhow::Result<()> {
+    let leader = meta_node(&tcs[0]).await;
+    leader
+        .set_feature(StateMachineFeature::CascadeKey, true)
+        .await?;
+    wait_for_leader_applied(tcs).await
 }
 
 async fn restart(tcs: Vec<Ctx>) -> anyhow::Result<Vec<Ctx>> {
