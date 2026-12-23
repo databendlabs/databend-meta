@@ -123,7 +123,7 @@ async fn test_cascade_on_a_cluster() -> anyhow::Result<()> {
     let mut leader_client = leader_client_handle.make_established_client().await?;
 
     info!("--- create two owners and bind through both RPCs");
-    follower_client
+    let follower_reply = follower_client
         .transaction(txn_of([
             pb::TxnOp::put("o", b("ov")),
             pb::TxnOp::enable_cascade("o"),
@@ -131,7 +131,8 @@ async fn test_cascade_on_a_cluster() -> anyhow::Result<()> {
             pb::TxnOp::enable_cascade("o2"),
             pb::TxnOp::put_cascade_key("t1", b("v1"), "o"),
         ]))
-        .await?;
+        .await?
+        .into_inner();
     let reply = leader_client
         .kv_transaction(kv_txn_of([
             pb::TxnOp::put_cascade_key("t2", b("v2"), "o"),
@@ -147,6 +148,20 @@ async fn test_cascade_on_a_cluster() -> anyhow::Result<()> {
     let generated = put.key.clone();
     assert!(generated.starts_with("q/"), "{generated}");
     assert_eq!(owner_of(&tcs[0], &generated).await?, Some(id));
+
+    info!("--- replies that return through the follower carry both ids");
+    let put_ids = |i: usize| ids_of(put_current(&follower_reply.responses[i]));
+    assert_eq!(put_ids(1), (Some(id), None), "EnableCascade(o)");
+    assert_eq!(put_ids(3), (Some(id2), None), "EnableCascade(o2)");
+    assert_eq!(put_ids(4), (None, Some(id)), "PutCascadeKey(t1)");
+
+    let get_reply = follower_client
+        .transaction(txn_of([pb::TxnOp::get("o"), pb::TxnOp::get("t1")]))
+        .await?
+        .into_inner();
+    let get_ids = |i: usize| ids_of(get_value(&get_reply.responses[i]));
+    assert_eq!(get_ids(0), (Some(id), None), "Get(o)");
+    assert_eq!(get_ids(1), (None, Some(id)), "Get(t1)");
 
     info!("--- rebind t2 to o2");
     follower_client
@@ -365,6 +380,29 @@ async fn owned_id(tc: &Ctx, key: &str) -> anyhow::Result<u64> {
 async fn owner_of(tc: &Ctx, key: &str) -> anyhow::Result<Option<u64>> {
     let seq_v = sm_get(tc, key).await?;
     Ok(seq_v.and_then(|v| v.meta?.owner_cascade_id))
+}
+
+/// The `current` record of a put response.
+fn put_current(r: &pb::TxnOpResponse) -> Option<&pb::SeqV> {
+    match &r.response {
+        Some(pb::txn_op_response::Response::Put(p)) => p.current.as_ref(),
+        other => panic!("expected a put response: {other:?}"),
+    }
+}
+
+/// The record of a get response.
+fn get_value(r: &pb::TxnOpResponse) -> Option<&pb::SeqV> {
+    match &r.response {
+        Some(pb::txn_op_response::Response::Get(g)) => g.value.as_ref(),
+        other => panic!("expected a get response: {other:?}"),
+    }
+}
+
+/// `(cascade_id, owner_cascade_id)` in the `KvMeta` of a reply's record.
+fn ids_of(seq_v: Option<&pb::SeqV>) -> (Option<u64>, Option<u64>) {
+    let meta = seq_v.and_then(|v| v.meta.as_ref());
+    let meta = meta.expect("the record has a KvMeta");
+    (meta.cascade_id, meta.owner_cascade_id)
 }
 
 fn txn_of(ops: impl IntoIterator<Item = pb::TxnOp>) -> pb::TxnRequest {
