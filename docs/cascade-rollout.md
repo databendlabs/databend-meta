@@ -36,19 +36,26 @@ a cascade operation before the switch is committed.
 
 ## Rollout
 
-1. **Upgrade every node to 261129.1.0 or later**, voters and learners, in any
-   order. With the switch off, the new version behaves as the old one for every
-   existing request, and nodes of both versions replicate to each other.
+1. **Move every key under `__fd_cascade/` to another prefix, before the
+   upgrade.** From 261129.1.0 on, the server keeps this prefix for links:
+   clients can no longer write or delete a key under it, and a `DeleteByPrefix`
+   of `__fd_` or of the empty prefix fails, so split such a delete into
+   narrower prefixes. Enabling the switch fails while a key exists under the
+   prefix, since cleanup would take it for a link and delete it, and after the
+   upgrade no client can remove such a key.
 
-2. **Check every node's version.** Ask each node for `/v1/cluster/status` on its
-   admin port and read `binary_version`. Do not go on while any member of the
-   cluster runs an older version.
+2. **Upgrade every node** to a build of databend-meta 261129.1.0 or later,
+   voters and learners, in any order. With the switch off, the new version
+   refuses the cascade operations, and nodes of both versions replicate to
+   each other.
 
-   Move every key under `__fd_cascade/` to another prefix. An older version
-   let clients write there, and enabling the switch fails while such a key
-   exists, since cleanup would take it for a link and delete it.
+3. **Check every node's version.** `binary_version` in `/v1/cluster/status` on
+   a node's admin port is the version of the binary that embeds databend-meta,
+   such as Databend's own version, not the version of databend-meta. Check that
+   the binary each node runs is built on databend-meta 261129.1.0 or later. Do
+   not go on while any member of the cluster runs an older one.
 
-3. **Enable the switch on the leader:**
+4. **Enable the switch on the leader:**
 
    ```bash
    curl "http://<leader-admin-addr>/v1/features/set?feature=cascade_key&enable=true"
@@ -57,7 +64,7 @@ a cascade operation before the switch is committed.
    A follower answers `404` with "This node is not leader". The reply lists the
    enabled features, which now include `cascade_key`.
 
-4. **Check that every node applied it:** `/v1/features/list` on each node lists
+5. **Check that every node applied it:** `/v1/features/list` on each node lists
    `cascade_key` under `enabled`.
 
 ## After the switch is on
