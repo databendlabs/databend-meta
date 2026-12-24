@@ -367,6 +367,7 @@ mod test_meta_client_errors {
     use std::io;
 
     use databend_meta_client_types::ConnectionError;
+    use databend_meta_client_types::FailedPrecondition;
     use databend_meta_client_types::InvalidReply;
     use databend_meta_client_types::MetaClientError;
     use databend_meta_client_types::MetaHandshakeError;
@@ -387,6 +388,23 @@ mod test_meta_client_errors {
         let status = tonic::Status::unavailable("down");
         let e: MetaClientError = status.into();
         assert_eq!(e.name(), "ConnectionError");
+    }
+
+    /// `FailedPrecondition` keeps its code and message, so a caller can
+    /// tell a refused request from a broken connection.
+    #[test]
+    fn test_from_tonic_status_failed_precondition() {
+        let status = tonic::Status::failed_precondition("switch is off");
+        let e: MetaClientError = status.into();
+        assert_eq!(e.name(), "FailedPrecondition");
+        assert_eq!(
+            e,
+            MetaClientError::FailedPrecondition(FailedPrecondition::new("switch is off"))
+        );
+        assert_eq!(e.to_string(), "FailedPrecondition: switch is off");
+
+        let io_err: io::Error = e.into();
+        assert_eq!(io_err.kind(), io::ErrorKind::Other);
     }
 
     #[test]

@@ -51,6 +51,7 @@ pub use databend_meta_proto::protobuf;
 pub use errors::meta_api_errors::MetaAPIError;
 pub use errors::meta_api_errors::MetaDataError;
 pub use errors::meta_api_errors::MetaDataReadError;
+pub use errors::meta_client_errors::FailedPrecondition;
 pub use errors::meta_client_errors::MetaClientError;
 pub use errors::meta_errors::MetaError;
 pub use errors::meta_handshake_errors::MetaHandshakeError;
