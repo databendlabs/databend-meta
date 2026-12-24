@@ -21,6 +21,8 @@ use std::time::Duration;
 
 use databend_meta::meta_node::meta_node::MetaNode;
 use databend_meta_client::ClientHandle;
+use databend_meta_client::types::MetaClientError;
+use databend_meta_client::types::MetaError;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_proto::protobuf as pb;
 use databend_meta_raft_config::StateMachineFeature;
@@ -95,6 +97,23 @@ async fn test_cascade_refused_while_disabled() -> anyhow::Result<()> {
     let invalid = pb::TxnOp::put_cascade_key("t", b("tv"), "");
     let status = leader_client.kv_transaction(kv_txn_of([invalid])).await;
     assert_eq!(status.unwrap_err().code(), Code::InvalidArgument);
+
+    info!("--- through ClientHandle, a refusal is MetaClientError::FailedPrecondition");
+    let refused = |e: &MetaError| match e {
+        MetaError::ClientError(MetaClientError::FailedPrecondition(f)) => {
+            f.message().contains("cascade_key")
+        }
+        _ => false,
+    };
+    let txn = txn_of([pb::TxnOp::enable_cascade("o")]);
+    let err = leader_client_handle.transaction(txn).await.unwrap_err();
+    assert!(refused(&err), "{err}");
+    let kv_txn = kv_txn_of([pb::TxnOp::enable_cascade("o")]);
+    let err = leader_client_handle
+        .transaction_v2(kv_txn)
+        .await
+        .unwrap_err();
+    assert!(refused(&err), "{err}");
 
     assert_eq!(last_log_index(&leader), last_log);
     for key in ["x", "t", "q_seq"] {

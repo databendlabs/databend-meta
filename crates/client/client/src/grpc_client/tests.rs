@@ -47,6 +47,7 @@ use crate::rpc_handler::ResponseAction;
 use crate::rpc_handler::RpcHandler;
 use crate::rpc_handler::is_local_h2_goaway;
 use crate::rpc_handler::observe_read_stream;
+use crate::types::MetaClientError;
 use crate::types::pb::HandshakeResponse;
 use crate::types::pb::StreamItem;
 
@@ -397,8 +398,11 @@ async fn test_cascade_refused_by_old_server_version() {
                 let client = worker(&address, Duration::from_secs(2));
                 let error = client.transaction(txn).await.unwrap_err();
                 assert_eq!(requests.load(Ordering::SeqCst), want_sent, "{version} {op}");
+                let MetaClientError::FailedPrecondition(refused) = &error else {
+                    panic!("expected FailedPrecondition: {error}");
+                };
                 if want_sent == 0 {
-                    assert!(error.to_string().contains("cascade_key"), "{error}");
+                    assert!(refused.message().contains("cascade_key"), "{error}");
                 }
 
                 let kv_txn = pb::KvTransactionRequest {

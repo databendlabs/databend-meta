@@ -28,6 +28,7 @@
 //!    |   |
 //!    |   +- MetaNetworkError
 //!    |   +- HandshakeError
+//!    |   +- FailedPrecondition
 //!    |
 //!    +-  MetaNetworkError
 //!    |
