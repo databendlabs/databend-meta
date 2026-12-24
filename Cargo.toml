@@ -9,7 +9,6 @@ edition = "2024"
 resolver = "2"
 members = [
     "crates/server/base",
-    "crates/client/base",
     "crates/common/proto",
     "crates/server/types",
     "crates/client/types",
@@ -42,7 +41,6 @@ members = [
 databend-meta = { path = "crates/server/service" }
 databend-meta-base = { path = "crates/server/base" }
 databend-meta-client = { path = "crates/client/client" }
-databend-meta-client-base = { path = "crates/client/base" }
 databend-meta-client-types = { path = "crates/client/types" }
 databend-meta-grpc-types = { path = "crates/server/grpc-types" }
 databend-meta-kvapi = { path = "crates/client/kvapi" }
