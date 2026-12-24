@@ -14,6 +14,7 @@
 
 use std::io;
 
+use tonic::Code;
 use tonic::Status;
 
 use crate::ConnectionError;
@@ -29,6 +30,34 @@ pub enum MetaClientError {
 
     #[error(transparent)]
     HandshakeError(#[from] MetaHandshakeError),
+
+    #[error(transparent)]
+    FailedPrecondition(#[from] FailedPrecondition),
+}
+
+/// A request refused because the system is not in the state it needs: gRPC
+/// `FailedPrecondition`, from the server or from the client itself.
+///
+/// For example a cascade operation while the server's `cascade_key` switch is
+/// off, or sent to a server that does not provide it. Retrying does not help
+/// until that state changes.
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
+#[error("FailedPrecondition: {message}")]
+pub struct FailedPrecondition {
+    message: String,
+}
+
+impl FailedPrecondition {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    /// Why the request was refused.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
 }
 
 impl MetaClientError {
@@ -36,12 +65,16 @@ impl MetaClientError {
         match self {
             MetaClientError::NetworkError(err) => err.name(),
             MetaClientError::HandshakeError(_) => "MetaHandshakeError",
+            MetaClientError::FailedPrecondition(_) => "FailedPrecondition",
         }
     }
 }
 
 impl From<Status> for MetaClientError {
     fn from(status: Status) -> Self {
+        if status.code() == Code::FailedPrecondition {
+            return Self::FailedPrecondition(FailedPrecondition::new(status.message()));
+        }
         Self::NetworkError(status.into())
     }
 }
@@ -59,6 +92,7 @@ impl From<MetaClientError> for io::Error {
             MetaClientError::HandshakeError(e) => {
                 io::Error::new(io::ErrorKind::NotConnected, e.to_string())
             }
+            MetaClientError::FailedPrecondition(e) => io::Error::other(e.to_string()),
         }
     }
 }
