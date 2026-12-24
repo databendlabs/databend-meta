@@ -33,7 +33,10 @@ pub trait SledSerde: Serialize + DeserializeOwned {
 
     /// (de)serialize a value from `sled::IVec`.
     fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized;
+    where Self: Sized {
+        let x = serde_json::from_slice(v.as_ref())?;
+        Ok(x)
+    }
 }
 
 /// Serialize/deserialize(ser/de) to/from sled values and keeps order after serializing.

@@ -78,13 +78,7 @@ impl SledOrderedSerde for RaftStateKey {
     }
 }
 
-impl SledSerde for RaftStateValue {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
+impl SledSerde for RaftStateValue {}
 
 #[cfg(test)]
 mod tests {

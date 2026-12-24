@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use databend_meta_raft_config::header::Header;
-use databend_meta_sled_store::SledBytesError;
 use databend_meta_sled_store::SledSerde;
 use serde::Deserialize;
 use serde::Serialize;
@@ -29,10 +28,4 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SledHeader(pub Header);
 
-impl SledSerde for SledHeader {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let x = serde_json::from_slice(v.as_ref())?;
-        Ok(x)
-    }
-}
+impl SledSerde for SledHeader {}

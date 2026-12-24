@@ -85,10 +85,4 @@ impl SledOrderedSerde for StateMachineMetaKey {
     }
 }
 
-impl SledSerde for StateMachineMetaValue {
-    fn de<T: AsRef<[u8]>>(v: T) -> Result<Self, SledBytesError>
-    where Self: Sized {
-        let s: StateMachineMetaValue = serde_json::from_slice(v.as_ref())?;
-        Ok(s)
-    }
-}
+impl SledSerde for StateMachineMetaValue {}
