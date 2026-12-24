@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
 
@@ -36,12 +37,19 @@ pub enum StateMachineMetaKey {
 
     /// The last membership config
     LastMembership,
+
+    /// The state machine features enabled in the cluster.
+    ///
+    /// An export holds it only while a feature is enabled, so an export
+    /// without one keeps the lines that an importer before this key reads.
+    Features,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, derive_more::TryInto)]
 pub enum StateMachineMetaValue {
     LogId(st::LogId),
     Bool(bool),
     Membership(st::StoredMembership),
+    Features(BTreeSet<String>),
 }
 
 /// The error for a `StateMachineMeta` record whose value is not the type its
@@ -59,6 +67,7 @@ impl SledOrderedSerde for StateMachineMetaKey {
             StateMachineMetaKey::LastApplied => 1,
             StateMachineMetaKey::Initialized => 2,
             StateMachineMetaKey::LastMembership => 3,
+            StateMachineMetaKey::Features => 4,
         };
 
         Ok(IVec::from(&[i]))
@@ -70,6 +79,7 @@ impl SledOrderedSerde for StateMachineMetaKey {
             Some(1) => Ok(StateMachineMetaKey::LastApplied),
             Some(2) => Ok(StateMachineMetaKey::Initialized),
             Some(3) => Ok(StateMachineMetaKey::LastMembership),
+            Some(4) => Ok(StateMachineMetaKey::Features),
             _ => Err(SledBytesError::new(&AnyError::error("invalid key IVec"))),
         }
     }

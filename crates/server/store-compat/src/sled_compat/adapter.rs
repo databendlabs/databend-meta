@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -78,6 +79,12 @@ impl SMEntryV002ToV004 {
                             })?;
                         *s.last_membership_mut() = last_membership.into();
                     }
+                    StateMachineMetaKey::Features => {
+                        let features: BTreeSet<String> = value
+                            .try_into()
+                            .map_err(|e| invalid_meta_value(&StateMachineMetaKey::Features, e))?;
+                        *s.features_mut() = features;
+                    }
                 }
             }
             SMEntry::Expire { key, value } => {
@@ -127,6 +134,7 @@ mod tests {
         for line in [
             r#"{"StateMachineMeta":{"key":"LastApplied","value":{"Bool":true}}}"#,
             r#"{"StateMachineMeta":{"key":"LastMembership","value":{"Bool":true}}}"#,
+            r#"{"StateMachineMeta":{"key":"Features","value":{"Bool":true}}}"#,
         ] {
             let err = converter().convert_line(line).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{line}");

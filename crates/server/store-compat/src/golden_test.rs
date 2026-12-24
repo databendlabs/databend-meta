@@ -16,6 +16,7 @@
 //! metactl imports, and for the legacy sled layout.
 //! See `databend_meta_types::testing::golden`.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use databend_meta_raft_config::data_version::DataVersion;
@@ -105,6 +106,13 @@ fn sm_entries() -> Cases<SMEntry> {
         (s("sm_meta/last_membership"), SMEntry::StateMachineMeta {
             key: StateMachineMetaKey::LastMembership,
             value: StateMachineMetaValue::Membership(membership.into()),
+        }),
+        (s("sm_meta/features"), SMEntry::StateMachineMeta {
+            key: StateMachineMetaKey::Features,
+            value: StateMachineMetaValue::Features(BTreeSet::from([
+                s("dummy"),
+                s("dummy_feature2"),
+            ])),
         }),
         (s("expire"), SMEntry::Expire {
             key: ExpireKey::new(1_723_102_900_000, 2).into(),

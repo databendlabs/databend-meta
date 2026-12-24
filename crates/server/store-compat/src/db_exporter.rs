@@ -50,7 +50,7 @@ impl<'a> DBExporter<'a> {
         let last_applied = *sys_data.last_applied_ref();
         let last_membership = sys_data.last_membership_ref().clone();
 
-        let mut res = Vec::with_capacity(3 + sys_data.nodes_ref().len());
+        let mut res = Vec::with_capacity(4 + sys_data.nodes_ref().len());
 
         res.push(SMEntry::Sequences {
             key: "generic-kv".to_string(),
@@ -69,6 +69,17 @@ impl<'a> DBExporter<'a> {
             value: StateMachineMetaValue::Membership(last_membership.into()),
         });
 
+        // Only while a feature is enabled: an importer before the `Features`
+        // key rejects the line, and an export without one keeps the lines it
+        // reads.
+        let features = sys_data.features();
+        if !features.is_empty() {
+            res.push(SMEntry::StateMachineMeta {
+                key: StateMachineMetaKey::Features,
+                value: StateMachineMetaValue::Features(features.clone()),
+            });
+        }
+
         for (nid, n) in sys_data.nodes_ref().iter() {
             res.push(SMEntry::Nodes {
                 key: *nid,
@@ -82,7 +93,8 @@ impl<'a> DBExporter<'a> {
     /// Export all data in a stream of [`SMEntry`], ignore tombstone.
     ///
     /// First several lines are system data,
-    /// including `seq`, `last_applied_log_id`, `last_applied_membership`, and `nodes`.
+    /// including `seq`, `last_applied_log_id`, `last_applied_membership`,
+    /// the enabled state machine features, and `nodes`.
     ///
     /// The second parts are all the key values, in alphabetical order,
     /// ExpireKeys(`exp-/`) then Generic KV(`kv--/`);
@@ -142,10 +154,15 @@ impl<'a> DBExporter<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+
     use databend_meta_leveled_store::db_builder::DBBuilder;
     use databend_meta_leveled_store::leveled_map::LeveledMap;
     use databend_meta_snapshot_db::DB;
     use databend_meta_types::SeqV;
+    use databend_meta_types::sys_data::SysData;
     use futures_util::TryStreamExt;
     use map_api::mvcc::ViewSet;
     use rotbl::v001::Config;
@@ -156,6 +173,7 @@ mod tests {
     use super::*;
     use crate::sled_compat::StateMachineMetaKey;
     use crate::sled_compat::StateMachineMetaValue;
+    use crate::sled_compat::adapter::SMEntryV002ToV004;
 
     async fn build_db() -> anyhow::Result<(tempfile::TempDir, DB)> {
         let temp_dir = tempfile::tempdir()?;
@@ -226,6 +244,49 @@ mod tests {
             .try_collect::<Vec<_>>()
             .await?;
         assert_eq!(user_keys, vec!["user"]);
+        Ok(())
+    }
+
+    /// The enabled state machine features reach the export, and importing
+    /// its lines restores them, so a node restored from an export keeps
+    /// them.
+    #[tokio::test]
+    async fn test_export_and_import_keep_features() -> anyhow::Result<()> {
+        let features = BTreeSet::from(["dummy".to_string(), "dummy_feature2".to_string()]);
+
+        let temp_dir = tempfile::tempdir()?;
+        let mut map = LeveledMap::default();
+        map.with_sys_data(|s| *s.features_mut() = features.clone());
+        let builder = DBBuilder::new(temp_dir.path(), "snapshot", Config::default())?;
+        let db = builder
+            .build_from_leveled_map(&mut map, |_| "---1".to_string())
+            .await?;
+
+        let entries = DBExporter::new(&db)
+            .export()
+            .await?
+            .try_collect::<Vec<_>>()
+            .await?;
+        let exported = entries.iter().find_map(|ent| match ent {
+            SMEntry::StateMachineMeta {
+                key: StateMachineMetaKey::Features,
+                value,
+            } => Some(value.clone()),
+            _ => None,
+        });
+        assert_eq!(
+            exported,
+            Some(StateMachineMetaValue::Features(features.clone()))
+        );
+
+        let sys_data = Arc::new(Mutex::new(SysData::default()));
+        let mut importer = SMEntryV002ToV004 {
+            sys_data: sys_data.clone(),
+        };
+        for ent in entries {
+            importer.convert_line(&serde_json::to_string(&ent)?)?;
+        }
+        assert_eq!(sys_data.lock().unwrap().features(), &features);
         Ok(())
     }
 }

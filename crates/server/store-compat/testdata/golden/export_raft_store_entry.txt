@@ -5,6 +5,7 @@ nodes/full: ["state_machine/0",{"Nodes":{"key":1,"value":{"name":"n2","endpoint"
 sm_meta/last_applied: ["state_machine/0",{"StateMachineMeta":{"key":"LastApplied","value":{"LogId":{"leader_id":{"term":3,"node_id":2},"index":7}}}}]
 sm_meta/initialized: ["state_machine/0",{"StateMachineMeta":{"key":"Initialized","value":{"Bool":true}}}]
 sm_meta/last_membership: ["state_machine/0",{"StateMachineMeta":{"key":"LastMembership","value":{"Membership":{"log_id":{"leader_id":{"term":3,"node_id":2},"index":5},"membership":{"configs":[[1,2,3],[3,4,5]],"nodes":{"1":{},"2":{},"3":{},"4":{},"5":{},"6":{}}}}}}}]
+sm_meta/features: ["state_machine/0",{"StateMachineMeta":{"key":"Features","value":{"Features":["dummy","dummy_feature2"]}}}]
 expire: ["state_machine/0",{"Expire":{"key":{"time_ms":1723102900000,"seq":2},"value":{"seq":2,"key":"k"}}}]
 sequences: ["state_machine/0",{"Sequences":{"key":"generic-kv","value":9}}]
 generic_kv/no_meta: ["state_machine/0",{"GenericKV":{"key":"k","value":{"seq":5,"meta":null,"data":[118]}}}]
