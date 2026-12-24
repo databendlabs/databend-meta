@@ -54,6 +54,15 @@ Raft protocol compatibility between meta-server nodes:
 - `1.2.655` 2024-11-11 Introduce on-disk `V004`, using WAL based Raft log storage,
   which is compatible with `V002`. The oldest compatible version is `1.2.288`(`1.2.212~1.2.287` are removed).
 
+- `260312.0.0` 2026-03-12 Change: raft API: a leader answers a `Transaction` that a follower forwards
+  with `AppliedState::KvTransactionReply`, where earlier leaders send `TxnReply`.
+  A follower that cannot decode its leader's reply returns an error to its client,
+  although the leader applied the transaction.
+  Followers before `260312.0.0` cannot decode the new reply,
+  and followers from `260312.0.0` up to, but not including, `261129.0.0` cannot decode the old one.
+  To upgrade a cluster from a version before `260312.0.0`, upgrade to `261129.0.0` or later,
+  the followers first and the leader last.
+
 
 ## On-Disk Data Compatibility
 
