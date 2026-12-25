@@ -311,10 +311,6 @@ mod test_meta_api_errors {
             for wrap in [MetaAPIError::DataError, MetaAPIError::RemoteError] {
                 let error = wrap(MetaDataError::WriteRequestError(error.clone()));
                 assert!(!error.is_retryable());
-                let wire = serde_json::to_string(&error).unwrap();
-                let decoded: MetaAPIError = serde_json::from_str(&wire).unwrap();
-                assert_eq!(decoded, error);
-                assert!(!decoded.is_retryable());
             }
         }
     }

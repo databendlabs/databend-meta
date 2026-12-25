@@ -33,14 +33,12 @@ use std::path::PathBuf;
 use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_grpc_types as gt;
 use databend_meta_proto::protobuf::FILE_DESCRIPTOR_SET;
-use databend_meta_proto::protobuf::RaftReply;
 use databend_meta_proto::protobuf::RaftRequest;
 use databend_meta_proto::testing::schema_lines;
 use databend_meta_raft_config::data_version::DataVersion;
 use databend_meta_raft_types as rft;
 use databend_meta_raft_types::protobuf::RaftJsonReply;
 use databend_meta_raft_types::protobuf::RaftJsonRequest;
-use databend_meta_types::MetaAPIError;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::new_log_id;
@@ -68,7 +66,6 @@ use crate::message::UpsertKVReply;
 use crate::message::forward_error_reply;
 use crate::meta_node::meta_node_status::MetaNodeStatus;
 use crate::meta_node::meta_node_status::RaftLogStatus;
-use crate::util::reply_to_api_result;
 
 fn path(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -376,12 +373,8 @@ fn test_golden_kv_api_reply() {
         &corpus::changes(),
         |r: &UpsertKVReply| kv_api_reply(r.clone()).data,
         |s| {
-            let reply = RaftReply {
-                data: s.to_string(),
-                error: String::new(),
-            };
-            reply_to_api_result::<UpsertKVReply, MetaAPIError>(&reply.data, &reply.error)
-                .map_err(err)
+            let change = serde_json::from_str::<gt::Change>(s).map_err(err)?;
+            Ok(UpsertKVReply::from(change))
         },
     );
 }

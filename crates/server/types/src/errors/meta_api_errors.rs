@@ -25,7 +25,7 @@ use crate::raft_types::Fatal;
 use crate::raft_types::ForwardToLeader;
 
 /// Errors raised when meta-service handling a request.
-#[derive(thiserror::Error, serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum MetaAPIError {
     /// If a request can only be dealt with by a leader, it informs the caller to forward the request to a leader.
     #[error(transparent)]
@@ -101,7 +101,7 @@ impl MetaAPIError {
 }
 
 /// Errors raised when read or write meta data locally.
-#[derive(thiserror::Error, serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum MetaDataError {
     /// Error occurred when writing a raft log.
     #[error(transparent)]
@@ -121,7 +121,7 @@ pub enum MetaDataError {
 }
 
 /// Error occurred when a meta-node reads data.
-#[derive(thiserror::Error, serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 #[error("fail to {action}: {msg}, source: {source}")]
 pub struct MetaDataReadError {
     pub action: String,

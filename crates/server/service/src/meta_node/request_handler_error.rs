@@ -24,7 +24,7 @@ use crate::grpc_helper::GrpcHelper;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
 
 /// The forwarding quota is exhausted or no leader is known.
-#[derive(thiserror::Error, serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 #[error("can not forward any more: {0}")]
 pub struct CanNotForwardError(pub AnyError);
 
@@ -32,7 +32,7 @@ pub struct CanNotForwardError(pub AnyError);
 ///
 /// Contains exactly the errors this method can produce:
 /// forwarding infrastructure failures and business-logic data errors.
-#[derive(thiserror::Error, serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum ForwardRequestError {
     #[error(transparent)]
     CanNotForward(#[from] CanNotForwardError),
@@ -241,56 +241,5 @@ mod tests {
         assert_eq!(write_request_status(forward).code(), Code::Internal);
         let error = ForwardRequestError::CanNotForward(CanNotForwardError(AnyError::error("x")));
         assert_eq!(error.into_status().code(), Code::Internal);
-    }
-
-    /// Verify that serializing `ForwardRequestError` produces JSON
-    /// that an old client can deserialize as `MetaAPIError`.
-    ///
-    /// This matters because `RaftReply` serializes the error as JSON,
-    /// and `reply_to_api_result()` deserializes it as `MetaAPIError`.
-    mod serde_compat {
-        use anyerror::AnyError;
-        use databend_meta_types::MetaAPIError;
-        use databend_meta_types::MetaDataError;
-        use databend_meta_types::MetaDataReadError;
-        use databend_meta_types::MetaNetworkError;
-
-        use super::*;
-
-        fn round_trip(e: &ForwardRequestError) -> MetaAPIError {
-            let json = serde_json::to_string(e).unwrap();
-            serde_json::from_str::<MetaAPIError>(&json).unwrap_or_else(|de_err| {
-                panic!(
-                    "failed to deserialize ForwardRequestError JSON as MetaAPIError:\n  json: {}\n  error: {}",
-                    json, de_err
-                )
-            })
-        }
-
-        #[test]
-        fn test_can_not_forward_compat() {
-            let e =
-                ForwardRequestError::CanNotForward(CanNotForwardError(AnyError::error("quota")));
-            let api_err = round_trip(&e);
-            assert_eq!(api_err.name(), "CanNotForward");
-            assert!(api_err.to_string().contains("quota"), "{}", api_err);
-        }
-
-        #[test]
-        fn test_network_error_compat() {
-            let e = ForwardRequestError::NetworkError(MetaNetworkError::GetNodeAddrError(
-                "no addr".into(),
-            ));
-            let api_err = round_trip(&e);
-            assert_eq!(api_err.name(), "NetworkError");
-        }
-
-        #[test]
-        fn test_data_error_compat() {
-            let read_err = MetaDataReadError::new("read kv", "not found", &io::Error::other("io"));
-            let e = ForwardRequestError::DataError(MetaDataError::ReadError(read_err));
-            let api_err = round_trip(&e);
-            assert_eq!(api_err.name(), "DataError");
-        }
     }
 }
