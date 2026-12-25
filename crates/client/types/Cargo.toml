@@ -8,6 +8,7 @@ edition = { workspace = true }
 
 [dependencies]
 anyerror = { workspace = true }
+databend-meta-client-base = { workspace = true }
 databend-meta-proto = { workspace = true }
 log = { workspace = true }
 map-api = { workspace = true }

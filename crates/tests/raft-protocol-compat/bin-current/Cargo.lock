@@ -955,10 +955,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "databend-meta-client-base"
+version = "261129.1.0"
+dependencies = [
+ "anyerror",
+ "deepsize",
+ "derive_more 2.1.1",
+ "display-more 0.2.7",
+ "map-api",
+ "serde",
+ "state-machine-api",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "databend-meta-client-types"
 version = "261129.1.0"
 dependencies = [
  "anyerror",
+ "databend-meta-client-base",
  "databend-meta-proto",
  "log",
  "map-api",

@@ -15,12 +15,12 @@
 //! Test arrow-grpc API of metasrv
 use std::collections::HashSet;
 
+use databend_meta_client::types::UpsertKV;
+use databend_meta_client::types::normalize_meta::NormalizeMeta;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_types::SeqV;
-use databend_meta_types::UpsertKV;
-use databend_meta_types::normalize_meta::NormalizeMeta;
 use log::debug;
 use log::info;
 use openraft::async_runtime::WatchReceiver;

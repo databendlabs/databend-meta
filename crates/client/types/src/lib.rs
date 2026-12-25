@@ -25,28 +25,26 @@ pub mod errors;
 pub mod proto_ext;
 pub mod raft_types;
 
-// Re-export base types via proto to ensure type compatibility with proto's public API.
-// Proto uses `databend_meta_base` types in its methods; re-exporting through proto
-// guarantees the same concrete types are used by both client-types and proto.
+// The base types are the client's own copies, from `databend-meta-client-base`,
+// not the server's `databend-meta-base`.
 pub use anyerror;
 pub use cluster::NodeInfo;
 pub use cluster::NodeType;
-pub use databend_meta_base::Change;
-pub use databend_meta_base::Endpoint;
-pub use databend_meta_base::InvalidReply;
-pub use databend_meta_base::MetaId;
-pub use databend_meta_base::MetaSpec;
-pub use databend_meta_base::Node;
-pub use databend_meta_base::Operation;
-pub use databend_meta_base::SeqNum;
-pub use databend_meta_base::UpsertKV;
-pub use databend_meta_base::With;
-pub use databend_meta_base::node;
-pub use databend_meta_base::normalize_meta;
-pub use databend_meta_base::time;
-pub use databend_meta_base::time::Interval;
-pub use databend_meta_base::time::Time;
-use databend_meta_proto::databend_meta_base;
+pub use databend_meta_client_base::Change;
+pub use databend_meta_client_base::Endpoint;
+pub use databend_meta_client_base::InvalidReply;
+pub use databend_meta_client_base::MetaId;
+pub use databend_meta_client_base::MetaSpec;
+pub use databend_meta_client_base::Node;
+pub use databend_meta_client_base::Operation;
+pub use databend_meta_client_base::SeqNum;
+pub use databend_meta_client_base::UpsertKV;
+pub use databend_meta_client_base::With;
+pub use databend_meta_client_base::node;
+pub use databend_meta_client_base::normalize_meta;
+pub use databend_meta_client_base::time;
+pub use databend_meta_client_base::time::Interval;
+pub use databend_meta_client_base::time::Time;
 pub use databend_meta_proto::protobuf;
 pub use errors::meta_api_errors::MetaAPIError;
 pub use errors::meta_api_errors::MetaDataError;

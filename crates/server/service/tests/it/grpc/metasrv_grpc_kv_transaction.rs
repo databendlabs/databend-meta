@@ -14,13 +14,13 @@
 
 //! Integration tests for the `KvTransaction` gRPC endpoint.
 
+use databend_meta_client::types::UpsertKV;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_proto::protobuf as pb;
 use databend_meta_proto::protobuf::TxnCondition;
 use databend_meta_proto::protobuf::TxnOp;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_types::SeqV;
-use databend_meta_types::UpsertKV;
 use test_harness::test;
 
 use crate::testing::meta_service_test_harness;

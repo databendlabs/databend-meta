@@ -371,6 +371,26 @@ impl NodeStatus {
     }
 }
 
+/// The upsert of `--key`, `--value` and `--ttl-ms`, or the delete of
+/// `--key`, as the `UpsertKV` type `$t`. The client and the server each have
+/// an `UpsertKV`, with the same constructors: the client sends its own, and
+/// `KvApi` carries the server's, which keeps the serde form of the legacy
+/// request.
+macro_rules! upsert_kv {
+    ($t:ty, $args:expr, $ttl:expr) => {
+        match &$args.value {
+            Some(value) => {
+                let mut upsert = <$t>::update(&$args.key, value.as_bytes());
+                if let Some(ttl) = $ttl {
+                    upsert = upsert.with_ttl(ttl);
+                }
+                upsert
+            }
+            None => <$t>::delete(&$args.key),
+        }
+    };
+}
+
 async fn run_upsert(args: UpsertArgs) -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("WARN")).init();
 
@@ -385,25 +405,18 @@ async fn run_upsert(args: UpsertArgs) -> anyhow::Result<()> {
     )?;
 
     let ttl = args.ttl_ms.map(Duration::from_millis);
-    let upsert = match &args.value {
-        Some(value) => {
-            let mut upsert = UpsertKV::update(&args.key, value.as_bytes());
-            if let Some(ttl) = ttl {
-                upsert = upsert.with_ttl(ttl);
-            }
-            upsert
-        }
-        None => {
-            assert!(args.delete, "clap requires --value without --delete");
-            UpsertKV::delete(&args.key)
-        }
-    };
+    assert!(
+        args.value.is_some() || args.delete,
+        "clap requires --value without --delete"
+    );
 
     match args.via {
         Via::Transaction => {
+            let upsert = upsert_kv!(databend_meta_client::types::UpsertKV, args, ttl);
             client.upsert_kv(upsert).await?;
         }
         Via::KvApi => {
+            let upsert = upsert_kv!(UpsertKV, args, ttl);
             let data = serde_json::to_string(&KvApiRequest::UpsertKV(upsert))?;
             let mut established = client.make_established_client().await?;
             let reply = established

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_proto::databend_meta_base::flexible_timestamp::flexible_timestamp_to_duration;
+use databend_meta_client_base::flexible_timestamp::flexible_timestamp_to_duration;
 
 use crate::MatchSeq;
 use crate::Operation;

@@ -14,11 +14,11 @@
 
 use std::time::Duration;
 
+use databend_meta_client::types::UpsertKV;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_proto::protobuf as pb;
 use databend_meta_proto::protobuf::meta_service_client::MetaServiceClient;
 use databend_meta_runtime_api::TokioRuntime;
-use databend_meta_types::UpsertKV;
 use log::info;
 use pretty_assertions::assert_eq;
 use test_harness::test;
