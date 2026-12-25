@@ -30,7 +30,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyerror::AnyError;
 use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_grpc_types as gt;
 use databend_meta_proto::protobuf::FILE_DESCRIPTOR_SET;
@@ -41,19 +40,9 @@ use databend_meta_raft_config::data_version::DataVersion;
 use databend_meta_raft_types as rft;
 use databend_meta_raft_types::protobuf::RaftJsonReply;
 use databend_meta_raft_types::protobuf::RaftJsonRequest;
-use databend_meta_types::ConnectionError;
-use databend_meta_types::InvalidArgument;
-use databend_meta_types::InvalidReply;
 use databend_meta_types::MetaAPIError;
-use databend_meta_types::MetaDataError;
-use databend_meta_types::MetaDataReadError;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::AppendEntriesRequest;
-use databend_meta_types::raft_types::ChangeMembershipError;
-use databend_meta_types::raft_types::ClientWriteError;
-use databend_meta_types::raft_types::Fatal;
-use databend_meta_types::raft_types::ForwardToLeader;
 use databend_meta_types::raft_types::new_log_id;
 use databend_meta_types::sys_data::SysData;
 use databend_meta_types::testing::corpus;
@@ -76,6 +65,7 @@ use crate::message::ListKVReq;
 use crate::message::MGetKVReq;
 use crate::message::ReadRequest;
 use crate::message::UpsertKVReply;
+use crate::message::forward_error_reply;
 use crate::meta_node::meta_node_status::MetaNodeStatus;
 use crate::meta_node::meta_node_status::RaftLogStatus;
 use crate::util::reply_to_api_result;
@@ -285,84 +275,13 @@ fn test_golden_forward_response_legacy_txn_reply() {
     );
 }
 
-fn meta_api_errors() -> Cases<MetaAPIError> {
-    // A source that is an `AnyError` keeps `typ` empty, so no case depends on
-    // the compiler's spelling of a type name.
-    let source = || AnyError::error("source");
-    let leader = ForwardToLeader::new(1, openraft::EmptyNode {});
-    let learner = openraft::error::LearnerNotFound { node_id: 5 };
-
-    let data_errors = [
-        ("write", MetaDataError::WriteError(Fatal::Stopped)),
-        (
-            "write_request",
-            MetaDataError::WriteRequestError(ClientWriteError::ForwardToLeader(leader.clone())),
-        ),
-        (
-            "change_membership",
-            MetaDataError::ChangeMembershipError(ChangeMembershipError::LearnerNotFound(learner)),
-        ),
-        (
-            "read",
-            MetaDataError::ReadError(MetaDataReadError::new("read kv", "not found", &source())),
-        ),
-    ];
-    let network_errors = [
-        (
-            "connection",
-            ConnectionError::new(source(), "connect").into(),
-        ),
-        (
-            "get_node_addr",
-            MetaNetworkError::GetNodeAddrError(s("no addr")),
-        ),
-        ("dns_parse", MetaNetworkError::DnsParseError(s("bad dns"))),
-        ("tls_config", MetaNetworkError::TLSConfigError(source())),
-        (
-            "bad_address_format",
-            MetaNetworkError::BadAddressFormat(source()),
-        ),
-        (
-            "invalid_argument",
-            InvalidArgument::new(source(), "arg").into(),
-        ),
-        (
-            "invalid_reply",
-            InvalidReply::new("reply", &source()).into(),
-        ),
-    ];
-
-    let mut cases = vec![
-        (
-            s("forward_to_leader/known"),
-            MetaAPIError::ForwardToLeader(leader),
-        ),
-        (
-            s("forward_to_leader/unknown"),
-            MetaAPIError::ForwardToLeader(ForwardToLeader::empty()),
-        ),
-        (s("can_not_forward"), MetaAPIError::CanNotForward(source())),
-        (
-            s("remote_error"),
-            MetaAPIError::RemoteError(MetaDataError::WriteError(Fatal::Panicked)),
-        ),
-    ];
-    for (n, e) in data_errors {
-        cases.push((format!("data_error/{n}"), MetaAPIError::DataError(e)));
-    }
-    for (n, e) in network_errors {
-        cases.push((format!("network_error/{n}"), MetaAPIError::NetworkError(e)));
-    }
-    cases
-}
-
 /// The leader's `Forward` error as `RaftJsonReply.error`.
 #[test]
 fn test_golden_forward_error() {
     golden::check(
         path("raft_forward_error.txt"),
-        &meta_api_errors(),
-        |e| RaftJsonReply::err(e).error,
+        &corpus::meta_api_errors(),
+        |e| forward_error_reply(e.clone()).error,
         |s| {
             let reply = RaftJsonReply {
                 data: String::new(),
@@ -461,7 +380,8 @@ fn test_golden_kv_api_reply() {
                 data: s.to_string(),
                 error: String::new(),
             };
-            reply_to_api_result::<UpsertKVReply>(&reply.data, &reply.error).map_err(err)
+            reply_to_api_result::<UpsertKVReply, MetaAPIError>(&reply.data, &reply.error)
+                .map_err(err)
         },
     );
 }

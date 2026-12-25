@@ -78,9 +78,9 @@ impl MetaNetworkError {
 #[derive(Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[error("ConnectionError: {msg} source: {source}")]
 pub struct ConnectionError {
-    msg: String,
+    pub msg: String,
     #[source]
-    source: AnyError,
+    pub source: AnyError,
 }
 
 impl ConnectionError {
@@ -99,9 +99,9 @@ impl ConnectionError {
 #[derive(Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[error("InvalidArgument: {msg} source: {source}")]
 pub struct InvalidArgument {
-    msg: String,
+    pub msg: String,
     #[source]
-    source: AnyError,
+    pub source: AnyError,
 }
 
 impl InvalidArgument {

@@ -70,6 +70,7 @@ use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ReadRequest;
+use crate::message::forward_error_reply;
 use crate::message::refuse_forwarded_write;
 use crate::meta_service::MetaNode;
 use crate::metrics::raft_metrics;
@@ -350,7 +351,7 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
             if let ForwardRequestBody::Write(entry) = &forward_req.body {
                 if let Err(e) = refuse_forwarded_write(entry) {
                     let api_err = MetaAPIError::from(MetaNetworkError::from(e));
-                    return Ok(Response::new(RaftJsonReply::err(&api_err)));
+                    return Ok(Response::new(forward_error_reply(api_err)));
                 }
             }
 
@@ -362,10 +363,7 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
 
             let reply = match res {
                 Ok(resp) => RaftJsonReply::from(resp),
-                Err(e) => {
-                    let api_err: MetaAPIError = e.into();
-                    RaftJsonReply::err(&api_err)
-                }
+                Err(e) => forward_error_reply(e.into()),
             };
 
             Ok(Response::new(reply))

@@ -22,9 +22,9 @@ use serde::Serialize;
 
 #[derive(thiserror::Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct InvalidReply {
-    msg: String,
+    pub msg: String,
     #[source]
-    source: AnyError,
+    pub source: AnyError,
 }
 
 impl InvalidReply {
