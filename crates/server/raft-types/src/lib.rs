@@ -31,8 +31,10 @@
 //!
 //! openraft's own request wrappers keep openraft's serde: the legacy
 //! `AppendEntries` request is openraft's `AppendEntriesRequest` over
-//! [`JsonTypeConfig`], whose log entries hold this crate's [`LogEntry`]. So do
-//! openraft's errors in the `Forward` error, [`MetaAPIError`].
+//! [`JsonTypeConfig`], whose log entries hold this crate's [`LogEntry`]. The
+//! `Forward` error, [`MetaAPIError`], holds copies of openraft's errors instead,
+//! except the `StorageError` of [`Fatal::StorageError`], whose fields openraft
+//! keeps private.
 //!
 //! The types have no name prefix. Use them through a module alias, such as
 //! `use databend_meta_raft_types as rft;` and `rft::SysData`.
@@ -51,6 +53,7 @@ mod membership;
 mod meta_api_error;
 mod meta_spec;
 mod node;
+mod openraft_error;
 mod proto_ext;
 mod seq_v;
 mod sys_data;
@@ -91,6 +94,20 @@ pub use meta_spec::Interval;
 pub use meta_spec::MetaSpec;
 pub use node::Endpoint;
 pub use node::Node;
+pub use openraft_error::ChangeMembershipError;
+pub use openraft_error::ClientWriteError;
+pub use openraft_error::EmptyMembership;
+pub use openraft_error::Fatal;
+pub use openraft_error::ForwardReason;
+pub use openraft_error::ForwardToLeader;
+pub use openraft_error::InProgress;
+pub use openraft_error::LearnerNotFound;
+pub use openraft_error::NodeMetadataChanged;
+pub use openraft_error::PreconditionFailed;
+pub use openraft_error::UncommittedLeaderLog;
+pub use openraft_error::UnprovenReadWriteIntersection;
+pub use openraft_error::UnsupportedMembershipTransition;
+pub use openraft_error::WriteVoterWithoutReceiveLogs;
 pub use seq_v::SeqV;
 pub use sys_data::SysData;
 pub use txn_reply::KvTransactionReply;
