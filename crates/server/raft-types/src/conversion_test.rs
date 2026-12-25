@@ -73,6 +73,7 @@ fn test_converts_without_loss() {
     check::<_, rft::LogEntry>("log_entry", corpus::log_entries());
 
     check::<_, rft::KvTransactionReply>("kv_transaction_reply", corpus::kv_transaction_replies());
+    check::<_, rft::MetaAPIError>("meta_api_error", corpus::meta_api_errors());
 
     for (name, v) in corpus::applied_states() {
         let got = AppliedState::try_from(rft::AppliedState::from(v.clone()));

@@ -20,8 +20,8 @@
 //! module alias, such as `rpb::LogEntry`.
 //!
 //! The rest are the types meta nodes send each other as JSON:
-//! the `Forward` request and reply, the forwarded `KvReadV1` request, the
-//! legacy `AppendEntries` request, and `Commit.sys_data` of
+//! the `Forward` request, reply and error, the forwarded `KvReadV1` request,
+//! the legacy `AppendEntries` request, and `Commit.sys_data` of
 //! `InstallSnapshotV004`.
 //!
 //! Each type here copies the serde shape of the in-memory type it stands for:
@@ -31,7 +31,8 @@
 //!
 //! openraft's own request wrappers keep openraft's serde: the legacy
 //! `AppendEntries` request is openraft's `AppendEntriesRequest` over
-//! [`JsonTypeConfig`], whose log entries hold this crate's [`LogEntry`].
+//! [`JsonTypeConfig`], whose log entries hold this crate's [`LogEntry`]. So do
+//! openraft's errors in the `Forward` error, [`MetaAPIError`].
 //!
 //! The types have no name prefix. Use them through a module alias, such as
 //! `use databend_meta_raft_types as rft;` and `rft::SysData`.
@@ -47,6 +48,7 @@ mod log_entry;
 mod log_id;
 mod match_seq;
 mod membership;
+mod meta_api_error;
 mod meta_spec;
 mod node;
 mod proto_ext;
@@ -78,6 +80,13 @@ pub use match_seq::MatchSeq;
 pub use membership::EmptyNode;
 pub use membership::Membership;
 pub use membership::StoredMembership;
+pub use meta_api_error::ConnectionError;
+pub use meta_api_error::InvalidArgument;
+pub use meta_api_error::InvalidReply;
+pub use meta_api_error::MetaAPIError;
+pub use meta_api_error::MetaDataError;
+pub use meta_api_error::MetaDataReadError;
+pub use meta_api_error::MetaNetworkError;
 pub use meta_spec::Interval;
 pub use meta_spec::MetaSpec;
 pub use node::Endpoint;

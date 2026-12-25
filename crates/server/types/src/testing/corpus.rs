@@ -22,14 +22,22 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use anyerror::AnyError;
 use state_machine_api::KVMeta;
 
 use crate::AppliedState;
 use crate::Change;
 use crate::Cmd;
+use crate::ConnectionError;
 use crate::Endpoint;
+use crate::InvalidArgument;
+use crate::InvalidReply;
 use crate::LogEntry;
 use crate::MatchSeq;
+use crate::MetaAPIError;
+use crate::MetaDataError;
+use crate::MetaDataReadError;
+use crate::MetaNetworkError;
 use crate::MetaSpec;
 use crate::Node;
 use crate::Operation;
@@ -40,8 +48,12 @@ use crate::kv_transaction::CompareOperator;
 use crate::kv_transaction::Operand;
 use crate::kv_transaction::Predicate;
 use crate::kv_transaction::operation;
+use crate::raft_types::ChangeMembershipError;
+use crate::raft_types::ClientWriteError;
 use crate::raft_types::Entry;
 use crate::raft_types::EntryPayload;
+use crate::raft_types::Fatal;
+use crate::raft_types::ForwardToLeader;
 use crate::raft_types::LogId;
 use crate::raft_types::Membership;
 use crate::raft_types::StoredMembership;
@@ -797,6 +809,107 @@ pub fn entries() -> Cases<Entry> {
         entry(3, EntryPayload::Normal(e))
     }));
     cases
+}
+
+/// The errors a leader returns for a forwarded request: every variant of
+/// [`MetaAPIError`], [`MetaDataError`] and [`MetaNetworkError`].
+pub fn meta_api_errors() -> Cases<MetaAPIError> {
+    // A source that is an `AnyError` keeps `typ` empty, so no case depends on
+    // the compiler's spelling of a type name.
+    let source = || AnyError::error("source");
+    let leader = ForwardToLeader::new(1, openraft::EmptyNode {});
+    let learner = openraft::error::LearnerNotFound { node_id: 5 };
+
+    let data_errors = [
+        ("write", MetaDataError::WriteError(Fatal::Stopped)),
+        (
+            "write_request",
+            MetaDataError::WriteRequestError(ClientWriteError::ForwardToLeader(leader.clone())),
+        ),
+        (
+            "change_membership",
+            MetaDataError::ChangeMembershipError(ChangeMembershipError::LearnerNotFound(learner)),
+        ),
+        (
+            "read",
+            MetaDataError::ReadError(MetaDataReadError::new("read kv", "not found", &source())),
+        ),
+    ];
+    let network_errors = [
+        (
+            "connection",
+            ConnectionError::new(source(), "connect").into(),
+        ),
+        (
+            "get_node_addr",
+            MetaNetworkError::GetNodeAddrError(s("no addr")),
+        ),
+        ("dns_parse", MetaNetworkError::DnsParseError(s("bad dns"))),
+        ("tls_config", MetaNetworkError::TLSConfigError(source())),
+        (
+            "bad_address_format",
+            MetaNetworkError::BadAddressFormat(source()),
+        ),
+        (
+            "invalid_argument",
+            InvalidArgument::new(source(), "arg").into(),
+        ),
+        (
+            "invalid_reply",
+            InvalidReply::new("reply", &source()).into(),
+        ),
+    ];
+
+    let mut cases = vec![
+        (
+            s("forward_to_leader/known"),
+            MetaAPIError::ForwardToLeader(leader),
+        ),
+        (
+            s("forward_to_leader/unknown"),
+            MetaAPIError::ForwardToLeader(ForwardToLeader::empty()),
+        ),
+        (s("can_not_forward"), MetaAPIError::CanNotForward(source())),
+        (
+            s("remote_error"),
+            MetaAPIError::RemoteError(MetaDataError::WriteError(Fatal::Panicked)),
+        ),
+    ];
+    for (n, e) in data_errors {
+        cases.push((format!("data_error/{n}"), MetaAPIError::DataError(e)));
+    }
+    for (n, e) in network_errors {
+        cases.push((format!("network_error/{n}"), MetaAPIError::NetworkError(e)));
+    }
+    cases
+}
+
+/// Does nothing at run time, like [`covers_every_variant`], for the variants
+/// that [`meta_api_errors`] covers.
+#[allow(dead_code)]
+fn covers_every_error_variant(api: &MetaAPIError, data: &MetaDataError, net: &MetaNetworkError) {
+    match api {
+        MetaAPIError::ForwardToLeader(_)
+        | MetaAPIError::CanNotForward(_)
+        | MetaAPIError::NetworkError(_)
+        | MetaAPIError::DataError(_)
+        | MetaAPIError::RemoteError(_) => {}
+    }
+    match data {
+        MetaDataError::WriteError(_)
+        | MetaDataError::WriteRequestError(_)
+        | MetaDataError::ChangeMembershipError(_)
+        | MetaDataError::ReadError(_) => {}
+    }
+    match net {
+        MetaNetworkError::ConnectionError(_)
+        | MetaNetworkError::GetNodeAddrError(_)
+        | MetaNetworkError::DnsParseError(_)
+        | MetaNetworkError::TLSConfigError(_)
+        | MetaNetworkError::BadAddressFormat(_)
+        | MetaNetworkError::InvalidArgument(_)
+        | MetaNetworkError::InvalidReply(_) => {}
+    }
 }
 
 /// Does nothing at run time. It stops compiling when one of these enums gains

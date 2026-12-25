@@ -357,9 +357,15 @@ impl From<LegacyTxnReply> for rft::TxnReply {
 impl ForwardResponse {
     /// Decode the leader's reply to `RaftService.Forward`.
     pub fn from_raft_reply(reply: RaftJsonReply) -> Result<Self, MetaAPIError> {
-        let resp: rft::ForwardResponse = reply_to_api_result(&reply.data, &reply.error)?;
+        let resp: rft::ForwardResponse =
+            reply_to_api_result::<_, rft::MetaAPIError>(&reply.data, &reply.error)?;
         Ok(resp.into())
     }
+}
+
+/// Encode the leader's reply to `RaftService.Forward` that carries error `e`.
+pub fn forward_error_reply(e: MetaAPIError) -> RaftJsonReply {
+    RaftJsonReply::err(&rft::MetaAPIError::from(e))
 }
 
 impl From<ForwardResponse> for RaftJsonReply {

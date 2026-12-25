@@ -124,10 +124,10 @@ pub enum MetaDataError {
 #[derive(thiserror::Error, serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[error("fail to {action}: {msg}, source: {source}")]
 pub struct MetaDataReadError {
-    action: String,
-    msg: String,
+    pub action: String,
+    pub msg: String,
     #[source]
-    source: AnyError,
+    pub source: AnyError,
 }
 
 impl MetaDataReadError {

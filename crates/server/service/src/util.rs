@@ -17,24 +17,24 @@ use databend_meta_types::MetaAPIError;
 use log::debug;
 use serde::de::DeserializeOwned;
 
-/// Deserialize a `RaftReply` into a result type.
-///
-/// If `msg.data` is non-empty, deserialize it as `T`.
-/// Otherwise, deserialize `msg.error` as `MetaAPIError`.
 /// Decode the JSON that a reply carries, such as a `RaftJsonReply` of
-/// `RaftService` or a `RaftReply` of `MetaService`: `data` if it is not empty,
-/// otherwise `error`.
-pub fn reply_to_api_result<T>(data: &str, error: &str) -> Result<T, MetaAPIError>
-where T: DeserializeOwned {
+/// `RaftService` or a `RaftReply` of `MetaService`: `data` as `T` if it is not
+/// empty, otherwise `error` as `E`, the type that the reply's format encodes a
+/// `MetaAPIError` as.
+pub fn reply_to_api_result<T, E>(data: &str, error: &str) -> Result<T, MetaAPIError>
+where
+    T: DeserializeOwned,
+    E: DeserializeOwned + Into<MetaAPIError>,
+{
     if !data.is_empty() {
         let res: T = serde_json::from_str(data)
             .map_err(|e| InvalidReply::new("can not decode RaftReply.data", &e))?;
         Ok(res)
     } else {
-        let err: MetaAPIError = serde_json::from_str(error)
+        let err: E = serde_json::from_str(error)
             .map_err(|e| InvalidReply::new("can not decode RaftReply.error", &e))?;
 
-        Err(err)
+        Err(err.into())
     }
 }
 

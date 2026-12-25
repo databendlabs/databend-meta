@@ -46,20 +46,21 @@ the raft JSON types.
   Package `meta`, so the RPC paths stay `/meta.RaftService/*`.
 - **Protobuf in code:** `databend_meta_raft_types::protobuf`, used as `rpb::`.
   Its conversions are in `src/proto_ext/`.
-- **JSON (`rft::`):** the `Forward` request and reply, the forwarded
+- **JSON (`rft::`):** the `Forward` request, reply and error, the forwarded
   `KvReadV1`, the legacy `AppendEntries` request, and `Commit.sys_data` of
   `InstallSnapshotV004`. The `Forward` reply also decodes
   `AppliedState::TxnReply`, which leaders before 260312.0.0 send for a
   transaction, and which this version never sends.
-- **Exceptions:** two parts of the raft JSON still carry the serde of types
-  defined outside `raft-types`, so a change to those types changes the format
+- **Exceptions:** two parts of the raft JSON keep openraft's serde for
+  openraft's own types, so an upgrade of openraft can change the format
   without an edit to `raft-types`:
-  - The `Forward` error reply is the JSON of `MetaAPIError` of
-    `databend-meta-types`. `raft_forward_error.txt` pins it.
   - The legacy `AppendEntries` and `Vote` RPCs, and `InstallSnapshotV003`, keep
-    openraft's serde for openraft's own request, reply, vote and error types.
-    The `raft_legacy_*.txt` golden files pin those of `AppendEntries` and
-    `Vote`; no golden file pins `InstallSnapshotV003`.
+    it for openraft's request, reply, vote and error types. The
+    `raft_legacy_*.txt` golden files pin those of `AppendEntries` and `Vote`;
+    no golden file pins `InstallSnapshotV003`.
+  - The `Forward` error keeps it for the openraft errors it carries:
+    `ForwardToLeader`, `Fatal`, `ClientWriteError` and
+    `ChangeMembershipError`. `raft_forward_error.txt` pins them.
 - **Glue code:** `crates/server/service/src/` in `message.rs`, `network.rs`,
   `meta_service/raft_service_impl.rs` and `grpc_helper.rs`.
 - **Pinned by:**
