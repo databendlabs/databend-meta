@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_base::normalize_meta::NormalizeMeta;
 use state_machine_api::SeqV;
 
 use crate::protobuf as pb;
@@ -50,8 +49,13 @@ impl From<(String, SeqV)> for StreamItem {
     }
 }
 
-impl NormalizeMeta for pb::StreamItem {
-    fn without_proposed_at(mut self) -> Self {
+/// The test helpers that `NormalizeMeta` of the base crates provides for the
+/// in-memory types. This crate depends on neither base crate, so they are
+/// inherent methods here.
+impl pb::StreamItem {
+    /// Erases `proposed_at_ms` from the meta of the value, then
+    /// [`normalize`](Self::normalize)s.
+    pub fn without_proposed_at(mut self) -> Self {
         if let Some(ref mut value) = self.value {
             if let Some(ref mut meta) = value.meta {
                 meta.proposed_at_ms = None;
@@ -60,7 +64,8 @@ impl NormalizeMeta for pb::StreamItem {
         self.normalize()
     }
 
-    fn normalize(mut self) -> Self {
+    /// Removes the meta of the value if every field of it is at its default.
+    pub fn normalize(mut self) -> Self {
         if let Some(ref mut value) = self.value {
             if value.meta == Some(Default::default()) {
                 value.meta = None;

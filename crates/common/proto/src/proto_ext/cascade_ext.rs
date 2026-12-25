@@ -18,10 +18,10 @@
 use std::fmt;
 use std::time::Duration;
 
-use databend_meta_base::flexible_timestamp::flexible_timestamp_to_duration;
 use display_more::DisplayOptionExt;
 use display_more::DisplayUnixTimeStampExt;
 
+use crate::flexible_timestamp::flexible_timestamp_to_duration;
 use crate::protobuf as pb;
 
 impl pb::KeyLookup {

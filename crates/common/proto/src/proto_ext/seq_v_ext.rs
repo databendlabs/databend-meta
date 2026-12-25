@@ -14,13 +14,13 @@
 
 use std::time::Duration;
 
-use databend_meta_base::flexible_timestamp::flexible_timestamp_to_duration;
 use map_api::match_seq::MatchSeq;
 use map_api::match_seq::MatchSeqExt;
 use map_api::match_seq::errors::ConflictSeq;
 use state_machine_api::KVMeta;
 use state_machine_api::SeqV;
 
+use crate::flexible_timestamp::flexible_timestamp_to_duration;
 use crate::protobuf as pb;
 
 impl From<KVMeta> for pb::KvMeta {

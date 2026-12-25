@@ -28,7 +28,6 @@ use databend_meta_client::types::With;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_proto::protobuf as pb;
 use databend_meta_runtime_api::TokioRuntime;
-use databend_meta_types::normalize_meta::NormalizeMeta;
 use futures::TryStreamExt;
 use futures::stream::StreamExt;
 use log::info;
@@ -210,7 +209,11 @@ async fn test_streamed_list(
         .request(Streamed(ListKVReq { prefix: s("c") }))
         .await?;
 
-    let got = strm.map_err(|e| e.to_string()).collect::<Vec<_>>().await;
+    let got = strm
+        .map_ok(pb::StreamItem::without_proposed_at)
+        .map_err(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .await;
     assert_eq!(
         vec![
             Ok(pb::StreamItem::new(s("c"), Some(pb::SeqV::new(2, b("c"))))),
@@ -223,7 +226,7 @@ async fn test_streamed_list(
                 Some(pb::SeqV::new(4, b("c2")))
             )),
         ],
-        got.without_proposed_at()
+        got
     );
     Ok(())
 }

@@ -52,7 +52,6 @@ use databend_meta_snapshot_store::MetaSnapshotId;
 use databend_meta_snapshot_store::SnapshotStore;
 use databend_meta_types::Endpoint;
 use databend_meta_types::MatchSeq;
-use databend_meta_types::normalize_meta::NormalizeMeta;
 use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::StoredMembership;
 use databend_meta_types::raft_types::TypeConfig;

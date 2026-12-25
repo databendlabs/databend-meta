@@ -1083,7 +1083,6 @@ dependencies = [
 name = "databend-meta-proto"
 version = "261129.1.0"
 dependencies = [
- "databend-meta-base",
  "derive_more 2.1.1",
  "display-more 0.2.7",
  "map-api",

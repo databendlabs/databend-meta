@@ -15,7 +15,6 @@
 use std::fmt;
 use std::time::Duration;
 
-use databend_meta_base::normalize_meta::NormalizeMeta;
 use display_more::DisplayOptionExt;
 
 use crate::protobuf as pb;
@@ -80,8 +79,13 @@ impl fmt::Display for pb::Event {
     }
 }
 
-impl NormalizeMeta for pb::Event {
-    fn without_proposed_at(mut self) -> Self {
+/// The test helpers that `NormalizeMeta` of the base crates provides for the
+/// in-memory types. This crate depends on neither base crate, so they are
+/// inherent methods here.
+impl pb::Event {
+    /// Erases `proposed_at_ms` from the metas of `prev` and `current`, then
+    /// [`normalize`](Self::normalize)s.
+    pub fn without_proposed_at(mut self) -> Self {
         if let Some(ref mut prev) = self.prev {
             if let Some(ref mut meta) = prev.meta {
                 meta.proposed_at_ms = None;
@@ -95,7 +99,9 @@ impl NormalizeMeta for pb::Event {
         self.normalize()
     }
 
-    fn normalize(mut self) -> Self {
+    /// Removes the meta of `prev` and of `current` if every field of it is at
+    /// its default.
+    pub fn normalize(mut self) -> Self {
         if let Some(ref mut prev) = self.prev {
             if prev.meta == Some(Default::default()) {
                 prev.meta = None;
