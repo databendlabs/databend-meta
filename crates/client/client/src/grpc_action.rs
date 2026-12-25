@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::convert::TryInto;
 use std::fmt;
 use std::fmt::Debug;
 
@@ -74,7 +73,6 @@ pub type GetKVReply = Option<SeqV<Vec<u8>>>;
 pub type MGetKVReply = Vec<Option<SeqV<Vec<u8>>>>;
 pub type ListKVReply = Vec<(String, SeqV<Vec<u8>>)>;
 use log::debug;
-use tonic::Request;
 use tonic::codegen::BoxStream;
 
 use crate::InitFlag;
@@ -103,51 +101,6 @@ use crate::types::pb::WatchResponse;
 /// Bind a request type to its corresponding response type.
 pub trait RequestFor: fmt::Debug {
     type Reply;
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, derive_more::From)]
-pub enum MetaGrpcReq {
-    UpsertKV(UpsertKV),
-}
-
-impl TryInto<MetaGrpcReq> for Request<RaftRequest> {
-    type Error = tonic::Status;
-
-    fn try_into(self) -> Result<MetaGrpcReq, Self::Error> {
-        let raft_request = self.into_inner();
-
-        let json_str = raft_request.data.as_str();
-        let req = serde_json::from_str::<MetaGrpcReq>(json_str)
-            .map_err(|e| tonic::Status::internal(e.to_string()))?;
-        Ok(req)
-    }
-}
-
-impl From<MetaGrpcReq> for RaftRequest {
-    fn from(v: MetaGrpcReq) -> Self {
-        let raft_request = GrpcHelper::encode_raft_request(&v).expect("fail to serialize");
-
-        debug!(
-            req :? =(&raft_request);
-            "build raft_request"
-        );
-
-        raft_request
-    }
-}
-
-impl MetaGrpcReq {
-    pub fn to_raft_request(&self) -> Result<RaftRequest, InvalidArgument> {
-        let raft_request = GrpcHelper::encode_raft_request(self)
-            .map_err(|e| InvalidArgument::new(e, "fail to encode request"))?;
-
-        debug!(
-            req :? =(&raft_request);
-            "build raft_request"
-        );
-
-        Ok(raft_request)
-    }
 }
 
 #[derive(

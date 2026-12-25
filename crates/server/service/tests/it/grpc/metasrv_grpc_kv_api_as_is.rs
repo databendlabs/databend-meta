@@ -23,9 +23,10 @@ use std::time::Duration;
 use databend_meta::message::ForwardRequest;
 use databend_meta::message::ForwardRequestBody;
 use databend_meta::message::ForwardResponse;
+use databend_meta::protobuf::RaftRequest;
 use databend_meta::raft_client::connect_raft_service;
 use databend_meta::raft_transport::RaftPeerTarget;
-use databend_meta_client::MetaGrpcReq;
+use databend_meta_grpc_types::KvApiRequest;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
@@ -84,8 +85,10 @@ async fn test_as_is_is_refused() -> anyhow::Result<()> {
         let client = make_grpc_client::<TokioRuntime>(vec![addr.clone()])?;
         let mut established = client.make_established_client().await?;
 
-        let req = MetaGrpcReq::UpsertKV(as_is("k")).to_raft_request()?;
-        let status = established.kv_api(req).await.unwrap_err();
+        // The request of the clients before 1.2.823, which sent upserts
+        // through `KvApi`.
+        let data = serde_json::to_string(&KvApiRequest::UpsertKV(as_is("k").into()))?;
+        let status = established.kv_api(RaftRequest { data }).await.unwrap_err();
         assert_eq!(status.code(), Code::InvalidArgument, "{addr}: {status}");
     }
 

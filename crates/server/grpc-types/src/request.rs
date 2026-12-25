@@ -16,7 +16,8 @@ use crate::UpsertKV;
 
 /// `RaftRequest.data` of the legacy `MetaService.KvApi`.
 ///
-/// Copies the serde shape of `databend_meta_client::MetaGrpcReq`.
+/// Keeps the serde shape of the `MetaGrpcReq` of clients before 1.2.823,
+/// which sent upserts through it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum KvApiRequest {
     UpsertKV(UpsertKV),

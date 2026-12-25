@@ -51,7 +51,6 @@ pub use grpc_action::ListKVReq;
 pub use grpc_action::MGetKVReply;
 pub use grpc_action::MGetKVReq;
 pub use grpc_action::MetaGrpcReadReq;
-pub use grpc_action::MetaGrpcReq;
 pub use grpc_action::RequestFor;
 pub use grpc_action::StreamedGetMany;
 pub use grpc_action::UpsertKVReply;

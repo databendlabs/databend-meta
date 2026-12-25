@@ -32,9 +32,7 @@ use std::path::PathBuf;
 
 use anyerror::AnyError;
 use databend_meta_client::MetaGrpcReadReq;
-use databend_meta_client::MetaGrpcReq;
 use databend_meta_grpc_types as gt;
-use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_proto::protobuf::FILE_DESCRIPTOR_SET;
 use databend_meta_proto::protobuf::RaftReply;
 use databend_meta_proto::protobuf::RaftRequest;
@@ -77,6 +75,7 @@ use crate::message::LegacyTxnReply;
 use crate::message::ListKVReq;
 use crate::message::MGetKVReq;
 use crate::message::ReadRequest;
+use crate::message::UpsertKVReply;
 use crate::meta_node::meta_node_status::MetaNodeStatus;
 use crate::meta_node::meta_node_status::RaftLogStatus;
 use crate::util::reply_to_api_result;
@@ -426,31 +425,31 @@ fn test_golden_legacy_append_entries_request() {
     );
 }
 
-/// The legacy `KvApi` request: `RaftRequest.data` of a client's upsert,
-/// encoded by the client and decoded by the server.
+/// The legacy `KvApi` request: `RaftRequest.data` of an upsert, as clients
+/// before 1.2.823 sent it, decoded by the server.
 #[test]
 fn test_golden_kv_api_request() {
-    let cases: Cases<MetaGrpcReq> = corpus::upsert_kvs()
+    let cases: Cases<databend_meta_types::UpsertKV> = corpus::upsert_kvs()
         .into_iter()
-        .map(|(n, u)| (format!("upsert_kv/{n}"), MetaGrpcReq::UpsertKV(u)))
+        .map(|(n, u)| (format!("upsert_kv/{n}"), u))
         .collect();
 
     golden::check(
         path("grpc_kv_api_request.txt"),
         &cases,
-        |r| r.to_raft_request().unwrap().data,
+        |u| serde_json::to_string(&gt::KvApiRequest::UpsertKV(u.clone().into())).unwrap(),
         |s| {
             let req = RaftRequest {
                 data: s.to_string(),
             };
             let gt::KvApiRequest::UpsertKV(upsert) = parse_kv_api_request(req).map_err(err)?;
-            Ok(MetaGrpcReq::UpsertKV(upsert.into()))
+            Ok(upsert.into())
         },
     );
 }
 
 /// The legacy `KvApi` reply: `RaftReply.data` of an upsert, encoded by the
-/// server and decoded by the client.
+/// server, as clients before 1.2.823 decode it.
 #[test]
 fn test_golden_kv_api_reply() {
     golden::check(

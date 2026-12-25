@@ -22,7 +22,6 @@
 use std::fmt::Debug;
 
 use databend_meta_client::MetaGrpcReadReq;
-use databend_meta_client::MetaGrpcReq;
 use databend_meta_types::testing::corpus;
 use databend_meta_types::testing::corpus::Cases;
 use serde::Serialize;
@@ -63,29 +62,13 @@ fn test_same_encoding_as_the_in_memory_types() {
     check::<_, gt::UpsertKV>("upsert_kv", corpus::upsert_kvs());
 }
 
-/// The client's request enums are not the in-memory types of the server, so
+/// The client's read request enum is not an in-memory type of the server, so
 /// `check()` does not apply: a request is built both ways from the same
-/// payload, and decoded back to it.
+/// payload, and decoded back to it. The legacy `KvApi` request has no client
+/// type: no client of this version sends it, and `grpc_kv_api_request.txt`
+/// pins what older ones sent.
 #[test]
 fn test_requests_same_encoding_as_the_client() {
-    for (name, upsert) in corpus::upsert_kvs() {
-        let want = serde_json::to_string(&MetaGrpcReq::UpsertKV(upsert.clone())).unwrap();
-
-        let got = gt::KvApiRequest::UpsertKV(upsert.clone().into());
-        assert_eq!(
-            want,
-            serde_json::to_string(&got).unwrap(),
-            "kv_api/{name}: json encoding"
-        );
-
-        let gt::KvApiRequest::UpsertKV(decoded) = serde_json::from_str(&want).unwrap();
-        assert_eq!(
-            upsert,
-            databend_meta_types::UpsertKV::from(decoded),
-            "kv_api/{name}: json decoding"
-        );
-    }
-
     let reads = [
         (
             MetaGrpcReadReq::GetKV(databend_meta_client::GetKVReq { key: "k".into() }),

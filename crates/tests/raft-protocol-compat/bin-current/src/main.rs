@@ -38,7 +38,6 @@ use databend_meta_client::ListKVReq;
 use databend_meta_client::MGetKVReq;
 use databend_meta_client::MetaGrpcClient;
 use databend_meta_client::MetaGrpcReadReq;
-use databend_meta_client::MetaGrpcReq;
 use databend_meta_client::kvapi::KvApiExt;
 use databend_meta_runtime_api::RuntimeApi;
 use databend_meta_runtime_api::TokioRuntime;
@@ -159,6 +158,13 @@ enum Via {
     KvApi,
     /// `KvTransaction` (since 260312.0.0), logged as `Cmd::KvTransaction`.
     KvTransaction,
+}
+
+/// `RaftRequest.data` of the legacy `KvApi`, as the clients before 1.2.823,
+/// which sent upserts through it, encode it.
+#[derive(Serialize)]
+enum KvApiRequest {
+    UpsertKV(UpsertKV),
 }
 
 #[derive(Parser)]
@@ -398,9 +404,12 @@ async fn run_upsert(args: UpsertArgs) -> anyhow::Result<()> {
             client.upsert_kv(upsert).await?;
         }
         Via::KvApi => {
-            let req = MetaGrpcReq::UpsertKV(upsert).to_raft_request()?;
+            let data = serde_json::to_string(&KvApiRequest::UpsertKV(upsert))?;
             let mut established = client.make_established_client().await?;
-            let reply = established.kv_api(req).await?.into_inner();
+            let reply = established
+                .kv_api(pb::RaftRequest { data })
+                .await?
+                .into_inner();
             anyhow::ensure!(reply.error.is_empty(), "kv_api: {}", reply.error);
         }
         Via::KvTransaction => {
