@@ -22,19 +22,18 @@
 
 use anyerror::AnyError;
 use databend_meta_grpc_types as gt;
-use databend_meta_kvapi::GetKVReply;
-use databend_meta_kvapi::ListKVReply;
-use databend_meta_kvapi::MGetKVReply;
 use databend_meta_raft_types as rft;
 use databend_meta_raft_types::protobuf::RaftJsonReply;
 use databend_meta_raft_types::protobuf::RaftJsonRequest;
 use databend_meta_types::AppliedState;
+use databend_meta_types::Change;
 use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
 use databend_meta_types::InvalidArgument;
 use databend_meta_types::LogEntry;
 use databend_meta_types::MetaAPIError;
 use databend_meta_types::Operation;
+use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::node::Node;
@@ -278,6 +277,18 @@ impl<T> ForwardRequest<T> {
         self.forward_to_leader > 0
     }
 }
+
+/// The reply to an `UpsertKV`.
+pub type UpsertKVReply = Change<Vec<u8>>;
+
+/// The reply to a forwarded `GetKV`.
+pub type GetKVReply = Option<SeqV>;
+
+/// The reply to a forwarded `MGetKV`.
+pub type MGetKVReply = Vec<Option<SeqV>>;
+
+/// The reply to a forwarded `ListKV`.
+pub type ListKVReply = Vec<(String, SeqV)>;
 
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::TryInto)]
 #[allow(clippy::large_enum_variant)]

@@ -22,7 +22,6 @@ use std::time::Duration;
 
 use databend_base::futures::ElapsedFutureExt;
 use databend_meta_grpc_types as gt;
-use databend_meta_kvapi::UpsertKVReply;
 use databend_meta_proto::protobuf as pb;
 use databend_meta_proto::protobuf::KeysCount;
 use databend_meta_proto::protobuf::KeysLayoutRequest;
@@ -66,6 +65,7 @@ use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
 use crate::message::LegacyTxnReply;
 use crate::message::ReadRequest;
+use crate::message::UpsertKVReply;
 use crate::meta_node::errors::MetaNodeStopped;
 use crate::meta_node::meta_node_status::MetaNodeStatus;
 use crate::meta_node::request_handler_error::ForwardRequestError;

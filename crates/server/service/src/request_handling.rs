@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_client::RequestFor;
+use std::fmt;
+
 use databend_meta_types::SeqV;
 use databend_meta_types::raft_types::NodeId;
 use tonic::codegen::BoxStream;
@@ -23,6 +24,11 @@ use crate::message::ForwardResponse;
 use crate::message::ReadRequest;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
 use crate::meta_service::meta_operation_error::MetaOperationError;
+
+/// Binds a request that a node handles or forwards to the type of its reply.
+pub trait RequestFor: fmt::Debug {
+    type Reply;
+}
 
 /// A handler that handles meta node request locally.
 ///

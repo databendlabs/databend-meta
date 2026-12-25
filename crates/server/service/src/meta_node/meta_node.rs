@@ -23,7 +23,6 @@ use std::sync::atomic::AtomicI32;
 use std::time::Duration;
 
 use anyerror::AnyError;
-use databend_meta_client::RequestFor;
 use databend_meta_proto::protobuf::KvGetManyRequest;
 use databend_meta_proto::protobuf::StreamItem;
 use databend_meta_proto::protobuf::WatchRequest;
@@ -132,6 +131,7 @@ use crate::raft_secret::RaftSecretInterceptor;
 use crate::raft_transport::RaftPeerTarget;
 use crate::request_handling::Forwarder;
 use crate::request_handling::Handler;
+use crate::request_handling::RequestFor;
 use crate::store::RaftStore;
 
 pub type LogStore = RaftLogStore;

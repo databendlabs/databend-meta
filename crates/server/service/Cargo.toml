@@ -17,9 +17,7 @@ base2histogram = { workspace = true }
 chrono = { workspace = true }
 databend-base = { workspace = true }
 databend-meta-base = { workspace = true }
-databend-meta-client = { workspace = true }
 databend-meta-grpc-types = { workspace = true }
-databend-meta-kvapi = { workspace = true }
 databend-meta-leveled-store = { workspace = true }
 databend-meta-metrics = { workspace = true }
 databend-meta-proto = { workspace = true }
@@ -67,6 +65,7 @@ watcher = { workspace = true }
 
 [dev-dependencies]
 databend-meta-client = { workspace = true }
+databend-meta-kvapi = { workspace = true }
 databend-meta-proto = { workspace = true, features = ["testing"] }
 databend-meta-test-harness = { workspace = true }
 databend-meta-types = { workspace = true, features = ["testing"] }
