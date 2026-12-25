@@ -1,11 +1,29 @@
 forward_to_leader/known: {"ForwardToLeader":{"leader_id":1,"leader_node":{},"reason":"NotLeader"}}
 forward_to_leader/unknown: {"ForwardToLeader":{"leader_id":null,"leader_node":null,"reason":"NotLeader"}}
+forward_to_leader/leadership_transfer: {"ForwardToLeader":{"leader_id":2,"leader_node":{},"reason":"LeadershipTransfer"}}
+forward_to_leader/lease_expired: {"ForwardToLeader":{"leader_id":null,"leader_node":null,"reason":"LeaseExpired"}}
 can_not_forward: {"CanNotForward":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}
 remote_error: {"RemoteError":{"WriteError":"Panicked"}}
 data_error/write: {"DataError":{"WriteError":"Stopped"}}
 data_error/write_request: {"DataError":{"WriteRequestError":{"ForwardToLeader":{"leader_id":1,"leader_node":{},"reason":"NotLeader"}}}}
 data_error/change_membership: {"DataError":{"ChangeMembershipError":{"LearnerNotFound":{"node_id":5}}}}
 data_error/read: {"DataError":{"ReadError":{"action":"read kv","msg":"not found","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}
+data_error/write/storage/logs: {"DataError":{"WriteError":{"StorageError":{"subject":"Logs","verb":"Write","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}}
+data_error/write/storage/apply: {"DataError":{"WriteError":{"StorageError":{"subject":{"Apply":{"leader_id":{"term":1,"node_id":2},"index":3}},"verb":"Write","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}}
+data_error/write/storage/snapshot: {"DataError":{"WriteError":{"StorageError":{"subject":{"Snapshot":{"last_log_id":{"leader_id":{"term":1,"node_id":2},"index":3},"last_membership_log_id":{"leader_id":{"term":1,"node_id":2},"index":1},"snapshot_id":""}},"verb":"Read","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}}
+data_error/write_request/log_entry_discarded: {"DataError":{"WriteRequestError":{"LogEntryDiscarded":{"leader_id":1,"leader_node":{},"reason":"NotLeader"}}}}
+data_error/write_request/change_membership: {"DataError":{"WriteRequestError":{"ChangeMembershipError":{"EmptyMembership":{}}}}}
+data_error/write_request/precondition_failed/committed_leader_id: {"DataError":{"WriteRequestError":{"PreconditionFailed":{"CommittedLeaderIdMismatch":{"expected":{"term":2,"node_id":1},"actual":{"term":3,"node_id":1}}}}}}
+data_error/write_request/precondition_failed/last_log_id: {"DataError":{"WriteRequestError":{"PreconditionFailed":{"LastLogIdMismatch":{"expected":{"leader_id":{"term":1,"node_id":2},"index":3},"actual":null}}}}}
+data_error/write_request/precondition_failed/last_membership_log_id: {"DataError":{"WriteRequestError":{"PreconditionFailed":{"LastMembershipLogIdMismatch":{"expected":null,"actual":{"leader_id":{"term":1,"node_id":2},"index":4}}}}}}
+data_error/change_membership/in_progress: {"DataError":{"ChangeMembershipError":{"InProgress":{"committed":{"leader_id":{"term":1,"node_id":2},"index":3},"membership_log_id":{"leader_id":{"term":1,"node_id":2},"index":4}}}}}
+data_error/change_membership/empty_membership: {"DataError":{"ChangeMembershipError":{"EmptyMembership":{}}}}
+data_error/change_membership/unsupported_membership_transition: {"DataError":{"ChangeMembershipError":{"UnsupportedMembershipTransition":{"previous":"{1}","proposed":"{2}"}}}}
+data_error/change_membership/uncommitted_leader_log: {"DataError":{"ChangeMembershipError":{"UncommittedLeaderLog":{"committed":{"leader_id":{"term":1,"node_id":2},"index":3},"leader_log_id":{"leader_id":{"term":2,"node_id":2},"index":5}}}}}
+data_error/change_membership/node_metadata_changed: {"DataError":{"ChangeMembershipError":{"NodeMetadataChanged":{"node_id":3}}}}
+data_error/change_membership/unproven_read_write_intersection: {"DataError":{"ChangeMembershipError":{"UnprovenReadWriteIntersection":{"membership":"{1,2}"}}}}
+data_error/change_membership/write_voter_without_receive_logs: {"DataError":{"ChangeMembershipError":{"WriteVoterWithoutReceiveLogs":{"node_id":4}}}}
+data_error/change_membership/user_defined: {"DataError":{"ChangeMembershipError":{"UserDefined":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}
 network_error/connection: {"NetworkError":{"ConnectionError":{"msg":"connect","source":{"typ":null,"msg":"source","source":null,"context":[],"backtrace":null}}}}
 network_error/get_node_addr: {"NetworkError":{"GetNodeAddrError":"no addr"}}
 network_error/dns_parse: {"NetworkError":{"DnsParseError":"bad dns"}}
