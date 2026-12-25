@@ -17,10 +17,8 @@ use std::fmt::Display;
 use std::io;
 
 use anyerror::AnyError;
-use serde::Deserialize;
-use serde::Serialize;
 
-#[derive(thiserror::Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub struct InvalidReply {
     pub msg: String,
     #[source]

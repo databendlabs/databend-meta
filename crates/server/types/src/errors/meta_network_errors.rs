@@ -17,15 +17,13 @@ use std::io;
 
 use anyerror::AnyError;
 use databend_meta_base::InvalidReply;
-use serde::Deserialize;
-use serde::Serialize;
 use thiserror::Error;
 use tonic::Code;
 
 use crate::errors;
 
 // represent network related errors
-#[derive(Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Error, Debug, Clone, PartialEq, Eq)]
 pub enum MetaNetworkError {
     #[error(transparent)]
     ConnectionError(#[from] ConnectionError),
@@ -75,7 +73,7 @@ impl MetaNetworkError {
     }
 }
 
-#[derive(Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Error, Debug, Clone, PartialEq, Eq)]
 #[error("ConnectionError: {msg} source: {source}")]
 pub struct ConnectionError {
     pub msg: String,
@@ -96,7 +94,7 @@ impl ConnectionError {
     }
 }
 
-#[derive(Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Error, Debug, Clone, PartialEq, Eq)]
 #[error("InvalidArgument: {msg} source: {source}")]
 pub struct InvalidArgument {
     pub msg: String,
