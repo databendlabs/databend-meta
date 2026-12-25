@@ -30,6 +30,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: make raft-protocol-compat-lint
       - run: make proto-deps-lint
+      - run: make client-server-deps-lint
       - run: cargo install taplo-cli --locked
       - run: taplo fmt --check
       - run: cargo doc --workspace --no-deps

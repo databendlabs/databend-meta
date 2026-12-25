@@ -1,6 +1,6 @@
 CARGO_TARGET_DIR ?= $(CURDIR)/target
 
-.PHONY: all setup fmt lint build build-release check test unit-test miri coverage coverage-html clean doc doc-open compat-history raft-protocol-compat-lint raft-protocol-compat-build test-raft-protocol-compat proto-deps-lint
+.PHONY: all setup fmt lint build build-release check test unit-test miri coverage coverage-html clean doc doc-open compat-history raft-protocol-compat-lint raft-protocol-compat-build test-raft-protocol-compat proto-deps-lint client-server-deps-lint
 
 all: lint test
 
@@ -19,7 +19,7 @@ fmt:
 	taplo fmt
 
 # Linting
-lint: fmt compat-history raft-protocol-compat-lint proto-deps-lint
+lint: fmt compat-history raft-protocol-compat-lint proto-deps-lint client-server-deps-lint
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo machete
 	cargo doc --workspace --no-deps
@@ -48,6 +48,28 @@ proto-deps-lint:
 	}; \
 	check 'databend-meta-proto|databend-meta-raft-types' $(PROTO_FREE_CRATES); \
 	check 'databend-meta-proto' $(GRPC_PROTO_FREE_CRATES)
+
+# Outside their tests, the crates under `crates/client` depend on no crate under
+# `crates/server`, and those under `crates/server` on none under
+# `crates/client`: the two sides share only the crates under `crates/common`.
+# Every feature and every target counts, so an optional dependency cannot hide
+# an edge.
+crate_names = $(foreach f,$(wildcard crates/$(1)/*/Cargo.toml),$(shell awk -F'"' '/^name *=/ {print $$2; exit}' $(f)))
+CLIENT_CRATES = $(call crate_names,client)
+SERVER_CRATES = $(call crate_names,server)
+
+client-server-deps-lint:
+	@set -e; \
+	check() { \
+		side=$$1; pattern=$$(echo $$2 | tr ' ' '|'); shift 2; \
+		for p in "$$@"; do \
+			tree=$$(cargo tree -e normal --all-features --target all -p $$p --prefix none); \
+			found=$$(printf '%s\n' "$$tree" | grep -E "^($$pattern) " | sort -u); \
+			if [ -n "$$found" ]; then echo "$$p depends on a $$side crate:"; echo "$$found"; exit 1; fi; \
+		done; \
+	}; \
+	check server '$(SERVER_CRATES)' $(CLIENT_CRATES); \
+	check client '$(CLIENT_CRATES)' $(SERVER_CRATES)
 
 # Type checking
 check:
