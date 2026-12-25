@@ -15,15 +15,15 @@
 //! The error of the leader's reply to `RaftService.Forward`, which
 //! `RaftJsonReply.error` carries.
 //!
-//! The openraft errors in it, `ForwardToLeader`, `Fatal`, `ClientWriteError`
-//! and `ChangeMembershipError`, keep openraft's serde, as openraft's own types
-//! do in the legacy `AppendEntries` request.
+//! The openraft errors in it are copies too, in `openraft_error`, except the
+//! `StorageError` of `Fatal::StorageError`.
 
 use anyerror::AnyError;
-use databend_meta_types::raft_types::ChangeMembershipError;
-use databend_meta_types::raft_types::ClientWriteError;
-use databend_meta_types::raft_types::Fatal;
-use databend_meta_types::raft_types::ForwardToLeader;
+
+use crate::ChangeMembershipError;
+use crate::ClientWriteError;
+use crate::Fatal;
+use crate::ForwardToLeader;
 
 /// The error a leader returns for a forwarded request.
 ///
@@ -92,7 +92,7 @@ impl From<databend_meta_types::MetaAPIError> for MetaAPIError {
         use databend_meta_types::MetaAPIError as E;
 
         match v {
-            E::ForwardToLeader(e) => Self::ForwardToLeader(e),
+            E::ForwardToLeader(e) => Self::ForwardToLeader(e.into()),
             E::CanNotForward(e) => Self::CanNotForward(e),
             E::NetworkError(e) => Self::NetworkError(e.into()),
             E::DataError(e) => Self::DataError(e.into()),
@@ -104,7 +104,7 @@ impl From<databend_meta_types::MetaAPIError> for MetaAPIError {
 impl From<MetaAPIError> for databend_meta_types::MetaAPIError {
     fn from(v: MetaAPIError) -> Self {
         match v {
-            MetaAPIError::ForwardToLeader(e) => Self::ForwardToLeader(e),
+            MetaAPIError::ForwardToLeader(e) => Self::ForwardToLeader(e.into()),
             MetaAPIError::CanNotForward(e) => Self::CanNotForward(e),
             MetaAPIError::NetworkError(e) => Self::NetworkError(e.into()),
             MetaAPIError::DataError(e) => Self::DataError(e.into()),
@@ -118,9 +118,9 @@ impl From<databend_meta_types::MetaDataError> for MetaDataError {
         use databend_meta_types::MetaDataError as E;
 
         match v {
-            E::WriteError(e) => Self::WriteError(e),
-            E::WriteRequestError(e) => Self::WriteRequestError(e),
-            E::ChangeMembershipError(e) => Self::ChangeMembershipError(e),
+            E::WriteError(e) => Self::WriteError(e.into()),
+            E::WriteRequestError(e) => Self::WriteRequestError(e.into()),
+            E::ChangeMembershipError(e) => Self::ChangeMembershipError(e.into()),
             E::ReadError(e) => Self::ReadError(e.into()),
         }
     }
@@ -129,9 +129,9 @@ impl From<databend_meta_types::MetaDataError> for MetaDataError {
 impl From<MetaDataError> for databend_meta_types::MetaDataError {
     fn from(v: MetaDataError) -> Self {
         match v {
-            MetaDataError::WriteError(e) => Self::WriteError(e),
-            MetaDataError::WriteRequestError(e) => Self::WriteRequestError(e),
-            MetaDataError::ChangeMembershipError(e) => Self::ChangeMembershipError(e),
+            MetaDataError::WriteError(e) => Self::WriteError(e.into()),
+            MetaDataError::WriteRequestError(e) => Self::WriteRequestError(e.into()),
+            MetaDataError::ChangeMembershipError(e) => Self::ChangeMembershipError(e.into()),
             MetaDataError::ReadError(e) => Self::ReadError(e.into()),
         }
     }

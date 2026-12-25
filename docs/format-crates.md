@@ -58,9 +58,10 @@ the raft JSON types.
     it for openraft's request, reply, vote and error types. The
     `raft_legacy_*.txt` golden files pin those of `AppendEntries` and `Vote`;
     no golden file pins `InstallSnapshotV003`.
-  - The `Forward` error keeps it for the openraft errors it carries:
-    `ForwardToLeader`, `Fatal`, `ClientWriteError` and
-    `ChangeMembershipError`. `raft_forward_error.txt` pins them.
+  - The `Forward` error keeps it for the `StorageError` of
+    `Fatal::StorageError`: openraft keeps its fields private, so no copy can
+    read them. Its other openraft errors are copies. `raft_forward_error.txt`
+    pins them all.
 - **Glue code:** `crates/server/service/src/` in `message.rs`, `network.rs`,
   `meta_service/raft_service_impl.rs` and `grpc_helper.rs`.
 - **Pinned by:**
