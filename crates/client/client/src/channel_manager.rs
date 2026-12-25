@@ -17,7 +17,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyerror::AnyError;
-use databend_meta_raft_config::Secret;
 use databend_meta_runtime_api::ChannelError;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TlsConfig;
@@ -27,6 +26,7 @@ use parking_lot::Mutex;
 use tonic::async_trait;
 use tonic::transport::Channel;
 
+use crate::Secret;
 use crate::endpoints::Endpoints;
 use crate::established_client::EstablishedClient;
 use crate::grpc_client::AuthInterceptor;

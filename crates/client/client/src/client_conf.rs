@@ -14,8 +14,7 @@
 
 use std::time::Duration;
 
-use databend_meta_raft_config::Secret;
-
+use crate::Secret;
 use crate::channel_manager::DEFAULT_GRPC_MESSAGE_SIZE;
 
 #[derive(Clone, Debug, Default)]
@@ -85,9 +84,8 @@ impl RpcClientConf {
 
 #[cfg(test)]
 mod tests {
-    use databend_meta_raft_config::Secret;
-
     use super::RpcClientConf;
+    use crate::Secret;
 
     const PASSWORD: &str = "correct-password";
 

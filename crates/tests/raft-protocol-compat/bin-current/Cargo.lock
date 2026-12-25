@@ -933,7 +933,6 @@ dependencies = [
  "databend-meta-client-types",
  "databend-meta-kvapi",
  "databend-meta-kvapi-test-suite",
- "databend-meta-raft-config",
  "databend-meta-runtime-api",
  "databend-meta-version",
  "derive_more 2.1.1",

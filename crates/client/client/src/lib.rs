@@ -37,6 +37,7 @@ mod message;
 mod pool;
 pub mod required;
 pub(crate) mod rpc_handler;
+mod secret;
 
 pub use channel_manager::DEFAULT_GRPC_MESSAGE_SIZE;
 pub use channel_manager::MetaChannelManager;
@@ -61,3 +62,4 @@ pub use message::InitFlag;
 pub use message::Streamed;
 pub use required::FeatureSpec;
 pub use required::VersionTuple;
+pub use secret::Secret;
