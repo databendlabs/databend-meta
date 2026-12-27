@@ -15,6 +15,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
+use std::time::Instant;
 
 use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
@@ -1930,6 +1931,106 @@ async fn test_cascade_owner_delete_removes_targets() -> anyhow::Result<()> {
     a.commit().await?;
     assert_eq!(sm.get_maybe_expired_kv("t1").await?, None);
 
+    Ok(())
+}
+
+/// Measures cleanup of a committed cascade, with and without a stale link
+/// to a rebound target. One log entry must remove the owner and every old
+/// link, without changing any committed record until the apply commits.
+#[tokio::test]
+#[ignore = "timed scale test; run explicitly"]
+async fn test_cascade_scale() -> anyhow::Result<()> {
+    for count in [0, 1, 100, 10_000] {
+        let keys: Vec<_> = (0..count).map(|i| format!("target/{i:05}")).collect();
+        let targets: Vec<_> = keys.iter().map(String::as_str).collect();
+        run_cascade_scale_case(&targets, None).await?;
+        if let Some(&target) = targets.last() {
+            run_cascade_scale_case(&targets, Some(target)).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn run_cascade_scale_case(targets: &[&str], rebound: Option<&str>) -> anyhow::Result<()> {
+    let sm = StateMachine::default();
+    let mut a = sm.new_applier().await;
+    let mut ops = bind_ops("owner", targets);
+    if let Some(target) = rebound {
+        ops.extend(bind_ops("keeper", &[]));
+        ops.push(Operation::put_cascade_key(target, b("rebound"), "keeper"));
+    }
+    let setup = normal_entry(
+        1,
+        NOW_MS,
+        Cmd::KvTransaction(kv_transaction::Transaction {
+            branches: vec![kv_transaction::Branch::else_().then(ops)],
+        }),
+    );
+    a.apply(&setup).await?;
+
+    let ended_id = owned_id(&a, "owner").await?;
+    let mut surviving_keys = Vec::new();
+    if let Some(target) = rebound {
+        let keeper_id = owned_id(&a, "keeper").await?;
+        let target_record = a.sm.get_maybe_expired_kv(target).await?.unwrap();
+        assert_eq!(
+            target_record.meta.unwrap().owner_cascade_id,
+            Some(keeper_id)
+        );
+
+        // Rebinding normally moves the link. Restore the old one so the
+        // timed cleanup must read the target and skip deleting it.
+        let stale = cascade::link_key(ended_id, target);
+        a.upsert_kv(&UpsertKV::update(&stale, b"")).await?;
+        surviving_keys.extend([cascade::link_key(keeper_id, target), s("keeper"), s(target)]);
+    }
+    a.commit().await?;
+
+    let before: Vec<_> = sm.list_kv("", None).await?.try_collect().await?;
+    let prefix = cascade::cascade_prefix(ended_id);
+    assert_eq!(
+        before
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .count(),
+        targets.len()
+    );
+    let survivors: Vec<_> = before
+        .iter()
+        .filter(|(key, _)| surviving_keys.contains(key))
+        .cloned()
+        .collect();
+    assert_eq!(survivors.len(), surviving_keys.len());
+
+    let delete = normal_entry(2, NOW_MS, Cmd::UpsertKV(UpsertKV::delete("owner")));
+    let mut a = sm.new_applier().await;
+    let start = Instant::now();
+    a.apply(&delete).await?;
+    let apply_time = start.elapsed();
+
+    assert_eq!(*sm.sys_data().last_applied(), Some(setup.log_id));
+    let uncommitted: Vec<_> = sm.list_kv("", None).await?.try_collect().await?;
+    assert_eq!(uncommitted, before);
+
+    let start = Instant::now();
+    a.commit().await?;
+    let commit_time = start.elapsed();
+
+    assert_eq!(*sm.sys_data().last_applied(), Some(delete.log_id));
+    let after: Vec<_> = sm.list_kv("", None).await?.try_collect().await?;
+    assert_eq!(
+        after,
+        survivors,
+        "{} targets, rebound={rebound:?}",
+        targets.len()
+    );
+    println!(
+        "targets={} rebound={} apply_us={} commit_us={}",
+        targets.len(),
+        rebound.is_some(),
+        apply_time.as_micros(),
+        commit_time.as_micros()
+    );
     Ok(())
 }
 
