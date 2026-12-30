@@ -16,13 +16,12 @@ use std::fmt::Display;
 use std::io;
 
 use anyerror::AnyError;
-
-use crate::InvalidReply;
-use crate::MetaNetworkError;
-use crate::raft_types::ChangeMembershipError;
-use crate::raft_types::ClientWriteError;
-use crate::raft_types::Fatal;
-use crate::raft_types::ForwardToLeader;
+use databend_meta_base::InvalidReply;
+use databend_meta_base::MetaNetworkError;
+use databend_meta_types::raft_types::ChangeMembershipError;
+use databend_meta_types::raft_types::ClientWriteError;
+use databend_meta_types::raft_types::Fatal;
+use databend_meta_types::raft_types::ForwardToLeader;
 
 /// Errors raised when meta-service handling a request.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
@@ -42,10 +41,7 @@ pub enum MetaAPIError {
     #[error(transparent)]
     DataError(#[from] MetaDataError),
 
-    /// Error occurs on remote peer.
-    ///
-    /// A server side API does not emit such an error.
-    /// This is used for client-side to build a remote-error when receiving server errors
+    /// An error from a remote peer, retained for older Forward replies.
     #[error(transparent)]
     RemoteError(MetaDataError),
 }

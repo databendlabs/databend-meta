@@ -15,7 +15,7 @@
 use std::io;
 
 use anyerror::AnyError;
-use databend_meta_types::MetaNetworkError;
+use databend_meta_base::MetaNetworkError;
 use databend_meta_types::raft_types::InitializeError;
 use databend_meta_types::raft_types::RaftError;
 
@@ -67,7 +67,7 @@ mod tests {
     use std::io;
 
     use anyerror::AnyError;
-    use databend_meta_types::MetaNetworkError;
+    use databend_meta_base::MetaNetworkError;
 
     use super::MetaStartupError;
 

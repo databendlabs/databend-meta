@@ -12,15 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_types::MetaAPIError;
-use databend_meta_types::MetaDataError;
-use databend_meta_types::MetaDataReadError;
 use databend_meta_types::raft_types::ChangeMembershipError;
 use databend_meta_types::raft_types::ClientWriteError;
 use databend_meta_types::raft_types::Fatal;
 use databend_meta_types::raft_types::ForwardToLeader;
 use databend_meta_types::raft_types::RaftError;
 use peel_off::Peel;
+
+use crate::errors::MetaAPIError;
+use crate::errors::MetaDataError;
+use crate::errors::MetaDataReadError;
 
 /// Errors raised when handling a request by raft node.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
@@ -98,9 +99,6 @@ impl From<RaftError<ClientWriteError>> for MetaOperationError {
 mod tests {
     use std::io;
 
-    use databend_meta_types::MetaAPIError;
-    use databend_meta_types::MetaDataError;
-    use databend_meta_types::MetaDataReadError;
     use databend_meta_types::raft_types::ChangeMembershipError;
     use databend_meta_types::raft_types::ClientWriteError;
     use databend_meta_types::raft_types::Fatal;
@@ -110,6 +108,9 @@ mod tests {
     use peel_off::Peel;
 
     use super::MetaOperationError;
+    use crate::errors::MetaAPIError;
+    use crate::errors::MetaDataError;
+    use crate::errors::MetaDataReadError;
 
     #[test]
     fn test_from_meta_operation_error() {

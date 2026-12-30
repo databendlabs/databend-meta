@@ -9,6 +9,7 @@ edition = { workspace = true }
 
 [dependencies]
 anyerror = { workspace = true }
+databend-meta-base = { workspace = true }
 databend-meta-types = { workspace = true }
 log = { workspace = true }
 openraft = { workspace = true }

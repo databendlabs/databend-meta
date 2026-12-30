@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_types::MetaAPIError;
-use databend_meta_types::MetaNetworkError;
+use crate::errors::MetaAPIError;
+use crate::errors::MetaNetworkError;
 
 /// Errors raised when invoking an RPC.
 ///
@@ -33,12 +33,11 @@ pub enum ForwardRPCError {
 mod tests {
     use std::io;
 
-    use databend_meta_types::MetaAPIError;
-    use databend_meta_types::MetaDataError;
-    use databend_meta_types::MetaDataReadError;
-    use databend_meta_types::MetaNetworkError;
-
     use super::ForwardRPCError;
+    use crate::errors::MetaAPIError;
+    use crate::errors::MetaDataError;
+    use crate::errors::MetaDataReadError;
+    use crate::errors::MetaNetworkError;
 
     #[test]
     fn test_from_network_error() {

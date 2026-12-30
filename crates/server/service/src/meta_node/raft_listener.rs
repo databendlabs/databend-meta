@@ -22,13 +22,13 @@ use anyerror::AnyError;
 use databend_meta_raft_types::protobuf::raft_service_server::RaftServiceServer;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::Endpoint;
-use databend_meta_types::MetaNetworkError;
 use log::info;
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::ServerTlsConfig;
 use tonic::transport::server::Router;
 use tonic::transport::server::TcpIncoming;
 
+use crate::errors::MetaNetworkError;
 use crate::meta_node::meta_node::MetaNode;
 use crate::meta_service::raft_service_impl::RaftServiceImpl;
 use crate::raft_secret::RaftSecretChecker;

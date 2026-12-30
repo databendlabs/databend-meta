@@ -12,42 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod test_seq_num {
-    use databend_meta_types::SeqNum;
-
-    #[test]
-    fn test_display() {
-        assert_eq!(SeqNum(0).to_string(), "0");
-        assert_eq!(SeqNum(42).to_string(), "42");
-    }
-
-    #[test]
-    fn test_add() {
-        assert_eq!((SeqNum(3) + 5).0, 8);
-        assert_eq!((SeqNum(0) + 0).0, 0);
-    }
-
-    #[test]
-    fn test_into_u64() {
-        let v: u64 = SeqNum(99).into();
-        assert_eq!(v, 99);
-    }
-
-    #[test]
-    fn test_default() {
-        assert_eq!(SeqNum::default().0, 0);
-    }
-}
-
 mod test_meta_network_errors {
     use std::io;
 
     use anyerror::AnyError;
-    use databend_meta_types::ConnectionError;
-    use databend_meta_types::InvalidArgument;
-    use databend_meta_types::InvalidReply;
-    use databend_meta_types::MetaNetworkError;
-    use databend_meta_types::errors::IncompleteStream;
+    use databend_meta::errors::ConnectionError;
+    use databend_meta::errors::InvalidArgument;
+    use databend_meta::errors::InvalidReply;
+    use databend_meta::errors::MetaNetworkError;
 
     #[test]
     fn test_connection_error_display() {
@@ -105,41 +77,12 @@ mod test_meta_network_errors {
     }
 
     #[test]
-    fn test_incomplete_stream_into_invalid_reply() {
-        let e = IncompleteStream::new(10, 5);
-        let reply = InvalidReply::new("Invalid reply", &e);
-        let s = reply.to_string();
-        assert!(s.contains("Invalid reply"), "{}", s);
-    }
-
-    #[test]
-    fn test_meta_network_error_from_tonic_status_invalid_argument() {
-        let status = tonic::Status::invalid_argument("bad arg");
-        let e: MetaNetworkError = status.into();
-        assert_eq!(e.name(), "InvalidArgument");
-    }
-
-    #[test]
-    fn test_meta_network_error_from_tonic_status_other() {
-        let status = tonic::Status::unavailable("server down");
-        let e: MetaNetworkError = status.into();
-        assert_eq!(e.name(), "ConnectionError");
-    }
-
-    #[test]
     fn test_meta_network_error_from_addr_parse_error() {
         let e: MetaNetworkError = "not-an-addr"
             .parse::<std::net::SocketAddr>()
             .unwrap_err()
             .into();
         assert_eq!(e.name(), "BadAddressFormat");
-    }
-
-    #[test]
-    fn test_meta_network_error_from_incomplete_stream() {
-        let e = IncompleteStream::new(10, 3);
-        let net_err: MetaNetworkError = e.into();
-        assert_eq!(net_err.name(), "InvalidReply");
     }
 
     #[test]
@@ -228,12 +171,12 @@ mod test_meta_api_errors {
     use std::io;
 
     use anyerror::AnyError;
-    use databend_meta_types::ConnectionError;
-    use databend_meta_types::InvalidReply;
-    use databend_meta_types::MetaAPIError;
-    use databend_meta_types::MetaDataError;
-    use databend_meta_types::MetaDataReadError;
-    use databend_meta_types::MetaNetworkError;
+    use databend_meta::errors::ConnectionError;
+    use databend_meta::errors::InvalidReply;
+    use databend_meta::errors::MetaAPIError;
+    use databend_meta::errors::MetaDataError;
+    use databend_meta::errors::MetaDataReadError;
+    use databend_meta::errors::MetaNetworkError;
     use databend_meta_types::raft_types::ForwardToLeader;
 
     #[test]
@@ -356,197 +299,5 @@ mod test_meta_api_errors {
         let remote = MetaAPIError::RemoteError(MetaDataError::ReadError(read_err2));
         let io_err: io::Error = remote.into();
         assert_eq!(io_err.kind(), io::ErrorKind::Other);
-    }
-}
-
-mod test_meta_client_errors {
-    use std::io;
-
-    use databend_meta_types::ConnectionError;
-    use databend_meta_types::InvalidReply;
-    use databend_meta_types::MetaClientError;
-    use databend_meta_types::MetaHandshakeError;
-    use databend_meta_types::MetaNetworkError;
-
-    #[test]
-    fn test_name() {
-        let net =
-            MetaClientError::NetworkError(MetaNetworkError::GetNodeAddrError("no addr".into()));
-        assert_eq!(net.name(), "GetNodeAddrError");
-
-        let hs = MetaClientError::HandshakeError(MetaHandshakeError::new("auth failed"));
-        assert_eq!(hs.name(), "MetaHandshakeError");
-    }
-
-    #[test]
-    fn test_from_tonic_status() {
-        let status = tonic::Status::unavailable("down");
-        let e: MetaClientError = status.into();
-        assert_eq!(e.name(), "ConnectionError");
-    }
-
-    #[test]
-    fn test_from_connection_error() {
-        let conn = ConnectionError::new(io::Error::other("x"), "y");
-        let e: MetaClientError = conn.into();
-        assert_eq!(e.name(), "ConnectionError");
-    }
-
-    #[test]
-    fn test_from_invalid_reply() {
-        let inv = InvalidReply::new("bad", &io::Error::other("x"));
-        let e: MetaClientError = inv.into();
-        assert_eq!(e.name(), "InvalidReply");
-    }
-
-    #[test]
-    fn test_into_io_error_network() {
-        let net = MetaClientError::NetworkError(MetaNetworkError::ConnectionError(
-            ConnectionError::new(io::Error::other("x"), "y"),
-        ));
-        let io_err: io::Error = net.into();
-        assert_eq!(io_err.kind(), io::ErrorKind::NotConnected);
-    }
-
-    #[test]
-    fn test_into_io_error_handshake() {
-        let hs = MetaClientError::HandshakeError(MetaHandshakeError::new("auth"));
-        let io_err: io::Error = hs.into();
-        assert_eq!(io_err.kind(), io::ErrorKind::NotConnected);
-    }
-}
-
-mod test_meta_errors {
-    use std::io;
-
-    use anyerror::AnyError;
-    use databend_meta_types::ConnectionError;
-    use databend_meta_types::InvalidArgument;
-    use databend_meta_types::InvalidReply;
-    use databend_meta_types::MetaAPIError;
-    use databend_meta_types::MetaClientError;
-    use databend_meta_types::MetaError;
-    use databend_meta_types::MetaHandshakeError;
-    use databend_meta_types::MetaNetworkError;
-    use databend_meta_types::errors::IncompleteStream;
-
-    #[test]
-    fn test_name() {
-        let net = MetaError::NetworkError(MetaNetworkError::GetNodeAddrError("x".into()));
-        assert_eq!(net.name(), "GetNodeAddrError");
-
-        let storage = MetaError::StorageError(AnyError::error("disk"));
-        assert_eq!(storage.name(), "StorageError");
-
-        let client = MetaError::ClientError(MetaClientError::HandshakeError(
-            MetaHandshakeError::new("auth"),
-        ));
-        assert_eq!(client.name(), "MetaHandshakeError");
-
-        let api = MetaError::APIError(MetaAPIError::CanNotForward(AnyError::error("x")));
-        assert_eq!(api.name(), "CanNotForward");
-    }
-
-    #[test]
-    fn test_from_io_error() {
-        let io_err = io::Error::other("disk fail");
-        let e: MetaError = io_err.into();
-        assert_eq!(e.name(), "StorageError");
-        assert!(e.to_string().contains("disk fail"), "{}", e);
-    }
-
-    #[test]
-    fn test_from_tonic_status() {
-        let status = tonic::Status::unavailable("down");
-        let e: MetaError = status.into();
-        assert_eq!(e.name(), "ConnectionError");
-    }
-
-    #[test]
-    fn test_from_invalid_argument() {
-        let inv = InvalidArgument::new(io::Error::other("bad"), "test");
-        let e: MetaError = inv.into();
-        assert_eq!(e.name(), "InvalidArgument");
-    }
-
-    #[test]
-    fn test_from_invalid_reply() {
-        let inv = InvalidReply::new("bad", &io::Error::other("x"));
-        let e: MetaError = inv.into();
-        assert_eq!(e.name(), "NetworkError");
-    }
-
-    #[test]
-    fn test_from_incomplete_stream() {
-        let inc = IncompleteStream::new(10, 5);
-        let e: MetaError = inc.into();
-        assert_eq!(e.name(), "InvalidReply");
-    }
-
-    #[test]
-    fn test_from_meta_handshake_error() {
-        let hs = MetaHandshakeError::new("auth failed");
-        let e: MetaError = hs.into();
-        assert_eq!(e.name(), "MetaHandshakeError");
-    }
-
-    #[test]
-    fn test_into_io_error() {
-        let cases: Vec<(MetaError, io::ErrorKind)> = vec![
-            (
-                MetaError::NetworkError(MetaNetworkError::ConnectionError(ConnectionError::new(
-                    io::Error::other("x"),
-                    "y",
-                ))),
-                io::ErrorKind::NotConnected,
-            ),
-            (
-                MetaError::StorageError(AnyError::error("disk")),
-                io::ErrorKind::Other,
-            ),
-            (
-                MetaError::ClientError(MetaClientError::HandshakeError(MetaHandshakeError::new(
-                    "auth",
-                ))),
-                io::ErrorKind::NotConnected,
-            ),
-            (
-                MetaError::APIError(MetaAPIError::CanNotForward(AnyError::error("x"))),
-                io::ErrorKind::Interrupted,
-            ),
-        ];
-
-        for (meta_err, expected_kind) in cases {
-            let io_err: io::Error = meta_err.into();
-            assert_eq!(io_err.kind(), expected_kind);
-        }
-    }
-}
-
-mod test_incomplete_stream {
-    use std::io;
-
-    use databend_meta_types::errors::IncompleteStream;
-
-    #[test]
-    fn test_display() {
-        let e = IncompleteStream::new(10, 5);
-        assert_eq!(
-            e.to_string(),
-            "IncompleteStream: expect: 10 items, got: 5 items"
-        );
-    }
-
-    #[test]
-    fn test_display_with_context() {
-        let e = IncompleteStream::new(10, 5).context("; reading snapshot");
-        assert!(e.to_string().contains("reading snapshot"), "{}", e);
-    }
-
-    #[test]
-    fn test_into_io_error() {
-        let e = IncompleteStream::new(10, 5);
-        let io_err: io::Error = e.into();
-        assert_eq!(io_err.kind(), io::ErrorKind::UnexpectedEof);
     }
 }

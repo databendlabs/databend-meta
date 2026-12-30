@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::convert::Infallible;
 use std::future;
 use std::future::Future;
 use std::io;
@@ -44,9 +45,6 @@ use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
 use databend_meta_types::LogEntry;
-use databend_meta_types::MetaAPIError;
-use databend_meta_types::MetaError;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::kv_transaction;
 use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::ClientWriteError;
@@ -103,6 +101,9 @@ use watcher::watch_stream::WatchStreamSender;
 use crate::analysis::request_histogram;
 use crate::api::grpc::grpc_service::try_remove_sender;
 use crate::configs::MetaServiceConfig;
+use crate::errors::MetaAPIError;
+use crate::errors::channel_error_to_network_err;
+use crate::errors::status_to_network_err;
 use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
@@ -117,7 +118,6 @@ use crate::meta_node::request_handler_error::CanNotForwardError;
 use crate::meta_node::request_handler_error::ForwardRequestError;
 use crate::meta_node::request_handler_error::write_request_status;
 use crate::meta_service::MetaForwarder;
-use crate::meta_service::errors::channel_error_to_network_err;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
 use crate::meta_service::meta_leader::MetaLeader;
 use crate::meta_service::meta_operation_error::MetaOperationError;
@@ -247,8 +247,9 @@ impl<SP: SpawnApi> MetaNode<SP> {
         Ok(mn)
     }
 
+    /// Stop the node and return the number of joined tasks. Shutdown errors are logged.
     #[fastrace::trace]
-    pub async fn stop(&self) -> Result<i32, MetaError> {
+    pub async fn stop(&self) -> Result<i32, Infallible> {
         let mut rx = self.raft.metrics();
 
         let res = self.raft.shutdown().await;
@@ -929,8 +930,7 @@ impl<SP: SpawnApi> MetaNode<SP> {
             }
             Err(s) => {
                 error!("join cluster via {} fail: {:?}", addr, s);
-                let net_err = MetaNetworkError::from(s);
-                Err(MetaAPIError::NetworkError(net_err))
+                Err(MetaAPIError::NetworkError(status_to_network_err(s)))
             }
         }
     }

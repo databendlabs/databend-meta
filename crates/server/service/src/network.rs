@@ -31,8 +31,6 @@ use databend_meta_raft_types::protobuf::RaftJsonReply;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_snapshot_db::DB;
 use databend_meta_snapshot_db::Snapshot;
-use databend_meta_types::ConnectionError;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::AppendEntriesResponse;
 use databend_meta_types::raft_types::AppendResult;
@@ -81,6 +79,8 @@ use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
+use crate::errors::ConnectionError;
+use crate::errors::MetaNetworkError;
 use crate::grpc_helper::GrpcHelper;
 use crate::metrics::raft_metrics;
 use crate::raft_client::RaftClient;

@@ -21,6 +21,8 @@
 
 use std::time::Duration;
 
+use databend_meta::errors::MetaAPIError;
+use databend_meta::errors::MetaNetworkError;
 use databend_meta::message::ForwardRequest;
 use databend_meta::message::ForwardRequestBody;
 use databend_meta::message::ForwardResponse;
@@ -31,8 +33,6 @@ use databend_meta_proto::protobuf as pb;
 use databend_meta_runtime_api::TokioRuntime;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
-use databend_meta_types::MetaAPIError;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::txn_request as tr;
 use log::info;
 use test_harness::test;

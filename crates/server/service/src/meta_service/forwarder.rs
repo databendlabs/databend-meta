@@ -15,12 +15,13 @@
 //! Forward request to another node
 
 use databend_meta_runtime_api::SpawnApi;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::raft_types::NodeId;
 use futures::TryStreamExt;
 use log::debug;
 use tonic::codegen::BoxStream;
 
+use crate::errors::MetaNetworkError;
+use crate::errors::status_to_network_err;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
@@ -85,7 +86,7 @@ impl<SP: SpawnApi> Forwarder<ForwardRequestBody> for MetaForwarder<'_, SP> {
         let (peer, mut client) = self.new_raft_client(&target).await?;
 
         let resp = client.forward(req).await.map_err(|e| {
-            MetaNetworkError::from(e).add_context(format!("target: {}, endpoint: {}", target, peer))
+            status_to_network_err(e).add_context(format!("target: {}, endpoint: {}", target, peer))
         })?;
         let raft_mes = resp.into_inner();
 
@@ -109,7 +110,7 @@ impl<SP: SpawnApi> Forwarder<ReadRequest> for MetaForwarder<'_, SP> {
         let (peer, mut client) = self.new_raft_client(&target).await?;
 
         let strm = client.kv_read_v1(req).await.map_err(|e| {
-            MetaNetworkError::from(e).add_context(format!("target: {}, endpoint: {}", target, peer))
+            status_to_network_err(e).add_context(format!("target: {}, endpoint: {}", target, peer))
         })?;
 
         let strm = strm.into_inner().map_ok(|item| item.into_option_pair());

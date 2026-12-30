@@ -24,14 +24,15 @@ use std::fmt;
 use anyerror::AnyError;
 use databend_meta_base::Endpoint;
 use databend_meta_raft_config::config::RaftConfig;
-use databend_meta_types::ConnectionError;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::node::Node;
 use tonic::transport::Certificate;
 use tonic::transport::Channel;
 use tonic::transport::ClientTlsConfig;
 use tonic::transport::Identity;
 use tonic::transport::ServerTlsConfig;
+
+use crate::errors::ConnectionError;
+use crate::errors::MetaNetworkError;
 
 /// Where one peer's raft service is reached, and over which transport.
 ///

@@ -29,9 +29,7 @@ use databend_meta_types::AppliedState;
 use databend_meta_types::Change;
 use databend_meta_types::Cmd;
 use databend_meta_types::Endpoint;
-use databend_meta_types::InvalidArgument;
 use databend_meta_types::LogEntry;
-use databend_meta_types::MetaAPIError;
 use databend_meta_types::Operation;
 use databend_meta_types::SeqV;
 use databend_meta_types::UpsertKV;
@@ -40,6 +38,8 @@ use databend_meta_types::node::Node;
 use databend_meta_types::raft_types::NodeId;
 use databend_meta_types::txn_request::UNKNOWN_OPERATION;
 
+use crate::errors::InvalidArgument;
+use crate::errors::MetaAPIError;
 use crate::grpc_helper::GrpcHelper;
 use crate::meta_node::request_handler_error::CanNotForwardError;
 use crate::util::reply_to_api_result;

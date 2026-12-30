@@ -14,8 +14,19 @@
 
 use anyerror::AnyError;
 use databend_meta_runtime_api::ChannelError;
-use databend_meta_types::ConnectionError;
-use databend_meta_types::MetaNetworkError;
+use tonic::Code;
+use tonic::Status;
+
+use super::ConnectionError;
+use super::InvalidArgument;
+use super::MetaNetworkError;
+
+pub(crate) fn status_to_network_err(status: Status) -> MetaNetworkError {
+    match status.code() {
+        Code::InvalidArgument => InvalidArgument::new(status, "").into(),
+        _ => ConnectionError::new(status, "").into(),
+    }
+}
 
 pub(crate) fn channel_error_to_network_err(e: ChannelError) -> MetaNetworkError {
     match e {
@@ -28,5 +39,24 @@ pub(crate) fn channel_error_to_network_err(e: ChannelError) -> MetaNetworkError 
         ChannelError::CannotConnect { ref uri, .. } => {
             MetaNetworkError::ConnectionError(ConnectionError::new(AnyError::new(&e), uri.clone()))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tonic::Status;
+
+    use super::MetaNetworkError;
+    use super::status_to_network_err;
+
+    #[test]
+    fn test_status_to_network_err() {
+        let invalid = status_to_network_err(Status::invalid_argument("bad arg"));
+        assert!(matches!(invalid, MetaNetworkError::InvalidArgument(_)));
+        assert!(invalid.to_string().contains("bad arg"));
+
+        let unavailable = status_to_network_err(Status::unavailable("server down"));
+        assert!(matches!(unavailable, MetaNetworkError::ConnectionError(_)));
+        assert!(unavailable.to_string().contains("server down"));
     }
 }

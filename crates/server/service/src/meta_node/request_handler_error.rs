@@ -13,13 +13,13 @@
 // limitations under the License.
 
 use anyerror::AnyError;
-use databend_meta_types::InvalidReply;
-use databend_meta_types::MetaAPIError;
-use databend_meta_types::MetaDataError;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::raft_types::ClientWriteError;
 use tonic::Status;
 
+use crate::errors::InvalidReply;
+use crate::errors::MetaAPIError;
+use crate::errors::MetaDataError;
+use crate::errors::MetaNetworkError;
 use crate::grpc_helper::GrpcHelper;
 use crate::meta_service::forward_rpc_error::ForwardRPCError;
 
@@ -115,14 +115,11 @@ mod tests {
     use std::io;
 
     use anyerror::AnyError;
-    use databend_meta_types::ConnectionError;
-    use databend_meta_types::MetaAPIError;
-    use databend_meta_types::MetaDataError;
-    use databend_meta_types::MetaDataReadError;
-    use databend_meta_types::MetaNetworkError;
     use databend_meta_types::raft_types::ForwardToLeader;
 
     use super::*;
+    use crate::errors::ConnectionError;
+    use crate::errors::MetaDataReadError;
 
     // -- From<ForwardRPCError> for ForwardRequestError tests --
 

@@ -25,7 +25,6 @@ use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
-use databend_meta_types::MetaDataReadError;
 use databend_meta_types::raft_types::ClientWriteError;
 use databend_meta_types::raft_types::MembershipNode;
 use databend_meta_types::raft_types::NodeId;
@@ -42,6 +41,7 @@ use openraft::async_runtime::WatchReceiver;
 use tonic::Status;
 use tonic::codegen::BoxStream;
 
+use crate::errors::MetaDataReadError;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;

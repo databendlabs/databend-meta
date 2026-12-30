@@ -40,8 +40,6 @@ use databend_meta_snapshot_store::SnapshotWriter;
 use databend_meta_snapshot_store::open_snapshot::OpenSnapshot;
 use databend_meta_snapshot_store::received::Received;
 use databend_meta_snapshot_store::write_entry::WriteEntry;
-use databend_meta_types::MetaAPIError;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::SnapshotMeta;
 use databend_meta_types::raft_types::TransferLeaderRequest;
@@ -66,6 +64,8 @@ use tonic::Status;
 use tonic::Streaming;
 use tonic::codegen::BoxStream;
 
+use crate::errors::MetaAPIError;
+use crate::errors::MetaNetworkError;
 use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;

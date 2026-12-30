@@ -16,13 +16,11 @@ use std::fmt::Display;
 use std::io;
 
 use anyerror::AnyError;
-use databend_meta_base::InvalidReply;
 use thiserror::Error;
-use tonic::Code;
 
-use crate::errors;
+use crate::InvalidReply;
 
-// represent network related errors
+/// Network and protocol errors shared by the Raft startup and server APIs.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
 pub enum MetaNetworkError {
     #[error(transparent)]
@@ -119,45 +117,6 @@ impl InvalidArgument {
 impl From<std::net::AddrParseError> for MetaNetworkError {
     fn from(error: std::net::AddrParseError) -> Self {
         MetaNetworkError::BadAddressFormat(AnyError::new(&error))
-    }
-}
-
-impl From<tonic::Status> for MetaNetworkError {
-    fn from(status: tonic::Status) -> Self {
-        match status.code() {
-            Code::InvalidArgument => {
-                MetaNetworkError::InvalidArgument(InvalidArgument::new(status, ""))
-            }
-            // Code::Ok => {}
-            // Code::Cancelled => {}
-            // Code::Unknown => {}
-            // Code::DeadlineExceeded => {}
-            // Code::NotFound => {}
-            // Code::AlreadyExists => {}
-            // Code::PermissionDenied => {}
-            // Code::ResourceExhausted => {}
-            // Code::FailedPrecondition => {}
-            // Code::Aborted => {}
-            // Code::OutOfRange => {}
-            // Code::Unimplemented => {}
-            // Code::Internal => {}
-            // Code::Unavailable => {}
-            // Code::DataLoss => {}
-            // Code::Unauthenticated => {}
-            _ => MetaNetworkError::ConnectionError(ConnectionError::new(status, "")),
-        }
-    }
-}
-
-impl From<tonic::transport::Error> for MetaNetworkError {
-    fn from(err: tonic::transport::Error) -> Self {
-        MetaNetworkError::ConnectionError(ConnectionError::new(err, ""))
-    }
-}
-
-impl From<errors::IncompleteStream> for MetaNetworkError {
-    fn from(e: errors::IncompleteStream) -> Self {
-        MetaNetworkError::InvalidReply(InvalidReply::new("Invalid reply", &e))
     }
 }
 

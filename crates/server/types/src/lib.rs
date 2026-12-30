@@ -24,7 +24,6 @@ mod cluster;
 mod log_entry;
 
 pub mod cmd;
-pub mod errors;
 pub mod kv_transaction;
 pub mod raft_types;
 
@@ -43,6 +42,7 @@ pub use cluster::NodeInfo;
 pub use cluster::NodeType;
 pub use databend_meta_base::Change;
 pub use databend_meta_base::Endpoint;
+pub use databend_meta_base::InvalidArgument;
 pub use databend_meta_base::InvalidReply;
 pub use databend_meta_base::MetaId;
 pub use databend_meta_base::MetaSpec;
@@ -57,15 +57,6 @@ pub use databend_meta_base::normalize_meta;
 pub use databend_meta_base::time;
 pub use databend_meta_base::time::Interval;
 pub use databend_meta_base::time::Time;
-pub use errors::meta_api_errors::MetaAPIError;
-pub use errors::meta_api_errors::MetaDataError;
-pub use errors::meta_api_errors::MetaDataReadError;
-pub use errors::meta_client_errors::MetaClientError;
-pub use errors::meta_errors::MetaError;
-pub use errors::meta_handshake_errors::MetaHandshakeError;
-pub use errors::meta_network_errors::ConnectionError;
-pub use errors::meta_network_errors::InvalidArgument;
-pub use errors::meta_network_errors::MetaNetworkError;
 pub use log_entry::LogEntry;
 pub use map_api::Expirable;
 pub mod match_seq {

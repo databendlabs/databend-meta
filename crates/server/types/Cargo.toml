@@ -18,8 +18,6 @@ num_cpus = { workspace = true }
 openraft = { workspace = true }
 serde = { workspace = true }
 state-machine-api = { workspace = true }
-thiserror = { workspace = true }
-tonic = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }

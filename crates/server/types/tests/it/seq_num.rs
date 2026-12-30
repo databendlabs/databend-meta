@@ -12,7 +12,29 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-pub use openraft::error::ChangeMembershipError;
-pub use openraft::error::EmptyMembership;
-pub use openraft::error::InProgress;
-pub use openraft::error::InitializeError;
+mod test_seq_num {
+    use databend_meta_types::SeqNum;
+
+    #[test]
+    fn test_display() {
+        assert_eq!(SeqNum(0).to_string(), "0");
+        assert_eq!(SeqNum(42).to_string(), "42");
+    }
+
+    #[test]
+    fn test_add() {
+        assert_eq!((SeqNum(3) + 5).0, 8);
+        assert_eq!((SeqNum(0) + 0).0, 0);
+    }
+
+    #[test]
+    fn test_into_u64() {
+        let v: u64 = SeqNum(99).into();
+        assert_eq!(v, 99);
+    }
+
+    #[test]
+    fn test_default() {
+        assert_eq!(SeqNum::default().0, 0);
+    }
+}

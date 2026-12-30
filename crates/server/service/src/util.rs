@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use databend_meta_types::InvalidReply;
-use databend_meta_types::MetaAPIError;
 use log::debug;
 use serde::de::DeserializeOwned;
+
+use crate::errors::InvalidReply;
+use crate::errors::MetaAPIError;
 
 /// Decode the JSON that a reply carries, such as a `RaftJsonReply` of
 /// `RaftService` or a `RaftReply` of `MetaService`: `data` as `T` if it is not

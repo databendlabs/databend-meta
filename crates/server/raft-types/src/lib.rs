@@ -13,7 +13,9 @@
 // limitations under the License.
 
 //! The types meta nodes send each other over `RaftService`, and their
-//! conversions to and from the in-memory types of `databend-meta-types`.
+//! conversions to and from the in-memory types of `databend-meta-types`
+//! and `databend-meta-base`. The service crate converts its own errors to
+//! and from the wire errors defined here.
 //!
 //! [`protobuf`] holds the raft protobuf messages and `RaftService`, in package
 //! `meta`, so the RPC paths stay `/meta.RaftService/*`. Use them through a

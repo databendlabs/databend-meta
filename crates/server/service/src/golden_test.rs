@@ -51,6 +51,7 @@ use tonic::IntoRequest;
 
 use crate::api::grpc::grpc_service::kv_api_reply;
 use crate::api::grpc::grpc_service::parse_kv_api_request;
+use crate::errors::corpus::meta_api_errors;
 use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
@@ -277,7 +278,7 @@ fn test_golden_forward_response_legacy_txn_reply() {
 fn test_golden_forward_error() {
     golden::check(
         path("raft_forward_error.txt"),
-        &corpus::meta_api_errors(),
+        &meta_api_errors(),
         |e| forward_error_reply(e.clone()).error,
         |s| {
             let reply = RaftJsonReply {

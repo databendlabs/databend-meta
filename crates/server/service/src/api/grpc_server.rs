@@ -22,7 +22,6 @@ use databend_meta_proto::protobuf::FILE_DESCRIPTOR_SET;
 use databend_meta_proto::protobuf::meta_service_server::MetaServiceServer;
 use databend_meta_runtime_api::JoinHandle;
 use databend_meta_runtime_api::SpawnApi;
-use databend_meta_types::MetaNetworkError;
 use databend_meta_version::Version;
 use databend_meta_version::version;
 use fastrace::prelude::*;
@@ -39,6 +38,7 @@ use tonic::transport::server::TcpIncoming;
 
 use crate::api::grpc::grpc_service::MetaServiceImpl;
 use crate::configs::MetaServiceConfig;
+use crate::errors::MetaNetworkError;
 use crate::meta_node::meta_handle::MetaHandle;
 use crate::meta_service::MetaNode;
 use crate::util::DropDebug;

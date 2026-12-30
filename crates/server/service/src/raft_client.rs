@@ -22,12 +22,12 @@
 use databend_base::counter;
 use databend_meta_raft_config::config::RaftConfig;
 use databend_meta_raft_types::protobuf::raft_service_client::RaftServiceClient;
-use databend_meta_types::ConnectionError;
 use databend_meta_types::raft_types::NodeId;
 use log::debug;
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::channel::Channel;
 
+use crate::errors::ConnectionError;
 use crate::metrics::raft_metrics;
 use crate::raft_secret::RaftSecretInterceptor;
 use crate::raft_transport::RaftPeerTarget;

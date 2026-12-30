@@ -20,6 +20,7 @@
 #![feature(extend_one)]
 mod api;
 mod configs;
+mod error_types;
 mod grpc;
 mod meta_node;
 mod store;

@@ -19,6 +19,7 @@
 //! `StorageError` of `Fatal::StorageError`.
 
 use anyerror::AnyError;
+use databend_meta_base as base;
 
 use crate::ChangeMembershipError;
 use crate::ClientWriteError;
@@ -27,7 +28,7 @@ use crate::ForwardToLeader;
 
 /// The error a leader returns for a forwarded request.
 ///
-/// Copies the serde shape of `databend_meta_types::MetaAPIError`.
+/// This is the wire counterpart of `databend_meta::errors::MetaAPIError`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MetaAPIError {
     ForwardToLeader(ForwardToLeader),
@@ -37,7 +38,7 @@ pub enum MetaAPIError {
     RemoteError(MetaDataError),
 }
 
-/// Copies the serde shape of `databend_meta_types::MetaDataError`.
+/// The wire counterpart of `databend_meta::errors::MetaDataError`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MetaDataError {
     WriteError(Fatal),
@@ -46,7 +47,7 @@ pub enum MetaDataError {
     ReadError(MetaDataReadError),
 }
 
-/// Copies the serde shape of `databend_meta_types::MetaDataReadError`.
+/// The wire counterpart of `databend_meta::errors::MetaDataReadError`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MetaDataReadError {
     pub action: String,
@@ -54,7 +55,7 @@ pub struct MetaDataReadError {
     pub source: AnyError,
 }
 
-/// Copies the serde shape of `databend_meta_types::MetaNetworkError`.
+/// The wire counterpart of [`base::MetaNetworkError`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MetaNetworkError {
     ConnectionError(ConnectionError),
@@ -66,112 +67,30 @@ pub enum MetaNetworkError {
     InvalidReply(InvalidReply),
 }
 
-/// Copies the serde shape of `databend_meta_types::ConnectionError`.
+/// The wire counterpart of [`base::ConnectionError`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ConnectionError {
     pub msg: String,
     pub source: AnyError,
 }
 
-/// Copies the serde shape of `databend_meta_types::InvalidArgument`.
+/// The wire counterpart of [`base::InvalidArgument`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InvalidArgument {
     pub msg: String,
     pub source: AnyError,
 }
 
-/// Copies the serde shape of `databend_meta_types::InvalidReply`.
+/// The wire counterpart of [`base::InvalidReply`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InvalidReply {
     pub msg: String,
     pub source: AnyError,
 }
 
-impl From<databend_meta_types::MetaAPIError> for MetaAPIError {
-    fn from(v: databend_meta_types::MetaAPIError) -> Self {
-        use databend_meta_types::MetaAPIError as E;
-
-        match v {
-            E::ForwardToLeader(e) => Self::ForwardToLeader(e.into()),
-            E::CanNotForward(e) => Self::CanNotForward(e),
-            E::NetworkError(e) => Self::NetworkError(e.into()),
-            E::DataError(e) => Self::DataError(e.into()),
-            E::RemoteError(e) => Self::RemoteError(e.into()),
-        }
-    }
-}
-
-impl From<MetaAPIError> for databend_meta_types::MetaAPIError {
-    fn from(v: MetaAPIError) -> Self {
-        match v {
-            MetaAPIError::ForwardToLeader(e) => Self::ForwardToLeader(e.into()),
-            MetaAPIError::CanNotForward(e) => Self::CanNotForward(e),
-            MetaAPIError::NetworkError(e) => Self::NetworkError(e.into()),
-            MetaAPIError::DataError(e) => Self::DataError(e.into()),
-            MetaAPIError::RemoteError(e) => Self::RemoteError(e.into()),
-        }
-    }
-}
-
-impl From<databend_meta_types::MetaDataError> for MetaDataError {
-    fn from(v: databend_meta_types::MetaDataError) -> Self {
-        use databend_meta_types::MetaDataError as E;
-
-        match v {
-            E::WriteError(e) => Self::WriteError(e.into()),
-            E::WriteRequestError(e) => Self::WriteRequestError(e.into()),
-            E::ChangeMembershipError(e) => Self::ChangeMembershipError(e.into()),
-            E::ReadError(e) => Self::ReadError(e.into()),
-        }
-    }
-}
-
-impl From<MetaDataError> for databend_meta_types::MetaDataError {
-    fn from(v: MetaDataError) -> Self {
-        match v {
-            MetaDataError::WriteError(e) => Self::WriteError(e.into()),
-            MetaDataError::WriteRequestError(e) => Self::WriteRequestError(e.into()),
-            MetaDataError::ChangeMembershipError(e) => Self::ChangeMembershipError(e.into()),
-            MetaDataError::ReadError(e) => Self::ReadError(e.into()),
-        }
-    }
-}
-
-impl From<databend_meta_types::MetaDataReadError> for MetaDataReadError {
-    fn from(v: databend_meta_types::MetaDataReadError) -> Self {
-        let databend_meta_types::MetaDataReadError {
-            action,
-            msg,
-            source,
-        } = v;
-
-        Self {
-            action,
-            msg,
-            source,
-        }
-    }
-}
-
-impl From<MetaDataReadError> for databend_meta_types::MetaDataReadError {
-    fn from(v: MetaDataReadError) -> Self {
-        let MetaDataReadError {
-            action,
-            msg,
-            source,
-        } = v;
-
-        Self {
-            action,
-            msg,
-            source,
-        }
-    }
-}
-
-impl From<databend_meta_types::MetaNetworkError> for MetaNetworkError {
-    fn from(v: databend_meta_types::MetaNetworkError) -> Self {
-        use databend_meta_types::MetaNetworkError as E;
+impl From<base::MetaNetworkError> for MetaNetworkError {
+    fn from(v: base::MetaNetworkError) -> Self {
+        use base::MetaNetworkError as E;
 
         match v {
             E::ConnectionError(e) => Self::ConnectionError(e.into()),
@@ -185,7 +104,7 @@ impl From<databend_meta_types::MetaNetworkError> for MetaNetworkError {
     }
 }
 
-impl From<MetaNetworkError> for databend_meta_types::MetaNetworkError {
+impl From<MetaNetworkError> for base::MetaNetworkError {
     fn from(v: MetaNetworkError) -> Self {
         match v {
             MetaNetworkError::ConnectionError(e) => Self::ConnectionError(e.into()),
@@ -199,42 +118,42 @@ impl From<MetaNetworkError> for databend_meta_types::MetaNetworkError {
     }
 }
 
-impl From<databend_meta_types::ConnectionError> for ConnectionError {
-    fn from(v: databend_meta_types::ConnectionError) -> Self {
-        let databend_meta_types::ConnectionError { msg, source } = v;
+impl From<base::ConnectionError> for ConnectionError {
+    fn from(v: base::ConnectionError) -> Self {
+        let base::ConnectionError { msg, source } = v;
         Self { msg, source }
     }
 }
 
-impl From<ConnectionError> for databend_meta_types::ConnectionError {
+impl From<ConnectionError> for base::ConnectionError {
     fn from(v: ConnectionError) -> Self {
         let ConnectionError { msg, source } = v;
         Self { msg, source }
     }
 }
 
-impl From<databend_meta_types::InvalidArgument> for InvalidArgument {
-    fn from(v: databend_meta_types::InvalidArgument) -> Self {
-        let databend_meta_types::InvalidArgument { msg, source } = v;
+impl From<base::InvalidArgument> for InvalidArgument {
+    fn from(v: base::InvalidArgument) -> Self {
+        let base::InvalidArgument { msg, source } = v;
         Self { msg, source }
     }
 }
 
-impl From<InvalidArgument> for databend_meta_types::InvalidArgument {
+impl From<InvalidArgument> for base::InvalidArgument {
     fn from(v: InvalidArgument) -> Self {
         let InvalidArgument { msg, source } = v;
         Self { msg, source }
     }
 }
 
-impl From<databend_meta_types::InvalidReply> for InvalidReply {
-    fn from(v: databend_meta_types::InvalidReply) -> Self {
-        let databend_meta_types::InvalidReply { msg, source } = v;
+impl From<base::InvalidReply> for InvalidReply {
+    fn from(v: base::InvalidReply) -> Self {
+        let base::InvalidReply { msg, source } = v;
         Self { msg, source }
     }
 }
 
-impl From<InvalidReply> for databend_meta_types::InvalidReply {
+impl From<InvalidReply> for base::InvalidReply {
     fn from(v: InvalidReply) -> Self {
         let InvalidReply { msg, source } = v;
         Self { msg, source }
