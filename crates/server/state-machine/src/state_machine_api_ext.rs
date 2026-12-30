@@ -21,8 +21,8 @@ use std::future;
 use std::io;
 use std::ops::RangeBounds;
 use std::time::Duration;
+use std::time::Instant;
 
-use databend_meta_leveled_store::map_api::MapApiHelper;
 use databend_meta_leveled_store::util::add_cooperative_yielding;
 use databend_meta_types::CmdContext;
 use databend_meta_types::Expirable;
@@ -75,11 +75,13 @@ pub trait StateMachineApiExt: StateMachineApi<SysData> {
     ) -> Result<(SeqMarked<MetaValue>, SeqMarked<MetaValue>), io::Error> {
         let kv_meta = cmd_ctx.resolve_meta_spec(&upsert_kv.value_meta.clone().unwrap_or_default());
 
-        let prev = self
-            .user_map()
-            .get(UserKey::new(&upsert_kv.key))
-            .await?
-            .clone();
+        let key = UserKey::new(&upsert_kv.key);
+        let prev = {
+            let start = Instant::now();
+            let prev = self.user_map().get(key.clone()).await;
+            cmd_ctx.record_upsert_read(start.elapsed());
+            prev?
+        };
 
         if upsert_kv.seq.match_seq(&prev.seq()).is_err() {
             return Ok((prev.clone(), prev));
@@ -95,28 +97,27 @@ pub trait StateMachineApiExt: StateMachineApi<SysData> {
         let kv_meta = kv_meta.with_cascade_id(cascade_id);
         let kv_meta = kv_meta.with_owner_cascade_id(owner_cascade_id);
 
-        let (prev, mut result) = match &upsert_kv.value {
-            Operation::Update(v) => {
-                self.user_map_mut()
-                    .fetch_and_set(
-                        UserKey::new(&upsert_kv.key),
-                        Some((Some(kv_meta.clone()), v.clone())),
-                    )
-                    .await?
-            }
-            Operation::Delete => {
-                self.user_map_mut()
-                    .fetch_and_set(UserKey::new(&upsert_kv.key), None)
-                    .await?
-            }
+        let value = match &upsert_kv.value {
+            Operation::Update(v) => Some((Some(kv_meta.clone()), v.clone())),
+            Operation::Delete => None,
             #[allow(deprecated)]
-            Operation::AsIs => {
-                MapApiHelper::update_meta(
-                    self.user_map_mut(),
-                    UserKey::new(&upsert_kv.key),
-                    Some(kv_meta.clone()),
-                )
-                .await?
+            Operation::AsIs => prev
+                .data_ref()
+                .map(|(_, v)| (Some(kv_meta.clone()), v.clone())),
+        };
+
+        // The applier holds the writer permit, so the previous value is
+        // still current. Do not read it again just to set the new value.
+        let mut result = match value {
+            Some(value) => self
+                .user_map_mut()
+                .set(key.clone(), Some(value.clone()))
+                .map(|()| value),
+            // Deleting a missing or already deleted key writes no tombstone.
+            None if prev.is_tombstone() => prev.clone(),
+            None => {
+                let mark = self.user_map_mut().set(key.clone(), None);
+                SeqMarked::new_tombstone(*mark.internal_seq())
             }
         };
 
@@ -134,11 +135,10 @@ pub trait StateMachineApiExt: StateMachineApi<SysData> {
             // Note that it must update first then delete,
             // in order to keep compatibility with the old state machine.
             // Old SM will just insert an expired record, and that causes the system seq increase by 1.
-            let (_p, r) = self
-                .user_map_mut()
-                .fetch_and_set(UserKey::new(&upsert_kv.key), None)
-                .await?;
-            result = r;
+            if result.is_normal() {
+                let mark = self.user_map_mut().set(key, None);
+                result = SeqMarked::new_tombstone(*mark.internal_seq());
+            }
         };
 
         debug!(

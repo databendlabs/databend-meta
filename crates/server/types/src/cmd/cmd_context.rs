@@ -91,6 +91,11 @@ impl CmdContext {
             .record(op_type, details, duration);
     }
 
+    /// Add a previous-value lookup to the per-entry upsert read summary.
+    pub fn record_upsert_read(&self, duration: Duration) {
+        self.io_timing.lock().unwrap().record_upsert_read(duration);
+    }
+
     /// Get I/O timing total duration.
     pub fn io_total_duration(&self) -> Duration {
         self.io_timing.lock().unwrap().total_duration()

@@ -132,8 +132,8 @@ impl Level {
     /// seq a tombstone reports: `MatchSeq::Any` or `Exact(0)`, which the `UpsertKV` RPC and
     /// `TxnOp::delete_exact(key, Some(0))` can send. For example: `put(k)` gets seq 1, and
     /// `delete(k)` writes `tombstone(1)`. After a freeze, a `MatchSeq::Any` delete of `k`
-    /// wrote `tombstone(1)` into the new level. Since map-api 0.5.2, `fetch_and_set()`, through
-    /// which the state machine deletes, writes nothing over a tombstone.
+    /// wrote `tombstone(1)` into the new level. Now both `fetch_and_set()` and the state
+    /// machine's upsert skip a delete when the previous value is a tombstone.
     pub fn compact(&self, older: &Self) -> Self {
         let full_compaction_seq = InternalSeq::new(u64::MAX);
 

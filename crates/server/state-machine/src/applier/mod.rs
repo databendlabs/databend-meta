@@ -52,10 +52,12 @@ use log::warn;
 use seq_marked::SeqValue;
 use state_machine_api::StateMachineApi;
 
+use crate::applier::timed_list::TimedList;
 use crate::state_machine_api_ext::CascadeOverride;
 use crate::state_machine_api_ext::StateMachineApiExt;
 
 pub(crate) mod applier_data;
+mod timed_list;
 
 #[cfg(test)]
 mod applier_test;
@@ -378,6 +380,8 @@ where SM: StateMachineApi<SysData> + 'static
                 to_clean.extend(ended_by_target);
                 link_count += 1;
             }
+            drop(strm);
+
             if reads.count > 0 {
                 let details = format!("{} targets of cascade {id}", reads.count);
                 self.cmd_ctx.record_io("get", details, reads.time);
@@ -981,13 +985,9 @@ where SM: StateMachineApi<SysData> + 'static
         self.sm.get_maybe_expired_kv(key).await
     }
 
-    /// List KV with I/O timing tracking.
-    async fn list_kv_with_timing(
-        &self,
-        prefix: &str,
-    ) -> Result<map_api::IOResultStream<(String, SeqV)>, io::Error> {
-        let _timer = self.cmd_ctx.start_io_timer("list", format!("{}*", prefix));
-        self.sm.list_kv(prefix).await
+    /// List KV, recording the time to open the list and read its items.
+    async fn list_kv_with_timing(&self, prefix: &str) -> io::Result<TimedList> {
+        TimedList::open(&self.cmd_ctx, prefix, self.sm.list_kv(prefix)).await
     }
 
     /// Retrieve the proposing time from a raft-log.

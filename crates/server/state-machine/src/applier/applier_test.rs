@@ -143,6 +143,25 @@ async fn test_apply_normal_upsert_kv() -> anyhow::Result<()> {
         other => panic!("expected KV, got {:?}", other),
     }
 
+    let entry = normal_entry(2, 1100, Cmd::UpsertKV(UpsertKV::update("k1", b"v2")));
+    let AppliedState::KV(change) = a.apply(&entry).await? else {
+        panic!("expected a KV update");
+    };
+    assert_eq!(
+        change.prev.unwrap().without_proposed_at(),
+        SeqV::new(1, b("v1"))
+    );
+    assert_eq!(
+        change.result.unwrap().without_proposed_at(),
+        SeqV::new(2, b("v2"))
+    );
+    // Count only the read done by this entry, not the preceding entry or the write.
+    let timing = without_millis(&a.cmd_ctx.io_timing().to_string());
+    assert_eq!(
+        timing,
+        "expire_scan(expired_keys:_ms), upsert_read(count=1:_ms)"
+    );
+
     a.commit().await?;
     Ok(())
 }
@@ -916,6 +935,7 @@ async fn test_execute_delete_by_prefix() -> anyhow::Result<()> {
     a.upsert_kv(&UpsertKV::update("pfx/b", b"2")).await?;
     a.upsert_kv(&UpsertKV::update("other", b"3")).await?;
 
+    a.cmd_ctx = CmdContext::from_millis(0);
     let txn = kv_transaction::Transaction {
         branches: vec![kv_transaction::Branch::else_().then([Operation::delete_by_prefix("pfx/")])],
     };
@@ -925,6 +945,8 @@ async fn test_execute_delete_by_prefix() -> anyhow::Result<()> {
     let dbp_resp = reply.responses[0].try_as_delete_by_prefix().unwrap();
     assert_eq!(dbp_resp.prefix, "pfx/");
     assert_eq!(dbp_resp.count, 2);
+    let timing = without_millis(&a.cmd_ctx.io_timing().to_string());
+    assert_eq!(timing, "list(pfx/*:_ms), upsert_read(count=2:_ms)");
 
     a.commit().await?;
 
@@ -2144,10 +2166,10 @@ async fn test_cascade_owner_expire_removes_targets() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Ending a cascade records the reads of its targets as one I/O entry, so the
-/// log line of the apply does not grow with the number of targets.
+/// Ending a cascade summarizes its target and upsert reads, so the apply log
+/// line does not grow with the number of targets.
 #[tokio::test]
-async fn test_cascade_cleanup_records_one_target_read() -> anyhow::Result<()> {
+async fn test_cascade_cleanup_summarizes_reads() -> anyhow::Result<()> {
     let sm = StateMachine::default();
     let mut a = sm.new_applier().await;
     a.cmd_ctx = CmdContext::from_millis(NOW_MS);
@@ -2164,7 +2186,10 @@ async fn test_cascade_cleanup_records_one_target_read() -> anyhow::Result<()> {
     let timing = without_millis(&a.cmd_ctx.io_timing().to_string());
     assert_eq!(
         timing,
-        format!("list(__fd_cascade/{id}/*:_ms), get(1000 targets of cascade {id}:_ms)")
+        format!(
+            "list(__fd_cascade/{id}/*:_ms), get(1000 targets of cascade {id}:_ms), \
+             upsert_read(count=2001:_ms)"
+        )
     );
 
     Ok(())

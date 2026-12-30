@@ -23,6 +23,11 @@ use crate::CmdContext;
 pub struct IoTiming {
     /// Records of I/O operations: (operation_type, details, duration)
     operations: Vec<(String, String, Duration)>,
+
+    /// Bulk deletes can upsert thousands of keys in one log entry. Keep one
+    /// summary for those lookups rather than recording every key in the log.
+    upsert_reads: u64,
+    upsert_read_time: Duration,
 }
 
 /// RAII-based timer for automatic I/O timing recording.
@@ -60,9 +65,7 @@ impl Drop for IoTimer<'_> {
 
 impl IoTiming {
     pub fn new() -> Self {
-        Self {
-            operations: Vec::new(),
-        }
+        Self::default()
     }
 
     /// Record an I/O operation with its timing.
@@ -76,15 +79,21 @@ impl IoTiming {
             .push((op_type.into(), details.into(), duration));
     }
 
+    pub(super) fn record_upsert_read(&mut self, duration: Duration) {
+        self.upsert_reads += 1;
+        self.upsert_read_time += duration;
+    }
+
     /// Calculate total I/O time across all operations.
     pub fn total_duration(&self) -> Duration {
-        self.operations.iter().map(|(_, _, d)| *d).sum()
+        let detailed: Duration = self.operations.iter().map(|(_, _, d)| *d).sum();
+        detailed + self.upsert_read_time
     }
 }
 
 impl fmt::Display for IoTiming {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.operations.is_empty() {
+        if self.operations.is_empty() && self.upsert_reads == 0 {
             return write!(f, "no_io");
         }
 
@@ -110,6 +119,18 @@ impl fmt::Display for IoTiming {
             write!(f, ")")?;
         }
 
+        if self.upsert_reads > 0 {
+            if !first {
+                write!(f, ", ")?;
+            }
+            write!(
+                f,
+                "upsert_read(count={}:{}ms)",
+                self.upsert_reads,
+                self.upsert_read_time.as_millis()
+            )?;
+        }
+
         Ok(())
     }
 }
@@ -129,6 +150,21 @@ mod tests {
         assert_eq!(
             timing.to_string(),
             "get(key1:5ms, key2:3ms), list(prefix:10:20ms)"
+        );
+    }
+
+    #[test]
+    fn test_io_timing_aggregates_upsert_reads() {
+        let mut timing = IoTiming::new();
+        timing.record_upsert_read(Duration::from_millis(2));
+        timing.record_upsert_read(Duration::from_millis(3));
+        assert_eq!(timing.to_string(), "upsert_read(count=2:5ms)");
+
+        timing.record("list", "prefix*", Duration::from_millis(7));
+        assert_eq!(timing.total_duration(), Duration::from_millis(12));
+        assert_eq!(
+            timing.to_string(),
+            "list(prefix*:7ms), upsert_read(count=2:5ms)"
         );
     }
 
