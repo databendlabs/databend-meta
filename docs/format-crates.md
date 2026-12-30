@@ -63,7 +63,9 @@ the raft JSON types.
     read them. Its other openraft errors are copies. `raft_forward_error.txt`
     pins them all.
 - **Glue code:** `crates/server/service/src/` in `message.rs`, `network.rs`,
-  `meta_service/raft_service_impl.rs` and `grpc_helper.rs`.
+  `meta_service/raft_service_impl.rs` and `grpc_helper.rs`. The service converts
+  its in-memory `MetaAPIError` to and from the `Forward` wire error in
+  `errors/raft_conversion.rs`.
 - **Pinned by:**
   - `crates/server/raft-types/testdata/golden/raft_*.txt` (protobuf bytes,
     legacy JSON, and in `raft_schema.txt` the protobuf schema)
@@ -100,7 +102,22 @@ with in memory, and depends on no protobuf crate.
   `databend-meta-types` re-exports all of them.
 - **No protobuf dependency:** `make proto-deps-lint` checks it.
 - **Shared test cases:** `crates/server/types/src/testing/corpus.rs` provides
-  the cases that every golden test uses.
+  the cases for the types in this crate. The cases for `Forward` errors live
+  with the service errors.
+
+## In-memory errors
+
+- **Client:** Import `MetaError`, `MetaClientError`, `MetaHandshakeError`,
+  `MetaNetworkError` and their sub-errors from `databend_meta_client::errors`.
+  `IncompleteStream` belongs to `databend_meta_kvapi`, whose `KVApi` trait
+  requires implementations to handle it.
+- **Server:** Import `MetaAPIError` and its data errors from
+  `databend_meta::errors`. That module also re-exports `MetaNetworkError` and
+  its sub-errors from `databend_meta_base`, since both the service and
+  `databend-meta-raft-config` use them. The service handles conversion from
+  gRPC statuses; the base types do not depend on gRPC. `MetaNode::stop()`
+  now returns `Result<i32, Infallible>`: it logs shutdown errors rather than
+  returning them.
 
 ## Storage format (disk)
 
