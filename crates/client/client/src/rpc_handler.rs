@@ -33,10 +33,10 @@ use tonic::Response;
 use tonic::Status;
 
 use crate::MetaGrpcClient;
+use crate::errors::ConnectionError;
+use crate::errors::MetaClientError;
+use crate::errors::MetaNetworkError;
 use crate::established_client::EstablishedClient;
-use crate::types::ConnectionError;
-use crate::types::MetaClientError;
-use crate::types::MetaNetworkError;
 
 /// Represents the action to take after processing an RPC response.
 ///

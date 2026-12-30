@@ -15,9 +15,9 @@
 use std::fmt;
 use std::fmt::Debug;
 
+use crate::errors::MetaError;
 use crate::types::Change;
 use crate::types::GrpcHelper;
-use crate::types::MetaError;
 use crate::types::SeqV;
 
 /// Get a single key-value pair.
@@ -76,6 +76,7 @@ use log::debug;
 use tonic::codegen::BoxStream;
 
 use crate::InitFlag;
+use crate::errors::InvalidArgument;
 use crate::established_client::EstablishedClient;
 use crate::message::ExportReq;
 use crate::message::GetClientInfo;
@@ -84,7 +85,6 @@ use crate::message::GetEndpoints;
 use crate::message::GetMemberList;
 use crate::message::MakeEstablishedClient;
 use crate::message::Streamed;
-use crate::types::InvalidArgument;
 use crate::types::TxnReply;
 use crate::types::TxnRequest;
 use crate::types::UpsertKV;

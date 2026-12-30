@@ -20,10 +20,11 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 
 use crate as kvapi;
+use crate::IncompleteStream;
 use crate::ListOptions;
+use crate::types::InvalidReply;
 use crate::types::TxnReply;
 use crate::types::TxnRequest;
-use crate::types::errors;
 use crate::types::pb::StreamItem;
 
 /// Build an API impl instance or a cluster of API impl
@@ -73,8 +74,8 @@ pub trait KVApi: Send + Sync {
     /// E.g., a remove kvapi::KVApi impl returns network error or remote storage error.
     /// A local kvapi::KVApi impl just returns storage error.
     type Error: std::error::Error
-        + From<errors::IncompleteStream>
-        + From<errors::InvalidReply>
+        + From<IncompleteStream>
+        + From<InvalidReply>
         + Send
         + Sync
         + 'static;

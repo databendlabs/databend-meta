@@ -17,15 +17,15 @@ use std::io;
 use anyerror::AnyError;
 use thiserror::Error;
 
-use crate::InvalidArgument;
-use crate::InvalidReply;
-use crate::MetaAPIError;
-use crate::MetaClientError;
-use crate::MetaHandshakeError;
-use crate::MetaNetworkError;
-use crate::errors;
+use super::InvalidArgument;
+use super::InvalidReply;
+use super::MetaAPIError;
+use super::MetaClientError;
+use super::MetaHandshakeError;
+use super::MetaNetworkError;
+use crate::kvapi::IncompleteStream;
 
-/// Top level error MetaNode would return.
+/// Top-level error returned by the meta client and its `KVApi` implementation.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
 pub enum MetaError {
     /// Errors occurred when accessing remote meta store service.
@@ -79,8 +79,8 @@ impl From<InvalidReply> for MetaError {
     }
 }
 
-impl From<errors::IncompleteStream> for MetaError {
-    fn from(e: errors::IncompleteStream) -> Self {
+impl From<IncompleteStream> for MetaError {
+    fn from(e: IncompleteStream) -> Self {
         let net_err = MetaNetworkError::from(e);
         let client_err = MetaClientError::from(net_err);
         Self::ClientError(client_err)

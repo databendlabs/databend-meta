@@ -15,6 +15,7 @@
 #![allow(clippy::diverging_sub_expression)]
 
 mod cargo_metadata;
+mod error_types;
 mod grpc_client;
 mod grpc_server;
 

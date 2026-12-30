@@ -17,9 +17,9 @@ use std::time::Duration;
 use databend_meta_client::DEFAULT_GRPC_MESSAGE_SIZE;
 use databend_meta_client::MetaGrpcClient;
 use databend_meta_client::RpcClientTlsConfig;
-use databend_meta_client::types::MetaClientError;
-use databend_meta_client::types::MetaError;
-use databend_meta_client::types::MetaNetworkError;
+use databend_meta_client::errors::MetaClientError;
+use databend_meta_client::errors::MetaError;
+use databend_meta_client::errors::MetaNetworkError;
 use databend_meta_runtime_api::TokioRuntime;
 use test_harness::test;
 

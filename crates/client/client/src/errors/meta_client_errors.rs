@@ -17,10 +17,10 @@ use std::io;
 use tonic::Code;
 use tonic::Status;
 
-use crate::ConnectionError;
-use crate::InvalidReply;
-use crate::MetaHandshakeError;
-use crate::MetaNetworkError;
+use super::ConnectionError;
+use super::InvalidReply;
+use super::MetaHandshakeError;
+use super::MetaNetworkError;
 
 /// Error raised by meta service client.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]

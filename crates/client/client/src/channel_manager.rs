@@ -28,14 +28,14 @@ use tonic::transport::Channel;
 
 use crate::Secret;
 use crate::endpoints::Endpoints;
+use crate::errors::ConnectionError;
+use crate::errors::MetaClientError;
+use crate::errors::MetaNetworkError;
 use crate::established_client::EstablishedClient;
 use crate::grpc_client::AuthInterceptor;
 use crate::grpc_client::RealClient;
 use crate::grpc_client::handshake;
 use crate::pool::ItemManager;
-use crate::types::ConnectionError;
-use crate::types::MetaClientError;
-use crate::types::MetaNetworkError;
 use crate::types::pb::meta_service_client::MetaServiceClient;
 
 pub const DEFAULT_GRPC_MESSAGE_SIZE: usize = 32 * 1024 * 1024;

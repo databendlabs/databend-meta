@@ -17,6 +17,7 @@ use futures_util::StreamExt;
 use futures_util::TryStreamExt;
 use log::debug;
 
+use crate::IncompleteStream;
 use crate::KVApi;
 use crate::KVStream;
 use crate::ListOptions;
@@ -26,7 +27,6 @@ use crate::types::TxnReplyUpsertExt;
 use crate::types::TxnRequest;
 use crate::types::TxnRequestUpsertExt;
 use crate::types::UpsertKV;
-use crate::types::errors;
 
 /// Extend the `KVApi` trait with auto implemented handy methods.
 #[async_trait]
@@ -55,7 +55,7 @@ pub trait KvApiExt: KVApi {
         let strm_item = strm
             .next()
             .await
-            .ok_or_else(|| errors::IncompleteStream::new(1, 0).context(" while get_kv"))??;
+            .ok_or_else(|| IncompleteStream::new(1, 0).context(" while get_kv"))??;
 
         let reply = strm_item.value.map(SeqV::from);
 
@@ -81,11 +81,9 @@ pub trait KvApiExt: KVApi {
             .await?;
 
         if seq_values.len() != n {
-            return Err(
-                errors::IncompleteStream::new(n as u64, seq_values.len() as u64)
-                    .context(" while mget_kv")
-                    .into(),
-            );
+            return Err(IncompleteStream::new(n as u64, seq_values.len() as u64)
+                .context(" while mget_kv")
+                .into());
         }
 
         debug!("mget: keys: {:?}; values: {:?}", keys, seq_values);

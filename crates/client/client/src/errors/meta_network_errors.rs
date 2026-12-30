@@ -21,10 +21,10 @@ use serde::Serialize;
 use thiserror::Error;
 use tonic::Code;
 
-use crate::InvalidReply;
-use crate::errors;
+use super::InvalidReply;
+use crate::kvapi::IncompleteStream;
 
-// represent network related errors
+/// Network and protocol errors encountered by the meta client.
 #[derive(Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum MetaNetworkError {
     #[error(transparent)]
@@ -159,8 +159,8 @@ impl From<tonic::transport::Error> for MetaNetworkError {
     }
 }
 
-impl From<errors::IncompleteStream> for MetaNetworkError {
-    fn from(e: errors::IncompleteStream) -> Self {
+impl From<IncompleteStream> for MetaNetworkError {
+    fn from(e: IncompleteStream) -> Self {
         MetaNetworkError::InvalidReply(InvalidReply::new("Invalid reply", &e))
     }
 }

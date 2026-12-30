@@ -17,14 +17,16 @@ use std::io;
 
 use anyerror::AnyError;
 
-use crate::InvalidReply;
-use crate::MetaNetworkError;
-use crate::raft_types::ChangeMembershipError;
-use crate::raft_types::ClientWriteError;
-use crate::raft_types::Fatal;
-use crate::raft_types::ForwardToLeader;
+use super::InvalidReply;
+use super::MetaNetworkError;
+use crate::types::raft_types::ChangeMembershipError;
+use crate::types::raft_types::ClientWriteError;
+use crate::types::raft_types::Fatal;
+use crate::types::raft_types::ForwardToLeader;
 
-/// Errors raised when meta-service handling a request.
+/// A client-side representation of errors from handling a meta request.
+///
+/// This also wraps invalid replies in `MetaError::APIError`.
 #[derive(thiserror::Error, serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum MetaAPIError {
     /// If a request can only be dealt with by a leader, it informs the caller to forward the request to a leader.

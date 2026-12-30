@@ -12,6 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! Errors returned by the meta client.
+
 mod creation_error;
+mod meta_api_errors;
+mod meta_client_errors;
+mod meta_errors;
+mod meta_handshake_errors;
+mod meta_network_errors;
 
 pub use creation_error::CreationError;
+pub use meta_api_errors::MetaAPIError;
+pub use meta_api_errors::MetaDataError;
+pub use meta_api_errors::MetaDataReadError;
+pub use meta_client_errors::FailedPrecondition;
+pub use meta_client_errors::MetaClientError;
+pub use meta_errors::MetaError;
+pub use meta_handshake_errors::MetaHandshakeError;
+pub use meta_network_errors::ConnectionError;
+pub use meta_network_errors::InvalidArgument;
+pub use meta_network_errors::MetaNetworkError;
+pub use meta_network_errors::MetaNetworkResult;
+
+pub use crate::types::InvalidReply;

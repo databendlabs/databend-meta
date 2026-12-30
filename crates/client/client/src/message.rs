@@ -19,12 +19,12 @@ use fastrace::Span;
 use tokio::sync::oneshot::Sender;
 use tonic::codegen::BoxStream;
 
+use crate::errors::MetaClientError;
+use crate::errors::MetaError;
 use crate::established_client::EstablishedClient;
 use crate::grpc_action::ListKVReq;
 use crate::grpc_action::MGetKVReq;
 use crate::grpc_action::StreamedGetMany;
-use crate::types::MetaClientError;
-use crate::types::MetaError;
 use crate::types::TxnReply;
 use crate::types::TxnRequest;
 use crate::types::pb::ClientInfo;

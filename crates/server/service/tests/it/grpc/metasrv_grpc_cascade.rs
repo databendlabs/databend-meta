@@ -21,8 +21,8 @@ use std::time::Duration;
 
 use databend_meta::meta_node::meta_node::MetaNode;
 use databend_meta_client::ClientHandle;
-use databend_meta_client::types::MetaClientError;
-use databend_meta_client::types::MetaError;
+use databend_meta_client::errors::MetaClientError;
+use databend_meta_client::errors::MetaError;
 use databend_meta_client::types::UpsertKV;
 use databend_meta_kvapi::KvApiExt;
 use databend_meta_proto::protobuf as pb;

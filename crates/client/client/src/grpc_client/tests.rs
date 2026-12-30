@@ -39,6 +39,7 @@ use crate::DEFAULT_GRPC_MESSAGE_SIZE;
 use crate::MIN_SERVER_VERSION;
 use crate::MetaChannelManager;
 use crate::endpoints::Endpoints;
+use crate::errors::MetaClientError;
 use crate::established_client::EstablishedClient;
 use crate::grpc_action::MGetKVReq;
 use crate::grpc_action::MetaGrpcReadReq;
@@ -47,7 +48,6 @@ use crate::rpc_handler::ResponseAction;
 use crate::rpc_handler::RpcHandler;
 use crate::rpc_handler::is_local_h2_goaway;
 use crate::rpc_handler::observe_read_stream;
-use crate::types::MetaClientError;
 use crate::types::pb::HandshakeResponse;
 use crate::types::pb::StreamItem;
 

@@ -23,9 +23,9 @@ use futures_util::TryStreamExt;
 use futures_util::stream::BoxStream;
 
 use crate::ClientHandle;
+use crate::errors::MetaError;
+use crate::errors::MetaNetworkError;
 use crate::grpc_action::StreamedGetMany;
-use crate::types::MetaError;
-use crate::types::MetaNetworkError;
 use crate::types::TxnReply;
 use crate::types::TxnRequest;
 

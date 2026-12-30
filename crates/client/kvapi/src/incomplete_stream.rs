@@ -14,6 +14,7 @@
 
 use std::io;
 
+/// A KV stream ended before it yielded the expected number of items.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("IncompleteStream: expect: {expect} items, got: {got} items{context}")]
 pub struct IncompleteStream {
@@ -39,5 +40,34 @@ impl IncompleteStream {
 impl From<IncompleteStream> for io::Error {
     fn from(value: IncompleteStream) -> Self {
         io::Error::new(io::ErrorKind::UnexpectedEof, value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::IncompleteStream;
+
+    #[test]
+    fn test_display() {
+        let e = IncompleteStream::new(10, 5);
+        assert_eq!(
+            e.to_string(),
+            "IncompleteStream: expect: 10 items, got: 5 items"
+        );
+    }
+
+    #[test]
+    fn test_display_with_context() {
+        let e = IncompleteStream::new(10, 5).context("; reading snapshot");
+        assert!(e.to_string().contains("reading snapshot"), "{}", e);
+    }
+
+    #[test]
+    fn test_into_io_error() {
+        let e = IncompleteStream::new(10, 5);
+        let io_err: io::Error = e.into();
+        assert_eq!(io_err.kind(), io::ErrorKind::UnexpectedEof);
     }
 }

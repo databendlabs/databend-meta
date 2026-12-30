@@ -13,4 +13,4 @@
 //  limitations under the License.
 
 mod cluster;
-mod error_types;
+mod seq_num;

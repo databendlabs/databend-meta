@@ -17,6 +17,7 @@
 pub extern crate databend_meta_client_types as types;
 
 mod api;
+mod incomplete_stream;
 mod item;
 mod key;
 mod kv_api_ext;
@@ -34,6 +35,7 @@ pub use api::KVApi;
 pub use api::KVStream;
 pub use api::fail_fast;
 pub use api::limit_stream;
+pub use incomplete_stream::IncompleteStream;
 pub use item::Item;
 pub use item::NonEmptyItem;
 pub use key::Key;

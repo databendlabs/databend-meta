@@ -12,42 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod test_seq_num {
-    use databend_meta_client_types::SeqNum;
-
-    #[test]
-    fn test_display() {
-        assert_eq!(SeqNum(0).to_string(), "0");
-        assert_eq!(SeqNum(42).to_string(), "42");
-    }
-
-    #[test]
-    fn test_add() {
-        assert_eq!((SeqNum(3) + 5).0, 8);
-        assert_eq!((SeqNum(0) + 0).0, 0);
-    }
-
-    #[test]
-    fn test_into_u64() {
-        let v: u64 = SeqNum(99).into();
-        assert_eq!(v, 99);
-    }
-
-    #[test]
-    fn test_default() {
-        assert_eq!(SeqNum::default().0, 0);
-    }
-}
-
 mod test_meta_network_errors {
     use std::io;
 
     use anyerror::AnyError;
-    use databend_meta_client_types::ConnectionError;
-    use databend_meta_client_types::InvalidArgument;
-    use databend_meta_client_types::InvalidReply;
-    use databend_meta_client_types::MetaNetworkError;
-    use databend_meta_client_types::errors::IncompleteStream;
+    use databend_meta_client::errors::ConnectionError;
+    use databend_meta_client::errors::InvalidArgument;
+    use databend_meta_client::errors::InvalidReply;
+    use databend_meta_client::errors::MetaNetworkError;
+    use databend_meta_kvapi::IncompleteStream;
 
     #[test]
     fn test_connection_error_display() {
@@ -228,13 +201,13 @@ mod test_meta_api_errors {
     use std::io;
 
     use anyerror::AnyError;
-    use databend_meta_client_types::ConnectionError;
-    use databend_meta_client_types::InvalidReply;
-    use databend_meta_client_types::MetaAPIError;
-    use databend_meta_client_types::MetaDataError;
-    use databend_meta_client_types::MetaDataReadError;
-    use databend_meta_client_types::MetaNetworkError;
-    use databend_meta_client_types::raft_types::ForwardToLeader;
+    use databend_meta_client::errors::ConnectionError;
+    use databend_meta_client::errors::InvalidReply;
+    use databend_meta_client::errors::MetaAPIError;
+    use databend_meta_client::errors::MetaDataError;
+    use databend_meta_client::errors::MetaDataReadError;
+    use databend_meta_client::errors::MetaNetworkError;
+    use databend_meta_client::types::raft_types::ForwardToLeader;
 
     #[test]
     fn test_name_variants() {
@@ -278,7 +251,7 @@ mod test_meta_api_errors {
 
     #[test]
     fn test_membership_errors_are_classified_in_both_data_arms() {
-        use databend_meta_client_types::raft_types::ChangeMembershipError;
+        use databend_meta_client::types::raft_types::ChangeMembershipError;
         use openraft::error::EmptyMembership;
         use openraft::error::InProgress;
 
@@ -297,7 +270,7 @@ mod test_meta_api_errors {
 
     #[test]
     fn test_discarded_or_preconditioned_writes_are_not_retried() {
-        use databend_meta_client_types::raft_types::ClientWriteError;
+        use databend_meta_client::types::raft_types::ClientWriteError;
         use openraft::error::PreconditionFailed;
 
         let errors = [
@@ -366,12 +339,12 @@ mod test_meta_api_errors {
 mod test_meta_client_errors {
     use std::io;
 
-    use databend_meta_client_types::ConnectionError;
-    use databend_meta_client_types::FailedPrecondition;
-    use databend_meta_client_types::InvalidReply;
-    use databend_meta_client_types::MetaClientError;
-    use databend_meta_client_types::MetaHandshakeError;
-    use databend_meta_client_types::MetaNetworkError;
+    use databend_meta_client::errors::ConnectionError;
+    use databend_meta_client::errors::FailedPrecondition;
+    use databend_meta_client::errors::InvalidReply;
+    use databend_meta_client::errors::MetaClientError;
+    use databend_meta_client::errors::MetaHandshakeError;
+    use databend_meta_client::errors::MetaNetworkError;
 
     #[test]
     fn test_name() {
@@ -442,15 +415,15 @@ mod test_meta_errors {
     use std::io;
 
     use anyerror::AnyError;
-    use databend_meta_client_types::ConnectionError;
-    use databend_meta_client_types::InvalidArgument;
-    use databend_meta_client_types::InvalidReply;
-    use databend_meta_client_types::MetaAPIError;
-    use databend_meta_client_types::MetaClientError;
-    use databend_meta_client_types::MetaError;
-    use databend_meta_client_types::MetaHandshakeError;
-    use databend_meta_client_types::MetaNetworkError;
-    use databend_meta_client_types::errors::IncompleteStream;
+    use databend_meta_client::errors::ConnectionError;
+    use databend_meta_client::errors::InvalidArgument;
+    use databend_meta_client::errors::InvalidReply;
+    use databend_meta_client::errors::MetaAPIError;
+    use databend_meta_client::errors::MetaClientError;
+    use databend_meta_client::errors::MetaError;
+    use databend_meta_client::errors::MetaHandshakeError;
+    use databend_meta_client::errors::MetaNetworkError;
+    use databend_meta_kvapi::IncompleteStream;
 
     #[test]
     fn test_name() {
@@ -542,33 +515,5 @@ mod test_meta_errors {
             let io_err: io::Error = meta_err.into();
             assert_eq!(io_err.kind(), expected_kind);
         }
-    }
-}
-
-mod test_incomplete_stream {
-    use std::io;
-
-    use databend_meta_client_types::errors::IncompleteStream;
-
-    #[test]
-    fn test_display() {
-        let e = IncompleteStream::new(10, 5);
-        assert_eq!(
-            e.to_string(),
-            "IncompleteStream: expect: 10 items, got: 5 items"
-        );
-    }
-
-    #[test]
-    fn test_display_with_context() {
-        let e = IncompleteStream::new(10, 5).context("; reading snapshot");
-        assert!(e.to_string().contains("reading snapshot"), "{}", e);
-    }
-
-    #[test]
-    fn test_into_io_error() {
-        let e = IncompleteStream::new(10, 5);
-        let io_err: io::Error = e.into();
-        assert_eq!(io_err.kind(), io::ErrorKind::UnexpectedEof);
     }
 }

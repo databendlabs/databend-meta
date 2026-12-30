@@ -21,7 +21,6 @@
 mod cluster;
 mod grpc_helper;
 
-pub mod errors;
 pub mod proto_ext;
 pub mod raft_types;
 
@@ -46,17 +45,6 @@ pub use databend_meta_client_base::time;
 pub use databend_meta_client_base::time::Interval;
 pub use databend_meta_client_base::time::Time;
 pub use databend_meta_proto::protobuf;
-pub use errors::meta_api_errors::MetaAPIError;
-pub use errors::meta_api_errors::MetaDataError;
-pub use errors::meta_api_errors::MetaDataReadError;
-pub use errors::meta_client_errors::FailedPrecondition;
-pub use errors::meta_client_errors::MetaClientError;
-pub use errors::meta_errors::MetaError;
-pub use errors::meta_handshake_errors::MetaHandshakeError;
-pub use errors::meta_network_errors::ConnectionError;
-pub use errors::meta_network_errors::InvalidArgument;
-pub use errors::meta_network_errors::MetaNetworkError;
-pub use errors::meta_network_errors::MetaNetworkResult;
 pub use map_api::Expirable;
 pub use protobuf as pb;
 pub mod match_seq {

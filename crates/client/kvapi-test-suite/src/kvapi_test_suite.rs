@@ -508,10 +508,9 @@ impl TestSuite {
         &self,
         kv: &KV,
     ) -> anyhow::Result<()> {
+        use databend_meta_kvapi::IncompleteStream;
         use databend_meta_kvapi::KVStream;
         use futures_util::StreamExt;
-
-        use crate::types::errors::IncompleteStream;
 
         info!("--- kvapi::KVApiTestSuite::kv_get_many_kv_error_propagation() start");
 
