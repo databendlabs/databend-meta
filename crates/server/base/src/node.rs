@@ -14,6 +14,7 @@
 
 use std::fmt;
 
+use anyerror::AnyError;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -77,6 +78,72 @@ impl Node {
     pub fn with_raft_tls_advertise_address(mut self, addr: Option<impl ToString>) -> Self {
         self.raft_tls_advertise_address = addr.map(|x| x.to_string());
         self
+    }
+
+    /// Parse and validate [`Self::raft_tls_advertise_address`], when present.
+    pub fn raft_tls_endpoint(&self) -> Result<Option<Endpoint>, AnyError> {
+        let Some(tls_addr) = &self.raft_tls_advertise_address else {
+            return Ok(None);
+        };
+
+        let ep = Endpoint::parse(tls_addr).map_err(|e| {
+            AnyError::error(format!(
+                "invalid raft TLS advertise address {:?}: {}",
+                tls_addr, e
+            ))
+        })?;
+        ep.validate().map_err(|e| {
+            AnyError::error(format!(
+                "invalid raft TLS advertise address {:?}: {}",
+                tls_addr, e
+            ))
+        })?;
+
+        Ok(Some(ep))
+    }
+
+    /// Validate and return every Raft endpoint advertised by this node
+    /// (plaintext [`Self::endpoint`] and optional [`Self::raft_tls_advertise_address`]).
+    pub fn validate_raft_endpoints(&self) -> Result<Vec<Endpoint>, AnyError> {
+        self.endpoint.validate().map_err(|e| {
+            AnyError::error(format!("invalid raft endpoint {:?}: {}", self.endpoint, e))
+        })?;
+
+        let mut endpoints = vec![self.endpoint.clone()];
+        if let Some(tls_ep) = self.raft_tls_endpoint()? {
+            endpoints.push(tls_ep);
+        }
+        Ok(endpoints)
+    }
+
+    /// Return the Raft endpoints advertised by this node, skipping an invalid
+    /// TLS advertise address rather than failing.
+    pub fn raft_endpoints(&self) -> Vec<Endpoint> {
+        let mut endpoints = vec![self.endpoint.clone()];
+        if let Ok(Some(tls_ep)) = self.raft_tls_endpoint() {
+            endpoints.push(tls_ep);
+        }
+        endpoints
+    }
+
+    /// Return `true` when both nodes advertise the same plaintext and TLS Raft
+    /// endpoints (comparing ASCII host names case-insensitively).
+    pub fn same_raft_endpoints(&self, other: &Self) -> bool {
+        if !self.endpoint.eq_ignore_ascii_case(&other.endpoint) {
+            return false;
+        }
+
+        match (
+            &self.raft_tls_advertise_address,
+            &other.raft_tls_advertise_address,
+        ) {
+            (None, None) => true,
+            (Some(ta), Some(tb)) => match (Endpoint::parse(ta), Endpoint::parse(tb)) {
+                (Ok(ea), Ok(eb)) => ea.eq_ignore_ascii_case(&eb),
+                _ => ta == tb,
+            },
+            _ => false,
+        }
     }
 }
 
@@ -155,5 +222,75 @@ mod tests {
             with_tls.to_string(),
             "id=1 raft=localhost:28103 grpc=0.0.0.0:9191 raft_tls=tls.example.com:29004"
         );
+    }
+
+    #[test]
+    fn test_raft_endpoints_and_validation() {
+        let plain = Node::new("1", Endpoint::new("127.0.0.1", 28004));
+        assert_eq!(plain.raft_tls_endpoint().unwrap(), None);
+        assert_eq!(plain.validate_raft_endpoints().unwrap(), vec![
+            Endpoint::new("127.0.0.1", 28004)
+        ]);
+        assert_eq!(plain.raft_endpoints(), vec![Endpoint::new(
+            "127.0.0.1",
+            28004
+        )]);
+
+        let with_tls = plain
+            .clone()
+            .with_raft_tls_advertise_address(Some("tls.example.com:29004"));
+        assert_eq!(
+            with_tls.raft_tls_endpoint().unwrap(),
+            Some(Endpoint::new("tls.example.com", 29004))
+        );
+        assert_eq!(with_tls.validate_raft_endpoints().unwrap(), vec![
+            Endpoint::new("127.0.0.1", 28004),
+            Endpoint::new("tls.example.com", 29004),
+        ]);
+        assert_eq!(with_tls.raft_endpoints(), vec![
+            Endpoint::new("127.0.0.1", 28004),
+            Endpoint::new("tls.example.com", 29004),
+        ]);
+
+        assert!(
+            Node::new("1", Endpoint::new("", 28004))
+                .validate_raft_endpoints()
+                .is_err()
+        );
+        assert!(
+            Node::new("1", Endpoint::new("127.0.0.1", 0))
+                .validate_raft_endpoints()
+                .is_err()
+        );
+
+        let bad_tls = plain
+            .clone()
+            .with_raft_tls_advertise_address(Some("not-an-endpoint"));
+        assert!(bad_tls.validate_raft_endpoints().is_err());
+        assert_eq!(bad_tls.raft_endpoints(), vec![Endpoint::new(
+            "127.0.0.1",
+            28004
+        )]);
+
+        let zero_tls_port = plain.with_raft_tls_advertise_address(Some("127.0.0.1:0"));
+        assert!(zero_tls_port.validate_raft_endpoints().is_err());
+    }
+
+    #[test]
+    fn test_same_raft_endpoints() {
+        let a = Node::new("1", Endpoint::new("meta.local", 28004))
+            .with_grpc_advertise_address(Some("127.0.0.1:9191"))
+            .with_raft_tls_advertise_address(Some("tls.local:29004"));
+        let b = Node::new("other-name", Endpoint::new("META.LOCAL", 28004))
+            .with_grpc_advertise_address(Some("127.0.0.1:9999"))
+            .with_raft_tls_advertise_address(Some("TLS.LOCAL:29004"));
+        assert!(a.same_raft_endpoints(&b));
+
+        let no_tls = Node::new("1", Endpoint::new("meta.local", 28004));
+        assert!(!a.same_raft_endpoints(&no_tls));
+
+        let diff_port = Node::new("1", Endpoint::new("meta.local", 28005))
+            .with_raft_tls_advertise_address(Some("tls.local:29004"));
+        assert!(!a.same_raft_endpoints(&diff_port));
     }
 }
