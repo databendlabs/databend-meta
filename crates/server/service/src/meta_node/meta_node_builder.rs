@@ -113,6 +113,7 @@ impl<SP: SpawnApi> MetaNodeBuilder<SP> {
             join_handles: Mutex::new(Vec::new()),
             joined_tasks: AtomicI32::new(1),
             watches_admitted: std::sync::Mutex::new(false),
+            membership_lock: Mutex::new(()),
         });
 
         MetaNode::subscribe_metrics(meta_node.clone(), raft.metrics()).await;
