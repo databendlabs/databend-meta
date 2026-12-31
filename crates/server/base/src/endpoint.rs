@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::fmt;
+use std::net::IpAddr;
 use std::net::Ipv6Addr;
 
 use anyerror::AnyError;
@@ -81,6 +82,34 @@ impl Endpoint {
     pub fn to_address(&self) -> String {
         self.to_string()
     }
+
+    /// Validate that this endpoint carries a non-empty host and a non-zero port.
+    pub fn validate(&self) -> Result<(), AnyError> {
+        if self.addr.trim().is_empty() {
+            return Err(AnyError::error(format!(
+                "endpoint {:?} has an empty host",
+                self
+            )));
+        }
+        if self.port == 0 {
+            return Err(AnyError::error(format!("endpoint {:?} has port 0", self)));
+        }
+        Ok(())
+    }
+
+    /// Return `true` when `addr` is an unspecified IP literal (`0.0.0.0` or `::`).
+    pub fn is_unspecified(&self) -> bool {
+        self.addr
+            .trim()
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_unspecified())
+    }
+
+    /// Compare two endpoints for equality, treating ASCII host characters
+    /// case-insensitively (for DNS names and hexadecimal IPv6 literals).
+    pub fn eq_ignore_ascii_case(&self, other: &Self) -> bool {
+        self.port == other.port && self.addr.eq_ignore_ascii_case(&other.addr)
+    }
 }
 
 impl fmt::Display for Endpoint {
@@ -142,5 +171,26 @@ mod tests {
         assert!(Endpoint::parse("[localhost]:1234").is_err());
 
         Ok(())
+    }
+
+    #[test]
+    fn test_endpoint_validate_and_predicates() {
+        assert!(Endpoint::new("127.0.0.1", 28004).validate().is_ok());
+        assert!(Endpoint::new("::1", 28004).validate().is_ok());
+        assert!(Endpoint::new("", 28004).validate().is_err());
+        assert!(Endpoint::new("   ", 28004).validate().is_err());
+        assert!(Endpoint::new("127.0.0.1", 0).validate().is_err());
+
+        assert!(Endpoint::new("0.0.0.0", 28004).is_unspecified());
+        assert!(Endpoint::new("::", 28004).is_unspecified());
+        assert!(!Endpoint::new("127.0.0.1", 28004).is_unspecified());
+        assert!(!Endpoint::new("::1", 28004).is_unspecified());
+        assert!(!Endpoint::new("localhost", 28004).is_unspecified());
+
+        let lower = Endpoint::new("meta.local", 28004);
+        let upper = Endpoint::new("META.LOCAL", 28004);
+        let other_port = Endpoint::new("meta.local", 28005);
+        assert!(lower.eq_ignore_ascii_case(&upper));
+        assert!(!lower.eq_ignore_ascii_case(&other_port));
     }
 }
