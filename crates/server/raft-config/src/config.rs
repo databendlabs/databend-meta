@@ -382,6 +382,21 @@ impl RaftConfig {
         format!("{}:{}", self.raft_advertise_host, self.raft_api_port)
     }
 
+    /// The endpoint a peer dials to reach this node's raft TLS listener.
+    ///
+    /// `None` unless that listener is configured to run, because this is what
+    /// the node publishes to its peers: an address that nothing answers on
+    /// reads to them as a node that is down.
+    pub fn raft_tls_advertise_host_endpoint(&self) -> Option<Endpoint> {
+        if !self.raft_tls_listener_enabled() {
+            return None;
+        }
+
+        let port = self.raft_tls_port?;
+
+        Some(Endpoint::new(&self.raft_advertise_host, port))
+    }
+
     /// The address a peer dials to reach this node's raft TLS listener.
     ///
     /// `None` unless that listener is configured to run, because this is what
@@ -393,14 +408,8 @@ impl RaftConfig {
     /// just the port, so giving TLS a host of its own later is a config
     /// addition and not a change to what is published.
     pub fn raft_tls_advertise_host_string(&self) -> Option<String> {
-        if !self.raft_tls_listener_enabled() {
-            return None;
-        }
-
-        let port = self.raft_tls_port?;
-        let endpoint = Endpoint::new(&self.raft_advertise_host, port);
-
-        Some(endpoint.to_address())
+        self.raft_tls_advertise_host_endpoint()
+            .map(|endpoint| endpoint.to_address())
     }
 
     pub fn raft_api_listen_host_endpoint(&self) -> Endpoint {
@@ -426,6 +435,29 @@ impl RaftConfig {
         let port = self.raft_tls_port?;
 
         Some(Endpoint::new(&self.raft_listen_host, port))
+    }
+
+    /// Return every concrete (valid and non-unspecified) Raft listen and
+    /// advertise endpoint active on this node, covering plaintext and, when
+    /// the TLS listener is enabled, TLS.
+    pub fn configured_raft_endpoints(&self) -> Vec<Endpoint> {
+        let candidates = [
+            Some(self.raft_api_listen_host_endpoint()),
+            Some(self.raft_api_advertise_host_endpoint()),
+            self.raft_tls_listen_host_endpoint(),
+            self.raft_tls_advertise_host_endpoint(),
+        ];
+
+        let mut endpoints: Vec<Endpoint> = Vec::new();
+        for ep in candidates.into_iter().flatten() {
+            if ep.validate().is_ok()
+                && !ep.is_unspecified()
+                && !endpoints.iter().any(|e| e.eq_ignore_ascii_case(&ep))
+            {
+                endpoints.push(ep);
+            }
+        }
+        endpoints
     }
 
     /// Resolves the advertise host to an endpoint, supporting both IP addresses and hostnames.
