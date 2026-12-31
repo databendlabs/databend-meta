@@ -495,8 +495,8 @@ async fn test_meta_node_join_with_state() -> anyhow::Result<()> {
     let res = n1.join_cluster(&tc1.config).await?;
     assert_eq!(Ok(()), res);
 
-    // Intersecting quorums need one membership log, plus one add-node log.
-    log_index += 2;
+    // Add-node log, learner membership log, and voter promotion log.
+    log_index += 3;
     n1.raft
         .wait(timeout())
         .applied_index(Some(log_index), "node-1 join cluster")
@@ -517,8 +517,8 @@ async fn test_meta_node_join_with_state() -> anyhow::Result<()> {
         let res = n2.join_cluster(&tc2.config).await?;
         assert_eq!(Ok(()), res);
 
-        // Intersecting quorums need one membership log, plus one add-node log.
-        log_index += 2;
+        // Add-node log, learner membership log, and voter promotion log.
+        log_index += 3;
 
         // Add this barrier to ensure all the logs are applied before quit.
         // Otherwise, the next time node-2 starts it can not see the applied
