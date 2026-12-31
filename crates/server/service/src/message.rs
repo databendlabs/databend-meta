@@ -44,6 +44,13 @@ use crate::grpc_helper::GrpcHelper;
 use crate::meta_node::request_handler_error::CanNotForwardError;
 use crate::util::reply_to_api_result;
 
+/// Role requested by a [`JoinRequest`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinRole {
+    Voter,
+    Learner,
+}
+
 /// A node asks the leader to add it to the cluster.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct JoinRequest {
@@ -114,6 +121,18 @@ impl JoinRequest {
 
     pub fn role(&self) -> String {
         self.role.clone().unwrap_or_else(|| "voter".to_string())
+    }
+
+    /// Parse [`Self::role`] into a [`JoinRole`], defaulting `None` to [`JoinRole::Voter`].
+    pub fn join_role(&self) -> Result<JoinRole, AnyError> {
+        match self.role.as_deref().unwrap_or("voter") {
+            "voter" => Ok(JoinRole::Voter),
+            "learner" => Ok(JoinRole::Learner),
+            other => Err(AnyError::error(format!(
+                "invalid join role {:?}: expected \"voter\" or \"learner\"",
+                other
+            ))),
+        }
     }
 }
 
@@ -628,5 +647,39 @@ impl From<rft::ListKVReq> for ListKVReq {
     fn from(v: rft::ListKVReq) -> Self {
         let rft::ListKVReq { prefix } = v;
         Self { prefix }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_join_request_join_role() {
+        let node = Node::new("1", Endpoint::new("127.0.0.1", 28004));
+
+        assert_eq!(
+            JoinRequest::new(1, node.clone()).join_role().unwrap(),
+            JoinRole::Voter
+        );
+        assert_eq!(
+            JoinRequest::new(1, node.clone())
+                .with_role_voter()
+                .join_role()
+                .unwrap(),
+            JoinRole::Voter
+        );
+        assert_eq!(
+            JoinRequest::new(1, node.clone())
+                .with_role_learner()
+                .join_role()
+                .unwrap(),
+            JoinRole::Learner
+        );
+
+        let mut invalid = JoinRequest::new(1, node);
+        invalid.role = Some("observer".to_string());
+        let err = invalid.join_role().unwrap_err();
+        assert!(err.to_string().contains("observer"), "{}", err);
     }
 }
