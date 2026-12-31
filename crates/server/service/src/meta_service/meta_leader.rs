@@ -26,6 +26,7 @@ use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
 use databend_meta_types::raft_types::ClientWriteError;
+use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::MembershipNode;
 use databend_meta_types::raft_types::NodeId;
 use databend_meta_types::raft_types::RaftError;
@@ -232,37 +233,35 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
             .into());
         }
 
-        let can_res = self
-            .can_leave(node_id)
-            .await
-            .map_err(|e| MetaDataReadError::new("can_leave()", "", &e))?;
+        let membership = self
+            .raft
+            .metrics()
+            .borrow_watched()
+            .membership_config
+            .membership()
+            .clone();
 
-        if let Err(e) = can_res {
+        if let Err(e) = self.can_leave(node_id, &membership) {
             info!("no need to leave: {}", e);
             return Ok(());
         }
 
-        // 1. Remove it from membership if needed.
+        // 1. Remove it from membership if present.
+        if membership.voter_ids().any(|id| id == node_id) {
+            self.raft
+                .change_membership(ChangeMembers::RemoveVoters(btreeset! {node_id}), false)
+                .await?;
+        } else if membership.get_node(&node_id).is_some() {
+            self.raft
+                .change_membership(ChangeMembers::RemoveNodes(btreeset! {node_id}), false)
+                .await?;
+        }
 
-        let membership = self
-            .sto
-            .get_state_machine()
-            .data()
-            .last_membership()
-            .membership()
-            .clone();
-
-        let msg = if membership.voter_ids().any(|id| id == node_id) {
-            ChangeMembers::RemoveVoters(btreeset! {node_id})
-        } else {
-            ChangeMembers::RemoveNodes(btreeset! {node_id})
-        };
-
-        self.raft.change_membership(msg, false).await?;
-
-        // 2. Remove node info
-        let ent = LogEntry::new(Cmd::RemoveNode { node_id });
-        self.write(ent).await?;
+        // 2. Remove node info if present.
+        if self.sto.get_node(&node_id).await.is_some() {
+            let ent = LogEntry::new(Cmd::RemoveNode { node_id });
+            self.write(ent).await?;
+        }
 
         Ok(())
     }
@@ -303,23 +302,16 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
     /// Check if a node is allowed to leave the cluster.
     ///
     /// A cluster must have at least one node in it.
-    async fn can_leave(&self, id: NodeId) -> Result<Result<(), String>, io::Error> {
-        let membership = {
-            let sm = self.sto.get_state_machine();
-            sm.sys_data().last_membership_ref().membership().clone()
-        };
+    fn can_leave(&self, id: NodeId, membership: &Membership) -> Result<(), String> {
         info!("check can_leave: id: {}, membership: {:?}", id, membership);
 
         let last_config = membership.get_joint_config().last().unwrap();
 
         if last_config.contains(&id) && last_config.len() == 1 {
-            return Ok(Err(format!(
-                "can not remove the last node: {:?}",
-                last_config
-            )));
+            return Err(format!("can not remove the last node: {:?}", last_config));
         }
 
-        Ok(Ok(()))
+        Ok(())
     }
 
     /// List key-value pairs by prefix.
