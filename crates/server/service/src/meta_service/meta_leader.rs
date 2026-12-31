@@ -26,6 +26,7 @@ use databend_meta_types::AppliedState;
 use databend_meta_types::Cmd;
 use databend_meta_types::LogEntry;
 use databend_meta_types::raft_types::ClientWriteError;
+use databend_meta_types::raft_types::Fatal;
 use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::MembershipNode;
 use databend_meta_types::raft_types::NodeId;
@@ -39,6 +40,7 @@ use maplit::btreemap;
 use maplit::btreeset;
 use openraft::ChangeMembers;
 use openraft::async_runtime::WatchReceiver;
+use tokio::sync::Mutex;
 use tonic::Status;
 use tonic::codegen::BoxStream;
 
@@ -63,8 +65,9 @@ use crate::store::RaftStore;
 /// A leader does not imply it is actually the leader granted by the cluster.
 /// It just means it believes it is the leader and have not yet perceived there is other newer leader.
 pub struct MetaLeader<'a, SP: SpawnApi> {
-    sto: &'a RaftStore<SP>,
-    raft: &'a MetaRaft<SP>,
+    pub(super) sto: &'a RaftStore<SP>,
+    pub(super) raft: &'a MetaRaft<SP>,
+    membership_lock: &'a Mutex<()>,
 }
 
 #[async_trait::async_trait]
@@ -172,6 +175,7 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
         MetaLeader {
             sto: &meta_node.raft_store,
             raft: &meta_node.raft,
+            membership_lock: &meta_node.membership_lock,
         }
     }
 
@@ -183,6 +187,8 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
     /// If the node is already in cluster membership, it still returns Ok.
     #[fastrace::trace]
     pub async fn join(&self, req: JoinRequest) -> Result<(), RaftError<ClientWriteError>> {
+        let _guard = self.membership_lock.lock().await;
+
         let role = req.role();
         let node_id = req.node_id;
         let node = req.node();
@@ -208,8 +214,30 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
             ChangeMembers::AddVoters(btreemap! {node_id=>MembershipNode{}})
         };
 
-        self.raft.change_membership(msg, false).await?;
+        self.change_membership_and_sync(msg).await?;
 
+        Ok(())
+    }
+
+    /// Apply a membership change and wait until OpenRaft's published metrics reflect it.
+    ///
+    /// `Raft::change_membership()` resolves as soon as the entry is applied, which can
+    /// wake the caller before `RaftCore::flush_metrics()` publishes the updated
+    /// `membership_config`. Waiting until `membership_config.log_id() >= Some(resp.log_id)`
+    /// ensures the next serialized `join` or `leave` observes the updated membership.
+    async fn change_membership_and_sync(
+        &self,
+        members: ChangeMembers<NodeId, MembershipNode>,
+    ) -> Result<(), RaftError<ClientWriteError>> {
+        let resp = self.raft.change_membership(members, false).await?;
+        let mut metrics_rx = self.raft.metrics();
+        let target = Some(resp.log_id);
+        while metrics_rx.borrow_watched().membership_config.log_id() < &target {
+            metrics_rx
+                .changed()
+                .await
+                .map_err(|_| RaftError::Fatal(Fatal::Stopped))?;
+        }
         Ok(())
     }
 
@@ -233,6 +261,8 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
             .into());
         }
 
+        let _guard = self.membership_lock.lock().await;
+
         let membership = self
             .raft
             .metrics()
@@ -248,12 +278,10 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
 
         // 1. Remove it from membership if present.
         if membership.voter_ids().any(|id| id == node_id) {
-            self.raft
-                .change_membership(ChangeMembers::RemoveVoters(btreeset! {node_id}), false)
+            self.change_membership_and_sync(ChangeMembers::RemoveVoters(btreeset! {node_id}))
                 .await?;
         } else if membership.get_node(&node_id).is_some() {
-            self.raft
-                .change_membership(ChangeMembers::RemoveNodes(btreeset! {node_id}), false)
+            self.change_membership_and_sync(ChangeMembers::RemoveNodes(btreeset! {node_id}))
                 .await?;
         }
 
