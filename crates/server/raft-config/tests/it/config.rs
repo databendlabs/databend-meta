@@ -700,3 +700,31 @@ fn test_election_timeout() {
 
     assert_eq!(c.election_timeout(), (1400, 2100));
 }
+
+#[test]
+fn test_configured_raft_endpoints() {
+    // `config()` binds 0.0.0.0:9191 and advertises meta-1:9191 without TLS.
+    // Unspecified listen hosts and unenabled TLS ports are excluded.
+    let plain = RaftConfig {
+        raft_tls_port: Some(10191),
+        ..config()
+    };
+    assert_eq!(plain.configured_raft_endpoints(), vec![Endpoint::new(
+        "meta-1", 9191
+    )]);
+
+    // When the TLS listener is enabled, concrete TLS endpoints are included
+    // and duplicate host:port pairs are collapsed.
+    let with_tls = RaftConfig {
+        raft_listen_host: "10.0.0.1".to_string(),
+        raft_advertise_host: "10.0.0.1".to_string(),
+        raft_tls_server_cert: Some("/tls/node.crt".to_string()),
+        raft_tls_server_key: Some("/tls/node.key".to_string()),
+        raft_tls_port: Some(10191),
+        ..config()
+    };
+    assert_eq!(with_tls.configured_raft_endpoints(), vec![
+        Endpoint::new("10.0.0.1", 9191),
+        Endpoint::new("10.0.0.1", 10191),
+    ]);
+}
