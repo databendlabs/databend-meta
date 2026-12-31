@@ -157,6 +157,10 @@ pub struct MetaNode<SP: SpawnApi> {
     /// True once a watch has been admitted since the watch streams were last ended. Held only
     /// briefly, never across an await, see [`Self::admit_watch`].
     pub(crate) watches_admitted: std::sync::Mutex<bool>,
+
+    /// Serializes leader membership mutations (`join` and `leave`) so overlapping
+    /// admissions cannot race past validation or overwrite an admitted node's record.
+    pub(crate) membership_lock: Mutex<()>,
 }
 
 impl<SP: SpawnApi> Drop for MetaNode<SP> {

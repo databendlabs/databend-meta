@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::BTreeSet;
 use std::io;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -34,10 +33,12 @@ use futures::StreamExt;
 use futures::TryStreamExt;
 use log::debug;
 use log::info;
+use log::warn;
 use maplit::btreemap;
 use maplit::btreeset;
 use openraft::ChangeMembers;
 use openraft::async_runtime::WatchReceiver;
+use tokio::sync::Mutex;
 use tonic::Status;
 use tonic::codegen::BoxStream;
 
@@ -50,6 +51,11 @@ use crate::message::LeaveRequest;
 use crate::message::ReadRequest;
 use crate::meta_node::meta_node::MetaRaft;
 use crate::meta_service::MetaNode;
+use crate::meta_service::join_admission::JoinPlan;
+use crate::meta_service::join_admission::JoinRole;
+use crate::meta_service::join_admission::PEER_CONNECT_TIMEOUT;
+use crate::meta_service::join_admission::probe_peer_connect;
+use crate::meta_service::join_admission::validate_and_plan_join;
 use crate::meta_service::meta_operation_error::MetaOperationError;
 use crate::metrics::ProposalPending;
 use crate::metrics::server_metrics;
@@ -64,6 +70,7 @@ use crate::store::RaftStore;
 pub struct MetaLeader<'a, SP: SpawnApi> {
     sto: &'a RaftStore<SP>,
     raft: &'a MetaRaft<SP>,
+    membership_lock: &'a Mutex<()>,
 }
 
 #[async_trait::async_trait]
@@ -171,45 +178,117 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
         MetaLeader {
             sto: &meta_node.raft_store,
             raft: &meta_node.raft,
+            membership_lock: &meta_node.membership_lock,
         }
     }
 
     /// Join a new node to the cluster.
     ///
-    /// - Adds the node to cluster as a non-voter persistently and starts replication.
-    /// - Adds the node to membership to let it become a voter.
+    /// Validates the request and checks peer connectivity before modifying Raft state,
+    /// then serializes membership changes and revalidates under `membership_lock` so
+    /// overlapping joins cannot race or overwrite an already-admitted node record.
     ///
-    /// If the node is already in cluster membership, it still returns Ok.
+    /// If the node is already in cluster membership with matching Raft addresses and at
+    /// least the requested role, it returns Ok.
     #[fastrace::trace]
-    pub async fn join(&self, req: JoinRequest) -> Result<(), RaftError<ClientWriteError>> {
-        let role = req.role();
+    pub async fn join(&self, req: JoinRequest) -> Result<(), MetaOperationError> {
         let node_id = req.node_id;
         let node = req.node();
-        let metrics = self.raft.metrics().borrow_watched().clone();
-        let membership = metrics.membership_config.membership();
 
-        let voters = membership.voter_ids().collect::<BTreeSet<_>>();
-
-        if voters.contains(&node_id) {
-            return Ok(());
+        // Fast pre-flight validation and reachability probe before acquiring the
+        // membership lock, so a dead or slow peer never blocks other joins or leaves.
+        {
+            let metrics = self.raft.metrics().borrow_watched().clone();
+            let membership = metrics.membership_config.membership();
+            let plan = validate_and_plan_join(self.sto, membership, &req).await?;
+            if plan == JoinPlan::AlreadySatisfied {
+                return Ok(());
+            }
         }
 
-        let ent = LogEntry::new(Cmd::AddNode {
-            node_id,
-            node,
-            overriding: false,
-        });
-        self.write(ent).await?;
+        probe_peer_connect(node_id, &node, &self.sto.config, PEER_CONNECT_TIMEOUT).await?;
 
-        let msg = if role == "learner" {
-            ChangeMembers::AddNodes(btreemap! {node_id=>MembershipNode{}})
-        } else {
-            ChangeMembers::AddVoters(btreemap! {node_id=>MembershipNode{}})
-        };
+        // Serialize membership mutations and revalidate against fresh membership state
+        // so concurrent requests for the same ID or endpoint cannot race past checks.
+        let _guard = self.membership_lock.lock().await;
 
-        self.raft.change_membership(msg, false).await?;
+        let metrics = self.raft.metrics().borrow_watched().clone();
+        let membership = metrics.membership_config.membership();
+        let plan = validate_and_plan_join(self.sto, membership, &req).await?;
 
+        match plan {
+            JoinPlan::AlreadySatisfied => Ok(()),
+            JoinPlan::PromoteExistingLearner => {
+                self.change_membership_and_sync(ChangeMembers::AddVoterIds(btreeset! {node_id}))
+                    .await?;
+                Ok(())
+            }
+            JoinPlan::AdmitNew { role } => {
+                // Node is verified not to be in membership; overriding replaces any stale
+                // orphaned node record left behind by an earlier failed join or removal.
+                let ent = LogEntry::new(Cmd::AddNode {
+                    node_id,
+                    node,
+                    overriding: true,
+                });
+                self.write(ent).await?;
+
+                let change = match role {
+                    JoinRole::Learner => {
+                        ChangeMembers::AddNodes(btreemap! {node_id => MembershipNode {}})
+                    }
+                    JoinRole::Voter => {
+                        ChangeMembers::AddVoters(btreemap! {node_id => MembershipNode {}})
+                    }
+                };
+
+                if let Err(err) = self.change_membership_and_sync(change).await {
+                    if !matches!(
+                        err,
+                        RaftError::APIError(ClientWriteError::ForwardToLeader(_))
+                    ) {
+                        self.remove_node_record_best_effort(node_id).await;
+                    }
+                    return Err(err.into());
+                }
+
+                Ok(())
+            }
+        }
+    }
+
+    /// Apply a membership change and wait until OpenRaft's published metrics reflect it.
+    ///
+    /// `Raft::change_membership()` resolves as soon as the entry is applied, which can
+    /// wake the caller before `RaftCore::flush_metrics()` publishes the updated
+    /// `membership_config`. Waiting until `membership_config.log_id() >= Some(resp.log_id)`
+    /// prevents the next serialized `join`/`leave` from reading a stale membership snapshot.
+    async fn change_membership_and_sync(
+        &self,
+        members: ChangeMembers<NodeId, MembershipNode>,
+    ) -> Result<(), RaftError<ClientWriteError>> {
+        let resp = self.raft.change_membership(members, false).await?;
+        let mut metrics_rx = self.raft.metrics();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let target = Some(resp.log_id);
+        while metrics_rx.borrow_watched().membership_config.log_id() < &target {
+            if !matches!(
+                tokio::time::timeout_at(deadline, metrics_rx.changed()).await,
+                Ok(Ok(()))
+            ) {
+                break;
+            }
+        }
         Ok(())
+    }
+
+    async fn remove_node_record_best_effort(&self, node_id: NodeId) {
+        if let Err(e) = self.write(LogEntry::new(Cmd::RemoveNode { node_id })).await {
+            warn!(
+                "failed to remove node record after failed membership change for node {}: {}",
+                node_id, e
+            );
+        }
     }
 
     /// A node leave the cluster.
@@ -232,37 +311,35 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
             .into());
         }
 
-        let can_res = self
-            .can_leave(node_id)
-            .await
-            .map_err(|e| MetaDataReadError::new("can_leave()", "", &e))?;
+        let _guard = self.membership_lock.lock().await;
 
-        if let Err(e) = can_res {
+        let membership = self
+            .raft
+            .metrics()
+            .borrow_watched()
+            .membership_config
+            .membership()
+            .clone();
+
+        if let Err(e) = self.can_leave(node_id, &membership) {
             info!("no need to leave: {}", e);
             return Ok(());
         }
 
-        // 1. Remove it from membership if needed.
+        // 1. Remove it from membership if present.
+        if membership.voter_ids().any(|id| id == node_id) {
+            self.change_membership_and_sync(ChangeMembers::RemoveVoters(btreeset! {node_id}))
+                .await?;
+        } else if membership.get_node(&node_id).is_some() {
+            self.change_membership_and_sync(ChangeMembers::RemoveNodes(btreeset! {node_id}))
+                .await?;
+        }
 
-        let membership = self
-            .sto
-            .get_state_machine()
-            .data()
-            .last_membership()
-            .membership()
-            .clone();
-
-        let msg = if membership.voter_ids().any(|id| id == node_id) {
-            ChangeMembers::RemoveVoters(btreeset! {node_id})
-        } else {
-            ChangeMembers::RemoveNodes(btreeset! {node_id})
-        };
-
-        self.raft.change_membership(msg, false).await?;
-
-        // 2. Remove node info
-        let ent = LogEntry::new(Cmd::RemoveNode { node_id });
-        self.write(ent).await?;
+        // 2. Remove node info if present.
+        if self.sto.get_node(&node_id).await.is_some() {
+            let ent = LogEntry::new(Cmd::RemoveNode { node_id });
+            self.write(ent).await?;
+        }
 
         Ok(())
     }
@@ -303,23 +380,20 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
     /// Check if a node is allowed to leave the cluster.
     ///
     /// A cluster must have at least one node in it.
-    async fn can_leave(&self, id: NodeId) -> Result<Result<(), String>, io::Error> {
-        let membership = {
-            let sm = self.sto.get_state_machine();
-            sm.sys_data().last_membership_ref().membership().clone()
-        };
+    fn can_leave(
+        &self,
+        id: NodeId,
+        membership: &databend_meta_types::raft_types::Membership,
+    ) -> Result<(), String> {
         info!("check can_leave: id: {}, membership: {:?}", id, membership);
 
         let last_config = membership.get_joint_config().last().unwrap();
 
         if last_config.contains(&id) && last_config.len() == 1 {
-            return Ok(Err(format!(
-                "can not remove the last node: {:?}",
-                last_config
-            )));
+            return Err(format!("can not remove the last node: {:?}", last_config));
         }
 
-        Ok(Ok(()))
+        Ok(())
     }
 
     /// List key-value pairs by prefix.
