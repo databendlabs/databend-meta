@@ -14,6 +14,7 @@
 
 pub(crate) mod forward_rpc_error;
 mod forwarder;
+mod join_admission;
 pub(crate) mod meta_operation_error;
 
 pub mod meta_leader;

@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::BTreeSet;
 use std::io;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -36,6 +35,7 @@ use futures::StreamExt;
 use futures::TryStreamExt;
 use log::debug;
 use log::info;
+use log::warn;
 use maplit::btreemap;
 use maplit::btreeset;
 use openraft::ChangeMembers;
@@ -49,10 +49,12 @@ use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
 use crate::message::ForwardResponse;
 use crate::message::JoinRequest;
+use crate::message::JoinRole;
 use crate::message::LeaveRequest;
 use crate::message::ReadRequest;
 use crate::meta_node::meta_node::MetaRaft;
 use crate::meta_service::MetaNode;
+use crate::meta_service::join_admission::JoinPlan;
 use crate::meta_service::meta_operation_error::MetaOperationError;
 use crate::metrics::ProposalPending;
 use crate::metrics::server_metrics;
@@ -181,42 +183,91 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
 
     /// Join a new node to the cluster.
     ///
-    /// - Adds the node to cluster as a non-voter persistently and starts replication.
-    /// - Adds the node to membership to let it become a voter.
+    /// Validates the request before modifying Raft state, then serializes membership
+    /// changes and revalidates under `membership_lock` so overlapping joins cannot race
+    /// or overwrite an already-admitted node record.
     ///
-    /// If the node is already in cluster membership, it still returns Ok.
+    /// If the node is already in cluster membership with matching Raft addresses and at
+    /// least the requested role, it returns Ok.
     #[fastrace::trace]
-    pub async fn join(&self, req: JoinRequest) -> Result<(), RaftError<ClientWriteError>> {
-        let _guard = self.membership_lock.lock().await;
-
-        let role = req.role();
+    pub async fn join(&self, req: JoinRequest) -> Result<(), MetaOperationError> {
         let node_id = req.node_id;
         let node = req.node();
-        let metrics = self.raft.metrics().borrow_watched().clone();
-        let membership = metrics.membership_config.membership();
 
-        let voters = membership.voter_ids().collect::<BTreeSet<_>>();
-
-        if voters.contains(&node_id) {
+        if self.plan_join(&req).await? == JoinPlan::AlreadySatisfied {
             return Ok(());
         }
 
-        let ent = LogEntry::new(Cmd::AddNode {
-            node_id,
-            node,
-            overriding: false,
-        });
-        self.write(ent).await?;
+        // Serialize membership mutations and revalidate against fresh membership state
+        // so concurrent requests for the same ID or endpoint cannot race past checks.
+        let _guard = self.membership_lock.lock().await;
 
-        let msg = if role == "learner" {
-            ChangeMembers::AddNodes(btreemap! {node_id=>MembershipNode{}})
-        } else {
-            ChangeMembers::AddVoters(btreemap! {node_id=>MembershipNode{}})
-        };
+        match self.plan_join(&req).await? {
+            JoinPlan::AlreadySatisfied => Ok(()),
+            JoinPlan::PromoteExistingLearner => {
+                self.change_membership_and_sync(ChangeMembers::AddVoterIds(btreeset! {node_id}))
+                    .await?;
+                Ok(())
+            }
+            JoinPlan::AdmitNew { role } => {
+                // Node is verified not to be in membership; overriding replaces any stale
+                // orphaned node record left behind by an earlier failed join or removal.
+                let ent = LogEntry::new(Cmd::AddNode {
+                    node_id,
+                    node,
+                    overriding: true,
+                });
+                self.write(ent).await?;
 
-        self.change_membership_and_sync(msg).await?;
+                let change = match role {
+                    JoinRole::Learner => {
+                        ChangeMembers::AddNodes(btreemap! {node_id => MembershipNode {}})
+                    }
+                    JoinRole::Voter => {
+                        ChangeMembers::AddVoters(btreemap! {node_id => MembershipNode {}})
+                    }
+                };
 
-        Ok(())
+                if let Err(err) = self.change_membership_and_sync(change).await {
+                    // Roll back the node record only when the current leader definitely
+                    // rejected `change_membership` before appending an entry. Never remove
+                    // on `ForwardToLeader`, `LogEntryDiscarded`, or `Fatal` where commit
+                    // status is unknown or the entry may already have committed.
+                    if matches!(
+                        err,
+                        RaftError::APIError(
+                            ClientWriteError::ChangeMembershipError(_)
+                                | ClientWriteError::PreconditionFailed(_)
+                        )
+                    ) {
+                        self.remove_node_record_if_not_member(node_id).await;
+                    }
+                    return Err(err.into());
+                }
+
+                Ok(())
+            }
+        }
+    }
+
+    async fn remove_node_record_if_not_member(&self, node_id: NodeId) {
+        if self
+            .raft
+            .metrics()
+            .borrow_watched()
+            .membership_config
+            .membership()
+            .get_node(&node_id)
+            .is_some()
+        {
+            return;
+        }
+        if let Err(e) = self.write(LogEntry::new(Cmd::RemoveNode { node_id })).await {
+            warn!(
+                "failed to remove node record after rejected membership change for node {}: {}",
+                node_id, e
+            );
+        }
     }
 
     /// Apply a membership change and wait until OpenRaft's published metrics reflect it.
