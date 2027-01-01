@@ -12,7 +12,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: cargo generate-lockfile
       # rustsec/audit-check installs cargo-audit without --locked, so its
       # transitive deps resolve to the newest semver-compatible versions,
