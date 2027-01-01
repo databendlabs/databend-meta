@@ -12,15 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Pre-flight join request validation and planning methods on [`MetaLeader`].
+//! Pre-flight join request validation, planning, and peer reachability methods
+//! on [`MetaLeader`].
 //!
 //! Because `databend-meta` stores node endpoints outside OpenRaft's `EmptyNode`
 //! membership payload (in `sys_data.nodes`), [`MetaLeader::join`] validates the
-//! requested role and addresses and rejects duplicate endpoints and conflicting
-//! existing member IDs before writing any Raft log entry.
+//! requested role and addresses, rejects duplicate endpoints and conflicting
+//! existing member IDs, and probes transport reachability before writing any
+//! Raft log entry.
 
 use std::io;
 use std::net::IpAddr;
+use std::time::Duration;
 
 use anyerror::AnyError;
 use databend_meta_base::Endpoint;
@@ -35,6 +38,14 @@ use crate::message::JoinRequest;
 use crate::message::JoinRole;
 use crate::meta_service::meta_leader::MetaLeader;
 use crate::meta_service::meta_operation_error::MetaOperationError;
+use crate::raft_transport::RaftPeerTarget;
+
+/// Bounded connect timeout for pre-flight transport verification.
+///
+/// Kept well below the 10s forwarded `Join` RPC timeout in `MetaNode::join_via`
+/// so a dead or firewalled peer fails fast with an actionable error instead of
+/// hitting a generic RPC timeout.
+pub(super) const PEER_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Planned membership transition after validating a [`JoinRequest`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +83,7 @@ impl ResolvedEndpoint {
     }
 }
 
-pub(super) fn join_rejected(msg: impl Into<String>, code: &'static str) -> MetaOperationError {
+fn join_rejected(msg: impl Into<String>, code: &'static str) -> MetaOperationError {
     MetaDataReadError::new("join", msg.into(), &AnyError::error(code)).into()
 }
 
@@ -221,6 +232,41 @@ impl<SP: SpawnApi> MetaLeader<'_, SP> {
         }
 
         endpoints
+    }
+
+    /// Verify this leader can open a Raft transport connection (plaintext or TLS) to `node`.
+    pub(super) async fn probe_peer(
+        &self,
+        node_id: NodeId,
+        node: &Node,
+        timeout: Duration,
+    ) -> Result<(), MetaOperationError> {
+        let target = RaftPeerTarget::of_node(node, &self.sto.config)
+            .await
+            .map_err(|e| {
+                join_rejected(
+                    format!("invalid raft transport target for node {}: {}", node_id, e),
+                    "invalid-peer-target",
+                )
+            })?;
+
+        match tokio::time::timeout(timeout, target.connect()).await {
+            Ok(Ok(_channel)) => Ok(()),
+            Ok(Err(e)) => Err(join_rejected(
+                format!(
+                    "cannot connect to joining node {} at {}: {}",
+                    node_id, target, e
+                ),
+                "peer-unreachable",
+            )),
+            Err(_) => Err(join_rejected(
+                format!(
+                    "timed out after {:?} connecting to joining node {} at {}",
+                    timeout, node_id, target
+                ),
+                "peer-connect-timeout",
+            )),
+        }
     }
 }
 

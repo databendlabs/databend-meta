@@ -55,6 +55,7 @@ use crate::message::ReadRequest;
 use crate::meta_node::meta_node::MetaRaft;
 use crate::meta_service::MetaNode;
 use crate::meta_service::join_admission::JoinPlan;
+use crate::meta_service::join_admission::PEER_CONNECT_TIMEOUT;
 use crate::meta_service::meta_operation_error::MetaOperationError;
 use crate::metrics::ProposalPending;
 use crate::metrics::server_metrics;
@@ -183,9 +184,9 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
 
     /// Join a new node to the cluster.
     ///
-    /// Validates the request before modifying Raft state, then serializes membership
-    /// changes and revalidates under `membership_lock` so overlapping joins cannot race
-    /// or overwrite an already-admitted node record.
+    /// Validates the request and checks peer connectivity before modifying Raft state,
+    /// then serializes membership changes and revalidates under `membership_lock` so
+    /// overlapping joins cannot race or overwrite an already-admitted node record.
     ///
     /// If the node is already in cluster membership with matching Raft addresses and at
     /// least the requested role, it returns Ok.
@@ -194,9 +195,14 @@ impl<'a, SP: SpawnApi> MetaLeader<'a, SP> {
         let node_id = req.node_id;
         let node = req.node();
 
+        // Fast pre-flight validation and reachability probe before acquiring the
+        // membership lock, so a dead or slow peer never blocks other joins or leaves.
         if self.plan_join(&req).await? == JoinPlan::AlreadySatisfied {
             return Ok(());
         }
+
+        self.probe_peer(node_id, &node, PEER_CONNECT_TIMEOUT)
+            .await?;
 
         // Serialize membership mutations and revalidate against fresh membership state
         // so concurrent requests for the same ID or endpoint cannot race past checks.
