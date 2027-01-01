@@ -12,29 +12,46 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Pre-flight join request validation and planning methods on [`MetaLeader`].
+//! Pre-flight join request validation, planning, and peer reachability methods
+//! on [`MetaLeader`].
 //!
 //! Because `databend-meta` stores node endpoints outside OpenRaft's `EmptyNode`
 //! membership payload (in `sys_data.nodes`), [`MetaLeader::join`] validates the
-//! requested role and addresses and rejects duplicate endpoints and conflicting
-//! existing member IDs before writing any Raft log entry.
+//! requested role and addresses, rejects duplicate endpoints and conflicting
+//! existing member IDs, and probes transport reachability before writing any
+//! Raft log entry.
 
 use std::io;
 use std::net::IpAddr;
+use std::time::Duration;
 
 use anyerror::AnyError;
 use databend_meta_base::Endpoint;
+use databend_meta_raft_types as rft;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_types::node::Node;
+use databend_meta_types::raft_types::AppendEntriesRequest;
 use databend_meta_types::raft_types::Membership;
 use databend_meta_types::raft_types::NodeId;
+use databend_meta_types::raft_types::Vote;
+use databend_meta_types::raft_types::new_log_id;
 use openraft::async_runtime::WatchReceiver;
 
 use crate::errors::MetaDataReadError;
+use crate::grpc_helper::GrpcHelper;
 use crate::message::JoinRequest;
 use crate::message::JoinRole;
 use crate::meta_service::meta_leader::MetaLeader;
 use crate::meta_service::meta_operation_error::MetaOperationError;
+use crate::raft_client::connect_raft_service;
+use crate::raft_transport::RaftPeerTarget;
+
+/// Bounded timeout for pre-flight Raft transport and `RaftService` probe verification.
+///
+/// Kept well below the 10s forwarded `Join` RPC timeout in `MetaNode::join_via`
+/// so a dead, firewalled, or stalled peer fails fast with an actionable error
+/// instead of hitting a generic RPC timeout.
+pub(super) const PEER_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Planned membership transition after validating a [`JoinRequest`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +89,7 @@ impl ResolvedEndpoint {
     }
 }
 
-pub(super) fn join_rejected(msg: impl Into<String>, code: &'static str) -> MetaOperationError {
+fn join_rejected(msg: impl Into<String>, code: &'static str) -> MetaOperationError {
     MetaDataReadError::new("join", msg.into(), &AnyError::error(code)).into()
 }
 
@@ -221,6 +238,81 @@ impl<SP: SpawnApi> MetaLeader<'_, SP> {
         }
 
         endpoints
+    }
+
+    /// Verify this leader can open a Raft transport connection (plaintext or TLS) to `node`
+    /// and complete an authenticated, non-mutating `RaftService::append_entries` probe
+    /// processed by `node`'s live `RaftCore`.
+    ///
+    /// Sending `Vote::new(0, 0)` (the minimum uncommitted vote) with a sentinel
+    /// `prev_log_id` at `u64::MAX` is backward-compatible across all released versions
+    /// without invoking leader discovery: any initialized peer rejects `Vote::new(0, 0)`
+    /// immediately with `HigherVote`, and a pristine unjoined peer rejects the sentinel
+    /// `prev_log_id` immediately with `Conflict`, mutating neither vote, lease, nor log
+    /// while still failing if TLS, `RaftSecretChecker`, `RaftService`, or `RaftCore` fails.
+    pub(super) async fn probe_peer(
+        &self,
+        node_id: NodeId,
+        node: &Node,
+        timeout: Duration,
+    ) -> Result<(), MetaOperationError> {
+        let target = RaftPeerTarget::of_node(node, &self.sto.config)
+            .await
+            .map_err(|e| {
+                join_rejected(
+                    format!("invalid raft transport target for node {}: {}", node_id, e),
+                    "invalid-peer-target",
+                )
+            })?;
+
+        let wire_probe = rft::AppendEntriesRequest::from(AppendEntriesRequest {
+            vote: Vote::new(0, 0),
+            prev_log_id: Some(new_log_id(0, 0, u64::MAX)),
+            entries: Vec::new(),
+            leader_commit: None,
+        });
+        let raft_req = GrpcHelper::encode_raft_request(&wire_probe).map_err(|e| {
+            join_rejected(
+                format!("failed to encode raft probe for node {}: {}", node_id, e),
+                "invalid-peer-target",
+            )
+        })?;
+
+        let probe = async {
+            let mut client = connect_raft_service(&target, &self.sto.config)
+                .await
+                .map_err(|e| e.to_string())?;
+            let reply = client
+                .append_entries(raft_req)
+                .await
+                .map_err(|status| format!("raft AppendEntries probe failed: {}", status))?
+                .into_inner();
+            if !reply.error.is_empty() {
+                return Err(format!(
+                    "raft AppendEntries probe returned error: {}",
+                    reply.error
+                ));
+            }
+            Ok(())
+        };
+
+        match tokio::time::timeout(timeout, probe).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(join_rejected(
+                format!(
+                    "cannot reach RaftService on joining node {} at {}: {}",
+                    node_id, target, e
+                ),
+                "peer-unreachable",
+            )),
+            Err(_) => Err(join_rejected(
+                format!(
+                    "timed out after {:?} probing joining node {} at {}",
+                    timeout, node_id, target
+                ),
+                "peer-connect-timeout",
+            )),
+        }
     }
 }
 

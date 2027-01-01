@@ -69,6 +69,7 @@ use crate::errors::MetaNetworkError;
 use crate::grpc_helper::GrpcHelper;
 use crate::message::ForwardRequest;
 use crate::message::ForwardRequestBody;
+use crate::message::ForwardResponse;
 use crate::message::ReadRequest;
 use crate::message::forward_error_reply;
 use crate::message::refuse_forwarded_write;
@@ -345,6 +346,17 @@ impl<SP: SpawnApi> RaftService for RaftServiceImpl<SP> {
     ) -> Result<Response<RaftJsonReply>, Status> {
         SP::trace_request(func_path!(), request, |request| async {
             let forward_req = ForwardRequest::<ForwardRequestBody>::try_from(request.into_inner())?;
+
+            if forward_req.forward_to_leader == 0
+                && matches!(forward_req.body, ForwardRequestBody::Ping)
+            {
+                self.meta_node
+                    .raft
+                    .with_raft_state(|_| ())
+                    .await
+                    .map_err(GrpcHelper::internal_err)?;
+                return Ok(Response::new(RaftJsonReply::from(ForwardResponse::Pong)));
+            }
 
             // A node of an older version may forward a write this version
             // refuses to propose.

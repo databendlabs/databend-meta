@@ -23,6 +23,7 @@ pub(crate) mod runtime_config;
 pub(crate) mod watcher;
 
 pub(crate) use forwarder::MetaForwarder;
+pub use raft_service_impl::RaftServiceImpl;
 
 pub use crate::message::ForwardRequest;
 pub use crate::message::ForwardRequestBody;
